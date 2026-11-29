@@ -196,4 +196,24 @@ VALUES
 (N'Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật', N'Nguyễn Văn A', N'Công nghệ thông tin', 'IT-001', 'A1', N'ĐHQG TP.HCM', 2023, 10, 10),
 (N'Lập Trình Web với Spring Boot & React', N'Trần Thị B', N'Công nghệ thông tin', 'IT-002', 'A2', N'Bách Khoa', 2024, 8, 8),
 (N'Kỹ Thuật Giao Thông Đô Thị Hiện Đại', N'Lê Văn C', N'Kỹ thuật giao thông', 'GT-001', 'B1', N'GTVT', 2022, 5, 5);
+
+-- Đơn mượn sách mẫu (mã quét ORD-2026-1001)
+INSERT INTO dbo.borrow_orders (order_code, user_id, pickup_date, actual_pickup_date, status, note, created_at)
+VALUES ('ORD-2026-1001', 2, '2026-03-01', '2026-03-01 09:15:00', 'BORROWED', N'Đơn mượn sách mẫu demo quét QR', GETDATE());
+
+-- Chi tiết 2 cuốn sách trong đơn mượn
+INSERT INTO dbo.borrow_details (borrow_order_id, book_id, due_date, status, renewal_count, created_at)
+VALUES 
+(1, 1, '2026-03-04', 'BORROWING', 0, GETDATE()),
+(1, 2, '2026-03-05', 'BORROWING', 0, GETDATE());
+
+-- Phiếu hẹn trả sách mẫu có mã QR (mã quét RT-2026-001)
+INSERT INTO dbo.return_tickets (ticket_code, user_id, scheduled_return_date, status, librarian_note, created_at)
+VALUES ('RT-2026-001', 2, '2026-03-05', 'PENDING_RETURN', N'Phiếu hẹn trả sách mẫu demo quét QR quầy', GETDATE());
+
+-- Chi tiết sách cần trả trong phiếu hẹn
+INSERT INTO dbo.return_details (return_ticket_id, borrow_detail_id, book_condition, damage_fee, note, created_at)
+VALUES 
+(1, 1, 'NORMAL', 0.00, N'Sách tình trạng tốt', GETDATE()),
+(1, 2, 'NORMAL', 0.00, N'Sách tình trạng tốt', GETDATE());
 GO

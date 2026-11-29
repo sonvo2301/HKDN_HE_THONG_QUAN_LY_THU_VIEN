@@ -179,7 +179,7 @@ public class OperationController {
                 itemData.put("bookId", book.getId());
                 itemData.put("title", book.getTitle());
                 itemData.put("author", book.getAuthor());
-                itemData.put("isbn", book.getIsbn());
+                itemData.put("isbn", book.getDocumentCode() != null ? book.getDocumentCode() : "");
                 itemData.put("shelfLocation", book.getShelfLocation());
                 itemData.put("dueDate", borrowDetail.getDueDate());
                 itemData.put("bookCondition", detail.getBookCondition().name());
