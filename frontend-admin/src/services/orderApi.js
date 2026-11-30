@@ -25,7 +25,33 @@ const orderApi = {
   */
   async getAll(params = {}) {
     try {
-      return await axiosClient.get('/orders', { params })
+      const queryParams = {
+        keyword: params.search || undefined,
+        status: params.status && params.status !== 'ALL' ? params.status : undefined,
+        size: 50
+      }
+      const res = await axiosClient.get('/borrows', { params: queryParams })
+      const pageData = res?.data || res
+      const list = Array.isArray(pageData?.content)
+        ? pageData.content
+        : Array.isArray(pageData)
+          ? pageData
+          : []
+      return list.map((o) => ({
+        id: o.id,
+        orderCode: o.orderCode,
+        studentName: o.user?.fullName || 'Sinh viên',
+        studentId: o.user?.username || '',
+        studentPhone: o.user?.phone || '',
+        pickupDate: o.pickupDate,
+        status: o.status,
+        statusLabel: statusLabels[o.status] || o.status,
+        books: (o.borrowDetails || []).map((d) => ({
+          id: d.book?.id,
+          title: d.book?.title || 'Sách thư viện',
+          shelfLocation: d.book?.shelfLocation || ''
+        }))
+      }))
     } catch (error) {
       console.warn('Sử dụng dữ liệu mẫu cho danh sách đơn:', error.message)
       let list = [...localOrders]

@@ -260,8 +260,8 @@ public class BorrowService {
         BorrowOrder order = borrowOrderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "id", orderId));
 
-        boolean isLibrarian = currentUser.getRole() == Role.LIBRARIAN;
-        if (!isLibrarian && !order.getUser().getId().equals(currentUser.getId())) {
+        boolean isStaff = currentUser.getRole() == Role.LIBRARIAN || currentUser.getRole() == Role.ADMIN;
+        if (!isStaff && !order.getUser().getId().equals(currentUser.getId())) {
             throw new BadRequestException("Bạn không có quyền hủy đơn mượn này");
         }
 
@@ -286,7 +286,20 @@ public class BorrowService {
     @Transactional(readOnly = true)
     public Page<BorrowOrder> getAllBorrowOrders(String keyword, BorrowOrderStatus status, int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        return borrowOrderRepository.searchBorrowOrders(keyword, status, pageable);
+        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, pageable);
+        orders.getContent().forEach(order -> {
+            if (order.getUser() != null) {
+                order.getUser().getFullName();
+            }
+            if (order.getBorrowDetails() != null) {
+                order.getBorrowDetails().forEach(detail -> {
+                    if (detail.getBook() != null) {
+                        detail.getBook().getTitle();
+                    }
+                });
+            }
+        });
+        return orders;
     }
 
     /**

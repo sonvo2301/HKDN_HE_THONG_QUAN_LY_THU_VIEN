@@ -1,29 +1,21 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import borrowApi from '../../services/borrowApi';
+import { getStoredStudentProfile, mapOrderHistoryFromApi } from '../../utils/studentSession';
 import {
   History,
   Search,
-  Filter,
   CheckCircle2,
   AlertCircle,
   XCircle,
   FileText,
   RotateCcw,
   Printer,
-  Download,
-  Calendar,
-  Clock,
   MapPin,
-  BookOpen,
-  ArrowUpDown,
   ChevronDown,
   X,
   Receipt,
-  Sparkles,
   ShieldCheck,
-  Building,
-  User,
-  CreditCard,
-  Check
 } from 'lucide-react';
 
 /**
@@ -238,15 +230,32 @@ const CAMPUSES = [
 /**
  * Component Bảng Lịch sử Mượn trả & Đối soát nợ phạt cho Desktop (TV3)
  */
-export default function LoanHistoryTableViewPC({ onBorrowAgain, onShowToast }) {
-  const [historyList] = useState(MOCK_HISTORY_RECORDS);
+export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
+  const studentProfile = getStoredStudentProfile();
+  const [historyList, setHistoryList] = useState(MOCK_HISTORY_RECORDS);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [selectedSemester, setSelectedSemester] = useState('Tất cả học kỳ');
   const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [selectedReceipt, setSelectedReceipt] = useState(null); // Bản ghi đang xem biên nhận
-  const [sortField, setSortField] = useState('borrowDate');
-  const [sortAsc, setSortAsc] = useState(false);
+
+  // Kết nối API lấy danh sách đơn mượn thực tế khi Backend hoạt động
+  useEffect(() => {
+    let cancelled = false;
+    borrowApi
+      .getMyOrders()
+      .then((data) => {
+        if (cancelled) return;
+        const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
+        if (mapped.length > 0) {
+          setHistoryList(mapped);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Thống kê nhanh chỉ số học thuật
   const stats = useMemo(() => {
@@ -472,7 +481,6 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain, onShowToast }) {
               <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
                 {filteredList.map((record) => {
                   const statusInfo = STATUS_CONFIG[record.status] || STATUS_CONFIG.ALL;
-                  const StatusIcon = statusInfo.icon || CheckCircle2;
 
                   return (
                     <tr
@@ -618,12 +626,18 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain, onShowToast }) {
         )}
       </section>
 
-      {/* 4. MODAL BIÊN LAI ĐỐI SOÁT ĐIỆN TỬ (RECEIPT MODAL) */}
-      {selectedReceipt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs select-none animate-in fade-in duration-150">
-          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-200">
+      {/* 4. MODAL BIÊN LAI ĐỐI SOÁT ĐIỆN TỬ (RECEIPT MODAL) - Portal phủ 100% viewport */}
+      {selectedReceipt && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm select-none animate-in fade-in duration-150">
+          {/* Lớp nền click outside để đóng */}
+          <div
+            className="fixed inset-0"
+            onClick={() => setSelectedReceipt(null)}
+          />
+
+          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-200 z-10 flex flex-col max-h-[92vh]">
             {/* Header Biên lai */}
-            <div className="bg-[#00666B] text-white p-5 flex items-center justify-between">
+            <div className="bg-[#00666B] text-white p-5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center">
                   <Receipt className="w-5 h-5 text-teal-200" />
@@ -643,8 +657,8 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain, onShowToast }) {
               </button>
             </div>
 
-            {/* Nội dung Biên lai mô phỏng hóa đơn đối soát thực tế */}
-            <div className="p-6 space-y-5 text-xs text-slate-700 bg-white">
+            {/* Nội dung Biên lai mô phỏng hóa đơn đối soát thực tế - cuộn mượt khi màn hình nhỏ */}
+            <div className="p-6 space-y-5 text-xs text-slate-700 bg-white overflow-y-auto flex-1">
               {/* Thẻ mã biên lai & thời gian */}
               <div className="flex items-center justify-between pb-3 border-b border-dashed border-slate-200">
                 <div>
@@ -661,7 +675,7 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain, onShowToast }) {
               <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-2">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Sinh viên:</span>
-                  <span className="font-bold text-slate-800">Nguyễn Thành Luân (MSSV: 2251120000)</span>
+                  <span className="font-bold text-slate-800">{studentProfile.fullName} (MSSV: {studentProfile.studentId})</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Điểm tiếp nhận:</span>
@@ -743,7 +757,8 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain, onShowToast }) {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

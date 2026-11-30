@@ -20,7 +20,6 @@ import java.util.Map;
 */
 @RestController
 @RequestMapping("/api/scanner")
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 @Slf4j
 public class ScannerWsController {
@@ -55,7 +54,7 @@ public class ScannerWsController {
     public ResponseEntity<ApiResponse<ScannerSession>> createSession(@RequestBody(required = false) CreateSessionRequest request) {
         String stationId = (request != null) ? request.getStationId() : null;
         String stationName = (request != null) ? request.getStationName() : null;
-        Integer expiry = (request != null) ? request.getExpiryMinutes() : 30;
+        Integer expiry = (request != null && request.getExpiryMinutes() != null) ? request.getExpiryMinutes() : Integer.valueOf(30);
 
         ScannerSession session = scannerSessionService.createSession(stationId, stationName, expiry);
         return ResponseEntity.ok(ApiResponse.success("Tạo phiên ghép đôi máy quét thành công", session));

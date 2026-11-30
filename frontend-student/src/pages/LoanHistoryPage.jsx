@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -8,11 +8,15 @@ import {
   History,
   MapPin,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Search,
   X,
   XCircle,
 } from 'lucide-react';
+import { borrowApi } from '../services/borrowApi';
+import { mapOrderHistoryFromApi } from '../utils/studentSession';
+import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
 
 /**
  * LoanHistoryPage - Trang Lịch sử mượn trả & Đối soát tiền phạt cho Mobile/Tablet (TV2)
@@ -116,30 +120,69 @@ const HISTORY_BADGE_MAP = {
 };
 
 export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
+  const [history, setHistory] = useState(INITIAL_HISTORY);
+  const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const summary = useMemo(() => {
-    const total = INITIAL_HISTORY.length;
-    const onTime = INITIAL_HISTORY.filter((h) => h.status === 'ON_TIME').length;
-    const late = INITIAL_HISTORY.filter((h) => h.status === 'LATE').length;
-    const totalFine = INITIAL_HISTORY.reduce((sum, h) => sum + (h.fineAmount || 0), 0);
-    return { total, onTime, late, totalFine };
+  // Kết nối API động borrowApi.getMyOrders() + Fallback mượt mà
+  useEffect(() => {
+    let cancelled = false;
+    borrowApi
+      .getMyOrders()
+      .then((data) => {
+        if (cancelled) return;
+        const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
+        setHistory(mapped.length > 0 ? mapped : INITIAL_HISTORY);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHistory(INITIAL_HISTORY);
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const handleRefreshHistory = () => {
+    setIsLoading(true);
+    borrowApi
+      .getMyOrders()
+      .then((data) => {
+        setHistory(Array.isArray(data) && data.length > 0 ? data : INITIAL_HISTORY);
+        setIsLoading(false);
+        if (onShowToast) onShowToast('Đã cập nhật lịch sử mượn trả mới nhất!');
+      })
+      .catch(() => {
+        setHistory(INITIAL_HISTORY);
+        setIsLoading(false);
+      });
+  };
+
+  const summary = useMemo(() => {
+    const total = history.length;
+    const onTime = history.filter((h) => h.status === 'ON_TIME').length;
+    const late = history.filter((h) => h.status === 'LATE').length;
+    const totalFine = history.reduce((sum, h) => sum + (h.fineAmount || 0), 0);
+    return { total, onTime, late, totalFine };
+  }, [history]);
 
   const filteredHistory = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return INITIAL_HISTORY.filter((item) => {
+    return history.filter((item) => {
       const matchStatus = statusFilter === 'ALL' || item.status === statusFilter;
       const matchQuery =
         !query ||
-        item.title.toLowerCase().includes(query) ||
-        item.code.toLowerCase().includes(query) ||
-        item.orderCode.toLowerCase().includes(query) ||
-        item.author.toLowerCase().includes(query);
+        item.title?.toLowerCase().includes(query) ||
+        item.code?.toLowerCase().includes(query) ||
+        item.orderCode?.toLowerCase().includes(query) ||
+        item.author?.toLowerCase().includes(query);
       return matchStatus && matchQuery;
     });
-  }, [statusFilter, searchQuery]);
+  }, [history, statusFilter, searchQuery]);
 
   const handleBorrowAgain = (item) => {
     if (onBorrowAgain) {
@@ -166,7 +209,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
           className="absolute inset-0 opacity-[0.04] pointer-events-none bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:20px_20px]"
           aria-hidden="true"
         />
-        <div className="relative z-1 flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-teal-200 text-xs font-bold w-fit backdrop-blur-md shadow-xs">
               <History className="w-3.5 h-3.5" />
@@ -184,28 +227,28 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
 
       {/* Thống kê tổng quan 4 cột trên Desktop */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
           <span className="text-xs text-slate-500 font-medium block">Tổng lượt giao dịch</span>
           <strong className="text-xl font-black text-slate-900 tabular-nums mt-1 block">
             {summary.total} <span className="text-xs font-normal text-slate-400">lượt</span>
           </strong>
         </div>
 
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
           <span className="text-xs text-slate-500 font-medium block">Trả đúng hạn</span>
           <strong className="text-xl font-black text-emerald-600 tabular-nums mt-1 block">
             {summary.onTime} <span className="text-xs font-normal text-slate-400">lượt</span>
           </strong>
         </div>
 
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
           <span className="text-xs text-slate-500 font-medium block">Lượt trả trễ</span>
           <strong className="text-xl font-black text-amber-600 tabular-nums mt-1 block">
             {summary.late} <span className="text-xs font-normal text-slate-400">lượt</span>
           </strong>
         </div>
 
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
           <span className="text-xs text-slate-500 font-medium block">Tổng phạt đã nộp</span>
           <strong className="text-xl font-black text-[#00666b] tabular-nums mt-1 block truncate">
             {summary.totalFine.toLocaleString('vi-VN')} VNĐ
@@ -215,33 +258,46 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
 
       {/* Tìm kiếm & Bộ lọc */}
       <div className="space-y-2.5">
-        <div className="relative flex items-center">
-          <Search className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo tên sách, tác giả, mã đơn..."
-            className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-xs"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
-              aria-label="Xóa tìm kiếm"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 flex items-center">
+            <Search className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên sách, tác giả, mã đơn..."
+              className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Xóa tìm kiếm"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleRefreshHistory}
+            disabled={isLoading}
+            className="shrink-0 h-[38px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-teal-50 hover:border-[#00666b]/40 text-slate-700 hover:text-[#00666b] text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+            title="Làm mới lịch sử mượn trả"
+            aria-label="Làm mới lịch sử mượn trả"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-[#00666b]' : ''}`} />
+            <span className="hidden sm:inline">Làm mới</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {HISTORY_FILTERS.map((filter) => {
             const count =
               filter.id === 'ALL'
-                ? INITIAL_HISTORY.length
-                : INITIAL_HISTORY.filter((h) => h.status === filter.id).length;
+                ? history.length
+                : history.filter((h) => h.status === filter.id).length;
             const isActive = statusFilter === filter.id;
             return (
               <button
@@ -262,7 +318,13 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
       </div>
 
       {/* Danh sách thẻ lịch sử (1 cột Mobile, 2 cột Tablet) */}
-      {filteredHistory.length === 0 ? (
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
+            <LoanCardSkeleton key={i} />
+          ))}
+        </div>
+      ) : filteredHistory.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
           <BookOpen className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-xs font-semibold text-slate-700">Chưa có bản ghi lịch sử phù hợp.</p>

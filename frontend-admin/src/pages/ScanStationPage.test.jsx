@@ -134,6 +134,20 @@ describe('ScanStationPage', () => {
     expect(screen.getByText('Trần Thị Mai')).toBeInTheDocument()
   })
 
+  it('trich xuat dung ma RT tu chuoi QR co cau truc RETURN|returnTicketId:RT-...', async () => {
+    render(<ScanStationPage />)
+
+    await act(async () => {
+      socketClient.publish('/topic/scan-station', {
+        event: 'SCAN_DATA_RECEIVED',
+        code: 'RETURN|returnTicketId:RT-20261130-3049|books:Giao Trinh|time:1796046525724'
+      })
+    })
+
+    expect(scanApi.verifyReturnQr).toHaveBeenCalledWith('RT-20261130-3049')
+    expect(await screen.findByText('Đối soát Phiếu hẹn trả sách')).toBeInTheDocument()
+  })
+
   it('ket noi socketClient: ghep doi dien thoai thanh cong va hien thi thong bao thiet bi', async () => {
     render(<ScanStationPage />)
 

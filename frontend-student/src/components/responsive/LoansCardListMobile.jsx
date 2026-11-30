@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -16,7 +16,10 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { returnApi } from '../../services/returnApi';
+import { borrowApi } from '../../services/borrowApi';
+import { returnApi, MAX_RENEWALS_ALLOWED } from '../../services/returnApi';
+import { mapLoanFromApi } from '../../utils/studentSession';
+import LoanCardSkeleton from './LoanCardSkeleton';
 
 /**
  * LoansCardListMobile - Danh sách tài liệu đang mượn & phiếu mượn dạng thẻ cho Mobile/Tablet (TV2)
@@ -149,6 +152,7 @@ const STATUS_BADGE_MAP = {
 
 export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpenScheduleReturn }) {
   const [loans, setLoans] = useState(INITIAL_LOANS);
+  const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBookIds, setSelectedBookIds] = useState([]);
@@ -156,6 +160,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
   const [copiedBarcode, setCopiedBarcode] = useState(false);
 
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [todayIso] = useState(() => new Date().toISOString().split('T')[0]);
   const [appointmentDate, setAppointmentDate] = useState('2026-11-14');
   const [appointmentTimeSlot, setAppointmentTimeSlot] = useState('14:00 - 16:30');
   const [appointmentCampus, setAppointmentCampus] = useState('Cơ sở 1 - Võ Oanh (Bình Thạnh)');
@@ -164,6 +169,43 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
   const notify = (msg) => {
     if (onShowToast) onShowToast(msg);
   };
+
+  const handleRefreshLoans = () => {
+    setIsLoading(true);
+    borrowApi
+      .getMyLoans()
+      .then((data) => {
+        setLoans(Array.isArray(data) && data.length > 0 ? data : INITIAL_LOANS);
+        setIsLoading(false);
+        notify('Đã cập nhật trạng thái phiếu mượn mới nhất!');
+      })
+      .catch(() => {
+        setLoans(INITIAL_LOANS);
+        setIsLoading(false);
+      });
+  };
+
+  // Kết nối API động + Fallback mượt mà
+  useEffect(() => {
+    let cancelled = false;
+    borrowApi
+      .getMyLoans()
+      .then((data) => {
+        if (cancelled) return;
+        const mapped = Array.isArray(data) ? data.map(mapLoanFromApi).filter(Boolean) : [];
+        setLoans(mapped.length > 0 ? mapped : INITIAL_LOANS);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoans(INITIAL_LOANS);
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const stats = useMemo(() => {
     const totalBorrowed = loans.length;
@@ -190,13 +232,16 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
     });
   }, [loans, statusFilter, searchQuery]);
 
-  const buildRenewedLoan = (item) => {
+  const buildRenewedLoan = (item, apiRes) => {
     const nextDaysLeft = item.daysLeft + 7;
+    const nextRenewCount = apiRes?.renewalCount ?? (item.renewCount || 0) + 1;
     return {
       ...item,
-      renewCount: 1,
+      renewCount: nextRenewCount,
       daysLeft: nextDaysLeft,
-      dueDate: '18/11/2026',
+      dueDate: apiRes?.newDueDate
+        ? String(apiRes.newDueDate).split('-').reverse().join('/')
+        : '18/11/2026',
       totalDurationDays: item.totalDurationDays + 7,
       status: nextDaysLeft <= 3 ? 'WARNING' : 'NORMAL',
     };
@@ -210,19 +255,23 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       notify('Không thể gia hạn: Tài liệu đã quá hạn trả theo quy định BR03!');
       return;
     }
-    if (target.renewCount >= 1) {
-      notify('Cuốn sách này đã sử dụng hết 1 lần gia hạn trực tuyến!');
+    if (target.renewCount >= MAX_RENEWALS_ALLOWED) {
+      notify(`Cuốn sách này đã sử dụng hết ${MAX_RENEWALS_ALLOWED} lần gia hạn trực tuyến!`);
       return;
     }
 
     // Thử gọi API gia hạn sang Backend Spring Boot (TV4)
+    let apiRes = null;
     try {
-      await returnApi.renewBook(target.id);
-    } catch {
-      // Tự động fallback cập nhật dữ liệu phía client khi offline / backend đang phát triển
+      apiRes = await returnApi.renewBook(target.borrowDetailId || target.id);
+    } catch (err) {
+      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+        notify(err.message);
+        return;
+      }
     }
 
-    const updatedItem = buildRenewedLoan(target);
+    const updatedItem = buildRenewedLoan(target, apiRes);
     setLoans((prev) => prev.map((item) => (item.id === loanId ? updatedItem : item)));
     if (selectedDetailLoan?.id === loanId) {
       setSelectedDetailLoan(updatedItem);
@@ -233,7 +282,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
   const handleBatchRenew = async () => {
     const eligibleIds = selectedBookIds.filter((id) => {
       const target = loans.find((l) => l.id === id);
-      return target && target.renewCount === 0 && target.status !== 'OVERDUE';
+      return target && target.renewCount < MAX_RENEWALS_ALLOWED && target.status !== 'OVERDUE';
     });
 
     if (eligibleIds.length === 0) {
@@ -360,7 +409,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
           <button
             type="button"
             onClick={handleOpenPickupQr}
-            className="w-full sm:w-auto shrink-0 px-3.5 py-2.5 rounded-xl bg-white text-[#00666b] hover:bg-teal-50 font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-all cursor-pointer"
+            className="w-full sm:w-auto shrink-0 px-3.5 py-2.5 rounded-xl bg-white text-[#00666b] hover:bg-teal-50 font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
           >
             <QrCode className="w-4 h-4 shrink-0" />
             <span>Mở QR nhận sách</span>
@@ -418,25 +467,38 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
 
       {/* Tìm kiếm & Bộ lọc trạng thái */}
       <div className="space-y-2.5">
-        <div className="relative flex items-center">
-          <Search className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm tên sách, mã sách, mã đơn PM-UTH..."
-            className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-xs"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
-              aria-label="Xóa tìm kiếm"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 flex items-center">
+            <Search className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm tên sách, mã sách, mã đơn PM-UTH..."
+              className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Xóa tìm kiếm"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleRefreshLoans}
+            disabled={isLoading}
+            className="shrink-0 h-[38px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-teal-50 hover:border-[#00666b]/40 text-slate-700 hover:text-[#00666b] text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+            title="Làm mới trạng thái phiếu mượn"
+            aria-label="Làm mới trạng thái phiếu mượn"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-[#00666b]' : ''}`} />
+            <span className="hidden sm:inline">Làm mới</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
@@ -501,7 +563,13 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       )}
 
       {/* Danh sách thẻ sách đang mượn (1 cột Mobile, 2 cột Tablet) */}
-      {filteredLoans.length === 0 ? (
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {[1, 2, 3].map((i) => (
+            <LoanCardSkeleton key={i} />
+          ))}
+        </div>
+      ) : filteredLoans.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
           <BookOpen className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-xs font-semibold text-slate-700">
@@ -523,7 +591,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
           {filteredLoans.map((loan) => {
             const badge = STATUS_BADGE_MAP[loan.status] || STATUS_BADGE_MAP.NORMAL;
             const isSelected = selectedBookIds.includes(loan.id);
-            const canRenew = loan.status !== 'OVERDUE' && loan.renewCount === 0;
+            const canRenew = loan.status !== 'OVERDUE' && loan.renewCount < MAX_RENEWALS_ALLOWED;
             const progressPct = Math.min(
               100,
               Math.max(8, Math.round((loan.elapsedDays / loan.totalDurationDays) * 100))
@@ -612,7 +680,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
                     <span>Mượn ngày {loan.borrowDate}</span>
-                    <span>Gia hạn: {loan.renewCount}/1 lần</span>
+                    <span>Gia hạn: {loan.renewCount}/{MAX_RENEWALS_ALLOWED} lần</span>
                   </div>
                 </div>
 
@@ -629,7 +697,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                   <button
                     type="button"
                     onClick={() => handleOpenSinglePickupQr(loan)}
-                    className="min-h-[40px] px-2 py-2 rounded-xl border border-[#00666b] bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                    className="min-h-[40px] px-2 py-2 rounded-xl border border-[#00666b] bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-xs"
                     title="Mở mã QR nhận sách nhanh"
                   >
                     <QrCode className="w-3.5 h-3.5 shrink-0" />
@@ -649,7 +717,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                     <span className="truncate">
                       {loan.status === 'OVERDUE'
                         ? 'Khóa'
-                        : loan.renewCount >= 1
+                        : loan.renewCount >= MAX_RENEWALS_ALLOWED
                         ? 'Đã hạn'
                         : 'Gia hạn'}
                     </span>
@@ -680,7 +748,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       {selectedDetailLoan && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
             onClick={() => setSelectedDetailLoan(null)}
           />
           <div className="relative z-10 w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden">
@@ -774,9 +842,9 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
               <button
                 type="button"
                 onClick={() => handleRenew(selectedDetailLoan.id)}
-                disabled={selectedDetailLoan.status === 'OVERDUE' || selectedDetailLoan.renewCount >= 1}
+                disabled={selectedDetailLoan.status === 'OVERDUE' || selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED}
                 className={`flex-1 py-2.5 rounded-xl text-xs font-bold ${
-                  selectedDetailLoan.status !== 'OVERDUE' && selectedDetailLoan.renewCount === 0
+                  selectedDetailLoan.status !== 'OVERDUE' && selectedDetailLoan.renewCount < MAX_RENEWALS_ALLOWED
                     ? 'bg-[#00666b] text-white cursor-pointer'
                     : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                 }`}
@@ -792,7 +860,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       {isScheduleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
             onClick={() => setIsScheduleModalOpen(false)}
           />
           <form
@@ -832,6 +900,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                   <label className="block font-semibold text-slate-700 mb-1">Ngày hẹn trả</label>
                   <input
                     type="date"
+                    min={todayIso}
                     value={appointmentDate}
                     onChange={(e) => setAppointmentDate(e.target.value)}
                     required
