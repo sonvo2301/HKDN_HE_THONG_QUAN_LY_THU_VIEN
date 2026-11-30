@@ -110,7 +110,7 @@ public class OperationController {
       tien phat tre han (5.000d/ngay) va tinh trang hu hai de thu thu tien hanh doi soat.
     */
     @RequestMapping(value = "/verify-return-qr", method = {RequestMethod.GET, RequestMethod.POST})
-    @PreAuthorize("hasRole('LIBRARIAN')")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> verifyReturnQr(
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String ticketCode,
@@ -179,7 +179,7 @@ public class OperationController {
                 itemData.put("bookId", book.getId());
                 itemData.put("title", book.getTitle());
                 itemData.put("author", book.getAuthor());
-                itemData.put("isbn", book.getIsbn());
+                itemData.put("isbn", book.getDocumentCode() != null ? book.getDocumentCode() : "");
                 itemData.put("shelfLocation", book.getShelfLocation());
                 itemData.put("dueDate", borrowDetail.getDueDate());
                 itemData.put("bookCondition", detail.getBookCondition().name());

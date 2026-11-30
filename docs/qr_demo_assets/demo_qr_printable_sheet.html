@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bảng Mã QR Mẫu Quét Thực Tế Khi Bảo Vệ - UTH Library</title>
+  <style>
+    :root {
+      --primary: #1e40af;
+      --primary-light: #eff6ff;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border: #cbd5e1;
+      --bg: #f8fafc;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text-main);
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      background: white;
+      padding: 32px;
+      border-radius: 16px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+    }
+    header {
+      border-bottom: 2px solid #e2e8f0;
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .header-title h1 {
+      font-size: 22px;
+      color: var(--primary);
+      margin-bottom: 4px;
+    }
+    .header-title p {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .btn-print {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-print:hover {
+      background: #1d4ed8;
+    }
+    .guide-banner {
+      background: var(--primary-light);
+      border-left: 4px solid var(--primary);
+      padding: 14px 18px;
+      border-radius: 0 8px 8px 0;
+      font-size: 13px;
+      margin-bottom: 28px;
+      color: #1e3a8a;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 24px;
+    }
+    .qr-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: white;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      text-align: center;
+    }
+    .qr-card img {
+      width: 100%;
+      max-width: 280px;
+      height: auto;
+      border-radius: 8px;
+    }
+    .qr-card-info {
+      margin-top: 12px;
+      width: 100%;
+      text-align: left;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .qr-card-info strong {
+      color: var(--text-main);
+      font-size: 13px;
+      display: block;
+      margin-bottom: 2px;
+    }
+    @media print {
+      body {
+        background: white;
+        padding: 0;
+      }
+      .container {
+        box-shadow: none;
+        padding: 0;
+        max-width: 100%;
+      }
+      .btn-print, .guide-banner {
+        display: none;
+      }
+      .grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 16px;
+      }
+      .qr-card {
+        page-break-inside: avoid;
+        border: 1px solid #94a3b8;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="header-title">
+        <h1>BẢNG MÃ QR CODE DEMO THỰC TẾ TẠI QUẦY (UTH LIBRARY)</h1>
+        <p>Phục vụ quét thử nghiệm camera máy tính và điện thoại thông minh khi bảo vệ đồ án</p>
+      </div>
+      <button class="btn-print" onclick="window.print()">In danh sách mã (A4) / Lưu PDF</button>
+    </header>
+
+    <div class="guide-banner">
+      <strong>Mẹo trình chiếu bảo vệ:</strong> Bạn có thể mở tệp HTML này trên điện thoại hoặc máy tính bảng để đưa trước camera laptop quầy thư viện quét, hoặc in ra giấy A4 để ban giám khảo / giảng viên quét trực tiếp.
+    </div>
+
+    <div class="grid">
+      <!-- Item 1 -->
+      <div class="qr-card">
+        <img src="01_return_ticket_RT-2026-001.png" alt="Phiếu trả RT-2026-001">
+        <div class="qr-card-info">
+          <strong>1. Phiếu trả sách (Mã rút gọn)</strong>
+          <div>Dữ liệu: <code>RT-2026-001</code></div>
+          <div>Mục đích: Đối soát 2 đầu sách trả, có tính tiền phạt quá hạn 1 ngày (+5.000đ).</div>
+        </div>
+      </div>
+
+      <!-- Item 2 -->
+      <div class="qr-card">
+        <img src="02_return_ticket_full_RT-2026-001.png" alt="Phiếu trả chuẩn ZXing">
+        <div class="qr-card-info">
+          <strong>2. Phiếu trả sách (Chuẩn ZXing Backend)</strong>
+          <div>Dữ liệu: <code>RETURN|RT-2026-001|2251120145|...</code></div>
+          <div>Mục đích: Kiểm tra khả năng giải mã chuỗi định dạng đầy đủ từ Spring Boot.</div>
+        </div>
+      </div>
+
+      <!-- Item 3 -->
+      <div class="qr-card">
+        <img src="03_borrow_order_ORD-2026-1001.png" alt="Đơn mượn ORD-2026-1001">
+        <div class="qr-card-info">
+          <strong>3. Đơn mượn sách đã gom (Mã rút gọn)</strong>
+          <div>Dữ liệu: <code>ORD-2026-1001</code></div>
+          <div>Mục đích: Mở giao diện xác nhận bàn giao sách cho sinh viên tại quầy.</div>
+        </div>
+      </div>
+
+      <!-- Item 4 -->
+      <div class="qr-card">
+        <img src="04_borrow_order_full_ORD-2026-1001.png" alt="Đơn mượn chuẩn ZXing">
+        <div class="qr-card-info">
+          <strong>4. Đơn mượn sách (Chuẩn ZXing Backend)</strong>
+          <div>Dữ liệu: <code>BORROW|ORD-2026-1001|2251120145|...</code></div>
+          <div>Mục đích: Bàn giao sách theo chuẩn tích hợp Backend Core.</div>
+        </div>
+      </div>
+
+      <!-- Item 5 -->
+      <div class="qr-card">
+        <img src="05_pairing_qr_sample.png" alt="Mã ghép đôi điện thoại">
+        <div class="qr-card-info">
+          <strong>5. Ghép đôi điện thoại không dây (Pairing)</strong>
+          <div>Dữ liệu: <code>http://&lt;IP_LAN&gt;:5173/scanner-remote?session=...</code></div>
+          <div>Mục đích: Biến camera điện thoại thành tay quét mã barcode không dây.</div>
+        </div>
+      </div>
+
+      <!-- Item 6 -->
+      <div class="qr-card">
+        <img src="06_student_card_qr.png" alt="Thẻ sinh viên">
+        <div class="qr-card-info">
+          <strong>6. Thẻ sinh viên điện tử UTH</strong>
+          <div>Dữ liệu: <code>STU-2251120145</code></div>
+          <div>Mục đích: Quét để tra cứu hồ sơ bạn đọc, lịch sử mượn và nợ phạt.</div>
+        </div>
+      </div>
+
+      <!-- Item 7 -->
+      <div class="qr-card">
+        <img src="07_book_barcode_sample.png" alt="Mã tài liệu giáo trình">
+        <div class="qr-card-info">
+          <strong>7. Mã vạch sách vật lý trên kệ</strong>
+          <div>Dữ liệu: <code>UTH-CSDL-0205</code></div>
+          <div>Mục đích: Quét kiểm tra vị trí lưu kho kệ B-02-03 và số lượng tồn.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

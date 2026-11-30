@@ -27,8 +27,9 @@ import scanApi from '../../services/scanApi'
 */
 const CONDITION_OPTIONS = [
   { value: 'NORMAL', label: 'Nguyên vẹn (Tốt)', fee: 0, badgeClass: 'status--sàng' },
-  { value: 'TORN', label: 'Rách mép / Bẩn nhẹ', fee: 20000, badgeClass: 'status--gom' },
-  { value: 'DAMAGED', label: 'Hỏng nặng / Mất trang', fee: 50000, badgeClass: 'status--hủy' },
+  { value: 'TORN_COVER', label: 'Rách bìa / Mép nhẹ', fee: 20000, badgeClass: 'status--gom' },
+  { value: 'DIRTY_PAGE', label: 'Bẩn trang / Viết vẽ', fee: 30000, badgeClass: 'status--gom' },
+  { value: 'WATER_DAMAGED', label: 'Ướt nước / Hỏng nặng', fee: 50000, badgeClass: 'status--hủy' },
   { value: 'LOST', label: 'Làm mất sách hoàn toàn', fee: 120000, badgeClass: 'status--hủy' }
 ]
 
