@@ -29,9 +29,11 @@ export default function ChatBotWidget({ onNavigateToBook }) {
   // Vị trí kéo thả (tọa độ left, top tuyệt đối trên viewport)
   const [position, setPosition] = useState(() => {
     if (typeof window === 'undefined') return null;
+    const isTabletOrDesktop = window.innerWidth >= 768;
+    const hasFloatingCartBar = window.innerWidth >= 1024;
     return {
-      x: PADDING + 12,
-      y: Math.max(PADDING, window.innerHeight - BUTTON_SIZE - PADDING - 12),
+      x: isTabletOrDesktop ? window.innerWidth - BUTTON_SIZE - PADDING - 8 : PADDING + 12,
+      y: Math.max(PADDING, window.innerHeight - BUTTON_SIZE - PADDING - (hasFloatingCartBar ? 92 : 12)),
     };
   });
   const [isDragging, setIsDragging] = useState(false);

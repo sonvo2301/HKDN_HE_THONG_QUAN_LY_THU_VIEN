@@ -263,9 +263,9 @@ export default function CheckoutSchedulePagePC({
       </div>
 
       {/* 2. BỐ CỤC 2 CỘT: CỘT BẢNG TÀI LIỆU (TRÁI) + CỘT CHỌN LỊCH HẸN & CƠ SỞ (PHẢI) */}
-      <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
         {/* ================= CỘT TRÁI (7 CỘT): BẢNG TÓM TẮT TÀI LIỆU ================= */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="xl:col-span-7 space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
             <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -406,8 +406,8 @@ export default function CheckoutSchedulePagePC({
         </div>
 
         {/* ================= CỘT PHẢI (5 CỘT): CHỌN CƠ SỞ & LÊN LỊCH HẸN ================= */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-md space-y-6 sticky top-24">
+        <div className="xl:col-span-5 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-md space-y-6 xl:sticky xl:top-24">
             <div className="border-b border-slate-100 pb-4">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#00666B]" />

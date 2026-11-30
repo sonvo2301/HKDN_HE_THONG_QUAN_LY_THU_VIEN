@@ -842,7 +842,7 @@ export default function DesktopApp() {
 
           {/* MỤC 2: ĐỀ XUẤT CHO BẠN TRONG KHUNG PANEL CAO CẤP */}
           <section className="bg-white/80 border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-xs backdrop-blur-xs space-y-6" aria-labelledby="heading-recommended-books">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-3 border-b border-slate-200">
+            <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-3 border-b border-slate-200">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center shrink-0 shadow-2xs mt-0.5">
                   <TrendingUp className="w-5 h-5 text-amber-700" />
@@ -858,7 +858,7 @@ export default function DesktopApp() {
               </div>
 
               {/* Bộ lọc chuyên ngành nhanh cho Đề xuất ngay trên Trang chủ */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <div className="flex items-center flex-wrap gap-1.5 py-0.5">
                 {recommendTabs.map((tab) => (
                   <button
                     key={tab.key}

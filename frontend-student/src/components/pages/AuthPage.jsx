@@ -365,7 +365,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
           {/* HỘP CARD TRUNG TÂM (DESKTOP 2 CỘT: 5 CỘT TRÁI / 7 CỘT PHẢI) */}
           <div className="bg-white rounded-3xl shadow-xl shadow-slate-900/5 border border-slate-200/90 overflow-hidden grid grid-cols-1 lg:grid-cols-12 ring-1 ring-slate-900/5 relative">
             {/* Dải điểm nhấn nhận diện thương hiệu trên đỉnh thẻ */}
-            <div className="col-span-12 h-1 bg-gradient-to-r from-[#00666B] via-emerald-400 to-[#00666B] w-full" />
+            <div className="lg:col-span-12 h-1 bg-gradient-to-r from-[#00666B] via-emerald-400 to-[#00666B] w-full" />
 
             {/* ---------------------------------------------------- */}
             {/* CỘT TRÁI (5 Cột): HÌNH ẢNH SÁCH BÀN GỖ & 3 ĐIỂM GIÁ TRỊ */}
