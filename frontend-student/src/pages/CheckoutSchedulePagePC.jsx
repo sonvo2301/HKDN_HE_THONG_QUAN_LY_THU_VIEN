@@ -295,25 +295,25 @@ export default function CheckoutSchedulePagePC({
 
             {/* Bảng tóm tắt tài liệu */}
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs min-w-[640px]">
+              <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200/70 text-slate-600 uppercase text-[10px] font-extrabold tracking-wider">
-                    <th className="py-3.5 px-4 pl-6">STT</th>
-                    <th className="py-3.5 px-4">Tài liệu / Giáo trình</th>
-                    <th className="py-3.5 px-4">Chuyên ngành</th>
-                    <th className="py-3.5 px-4">Vị trí kệ sách</th>
-                    <th className="py-3.5 px-4 text-center">Trạng thái kho</th>
-                    <th className="py-3.5 px-4 pr-6 text-center">Thao tác</th>
+                    <th className="py-3 px-2.5 pl-4">STT</th>
+                    <th className="py-3 px-2.5">Tài liệu / Giáo trình</th>
+                    <th className="py-3 px-2.5">Chuyên ngành</th>
+                    <th className="py-3 px-2.5">Vị trí kệ</th>
+                    <th className="py-3 px-2.5 text-center">Trạng thái</th>
+                    <th className="py-3 px-2.5 pr-4 text-center">Xóa</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {cartItems.map((book, idx) => (
                     <tr key={book.id || idx} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-4 px-4 pl-6 font-mono text-slate-400 font-bold">
+                      <td className="py-3.5 px-2.5 pl-4 font-mono text-slate-400 font-bold">
                         {String(idx + 1).padStart(2, '0')}
                       </td>
-                      <td className="py-4 px-4 min-w-[200px]">
-                        <div className="flex items-start gap-3">
+                      <td className="py-3.5 px-2.5 min-w-[160px]">
+                        <div className="flex items-start gap-2.5">
                           <div
                             style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
                             className="w-9 h-12 rounded-md text-white p-1 flex flex-col justify-between shrink-0 shadow-xs"
@@ -325,7 +325,7 @@ export default function CheckoutSchedulePagePC({
                             <span className="text-[5px] text-center opacity-80 block">{book.publishYear || '2024'}</span>
                           </div>
                           <div className="min-w-0 flex-1">
-                            <h4 className="font-bold text-slate-900 line-clamp-1 leading-snug">
+                            <h4 className="font-bold text-slate-900 line-clamp-2 leading-snug">
                               {book.title}
                             </h4>
                             <p className="text-[11px] text-slate-500 truncate mt-0.5">
@@ -337,24 +337,24 @@ export default function CheckoutSchedulePagePC({
                           </div>
                         </div>
                       </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200/60">
+                      <td className="py-3.5 px-2.5">
+                        <span className="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200/60">
                           {book.category}
                         </span>
                       </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-1 text-[11px] text-slate-600 font-medium">
-                          <MapPin className="w-3 h-3 text-[#00666B] shrink-0" />
+                      <td className="py-3.5 px-2.5">
+                        <div className="flex items-start gap-1 text-[11px] text-slate-600 font-medium">
+                          <MapPin className="w-3 h-3 text-[#00666B] shrink-0 mt-0.5" />
                           <span>{book.location || 'Khu CNTT · Kệ A2'}</span>
                         </div>
                       </td>
-                      <td className="py-4 px-4 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          <span>Sẵn sàng gom</span>
+                          <span>Sẵn sàng</span>
                         </span>
                       </td>
-                      <td className="py-4 px-4 pr-6 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 pr-4 text-center whitespace-nowrap">
                         {onRemoveItem && (
                           <button
                             type="button"

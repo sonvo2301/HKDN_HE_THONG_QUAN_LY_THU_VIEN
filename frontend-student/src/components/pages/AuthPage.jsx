@@ -773,15 +773,18 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
                     {/* Checkbox Đồng ý điều khoản sử dụng */}
                     <div className="pt-1">
-                      <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer select-none">
+                      <div className="flex items-start gap-2.5 text-xs text-slate-600 select-none">
                         <input
+                          id="reg-agree-terms"
                           type="checkbox"
                           checked={regAgreeTerms}
                           onChange={(e) => setRegAgreeTerms(e.target.checked)}
-                          className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B]"
+                          className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B] shrink-0"
                         />
                         <span className="leading-relaxed">
-                          Tôi đồng ý với{' '}
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            Tôi đồng ý với
+                          </label>{' '}
                           <button
                             type="button"
                             onClick={() => setShowTermsModal(true)}
@@ -789,7 +792,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           >
                             Điều khoản sử dụng
                           </button>{' '}
-                          và{' '}
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            và
+                          </label>{' '}
                           <button
                             type="button"
                             onClick={() => setShowTermsModal(true)}
@@ -797,9 +802,11 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           >
                             Chính sách bảo mật
                           </button>{' '}
-                          của Thư viện UTH.
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            của Thư viện UTH.
+                          </label>
                         </span>
-                      </label>
+                      </div>
                     </div>
 
                     {/* Nút Tạo tài khoản */}
@@ -1045,7 +1052,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       {/* MODAL 3: ĐIỀU KHOẢN SỬ DỤNG & CHÍNH SÁCH BẢO MẬT         */}
       {/* ======================================================== */}
       {showTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Điều khoản & Quy chế Thư viện UTH"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
             onClick={() => setShowTermsModal(false)}

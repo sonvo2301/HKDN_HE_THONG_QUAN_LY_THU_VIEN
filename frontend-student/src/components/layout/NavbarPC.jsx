@@ -51,9 +51,9 @@ const NavbarPC = ({
   const [showProfile, setShowProfile] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [loanSummary, setLoanSummary] = useState({
-    activeCount: 3,
-    nearestDue: '15/11',
-    totalFine: 0,
+    activeCount: 4,
+    nearestDue: '29/10',
+    totalFine: 30000,
     notifications: DEFAULT_NOTIFICATIONS,
   });
   const navigate = useNavigate();
@@ -188,10 +188,10 @@ const NavbarPC = ({
 
   return (
     <header className="sticky top-0 z-40 bg-[#00666B] text-white border-b border-[#005256] shadow-sm select-none">
-      <div className="max-w-[1560px] mx-auto px-3 sm:px-4 md:px-5 lg:px-8 xl:px-10 h-16 flex items-center justify-between gap-2 sm:gap-3 md:gap-3 lg:gap-4">
+      <div className="max-w-[1560px] mx-auto px-3 sm:px-4 md:px-5 lg:px-6 2xl:px-10 h-16 flex items-center justify-between gap-2 sm:gap-2.5 lg:gap-3 2xl:gap-4">
 
         {/* CỤM TRÁI: Logo UTH & Main Navigation */}
-        <div className="flex items-center gap-2 sm:gap-3 lg:gap-5 shrink-0 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 2xl:gap-5 shrink-0 min-w-0">
           {/* Logo Thư viện UTH */}
           <div
             onClick={() => setActiveTab && setActiveTab('home')}
@@ -210,20 +210,20 @@ const NavbarPC = ({
                   UTH
                 </span>
               </div>
-              <span className="text-[10px] font-medium text-teal-200 tracking-tight hidden xl:inline mt-0.5">
+              <span className="text-[10px] font-medium text-teal-200 tracking-tight hidden 2xl:inline mt-0.5">
                 Cổng sinh viên trực tuyến
               </span>
             </div>
           </div>
 
           {/* Navigation Links phẳng, sắc nét */}
-          <nav className="hidden md:flex items-center space-x-1 lg:space-x-1.5 shrink-0" aria-label="Điều hướng chính">
+          <nav className="hidden md:flex items-center space-x-1 2xl:space-x-1.5 shrink-0" aria-label="Điều hướng chính">
             {/* 1. Trang chủ */}
             <button
               type="button"
               onClick={() => setActiveTab && setActiveTab('home')}
               title="Trang chủ"
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1.5 2xl:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeTab === 'home'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
@@ -238,15 +238,15 @@ const NavbarPC = ({
               type="button"
               onClick={() => setActiveTab && setActiveTab('catalog')}
               title="Kho sách & Giáo trình"
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1.5 2xl:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeTab === 'catalog'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
               }`}
             >
               <Compass className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Kho sách &amp; Giáo trình</span>
-              <span className="hidden lg:inline xl:hidden">Kho sách</span>
+              <span className="hidden 2xl:inline">Kho sách &amp; Giáo trình</span>
+              <span className="hidden lg:inline 2xl:hidden">Kho sách</span>
             </button>
 
             {/* 3. Đang mượn */}
@@ -254,15 +254,15 @@ const NavbarPC = ({
               type="button"
               onClick={() => setActiveTab && setActiveTab('loans')}
               title={`Sách đang mượn (${loanSummary.activeCount} cuốn)`}
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1.5 2xl:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeTab === 'loans'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
               }`}
             >
               <BookMarked className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Sách đang mượn</span>
-              <span className="hidden lg:inline xl:hidden">Đang mượn</span>
+              <span className="hidden 2xl:inline">Sách đang mượn</span>
+              <span className="hidden lg:inline 2xl:hidden">Đang mượn</span>
               <span className="bg-amber-400 text-slate-900 text-[10px] font-black px-1.5 py-0.5 rounded tabular-nums">
                 {loanSummary.activeCount}
               </span>
@@ -273,15 +273,15 @@ const NavbarPC = ({
               type="button"
               onClick={() => setActiveTab && setActiveTab('history')}
               title="Lịch sử mượn trả"
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1.5 2xl:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeTab === 'history'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
               }`}
             >
               <History className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Lịch sử mượn trả</span>
-              <span className="hidden lg:inline xl:hidden">Lịch sử</span>
+              <span className="hidden 2xl:inline">Lịch sử mượn trả</span>
+              <span className="hidden lg:inline 2xl:hidden">Lịch sử</span>
             </button>
           </nav>
         </div>
@@ -289,7 +289,7 @@ const NavbarPC = ({
         {/* CỤM GIỮA: Thanh tìm kiếm nhanh */}
         <form
           onSubmit={handleSearchSubmit}
-          className="flex-1 min-w-[110px] max-w-xs md:max-w-sm lg:max-w-md relative"
+          className="flex-1 min-w-[110px] max-w-xs 2xl:max-w-md relative"
         >
           <div className="group/search flex items-center w-full bg-white/15 hover:bg-white/20 focus-within:bg-white focus-within:text-slate-800 rounded-lg border border-white/20 focus-within:border-white focus-within:shadow-sm px-2.5 sm:px-3 py-1.5 transition-all text-white">
             <Search className="w-3.5 h-3.5 text-teal-100 group-focus-within/search:text-slate-500 shrink-0 mr-1.5 sm:mr-2 transition-colors" />

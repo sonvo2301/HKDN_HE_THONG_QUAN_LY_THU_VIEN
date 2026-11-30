@@ -31,12 +31,21 @@ import { getStoredStudentProfile } from '../../utils/studentSession';
  */
 export default function ReturnQrModal({ isOpen = false, onClose, order = null }) {
   // Hooks phải luôn được gọi ở top-level (tuân thủ Rules of Hooks)
-  const [activeTab, setActiveTab] = useState(order?.mode === 'return' ? 'return' : 'pickup');
+  const orderKey = `${order?.mode || ''}:${order?.code || order?.orderCode || ''}`;
+  const defaultTab =
+    order?.mode === 'return' ||
+    String(order?.code || '').startsWith('RT-') ||
+    String(order?.code || '').startsWith('PT-')
+      ? 'return'
+      : 'pickup';
+  const [tabChoice, setTabChoice] = useState(null);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   if (!isOpen || !order) return null;
 
+  const activeTab = tabChoice && tabChoice.orderKey === orderKey ? tabChoice.tab : defaultTab;
+  const setActiveTab = (tab) => setTabChoice({ orderKey, tab });
   const isPickup = activeTab === 'pickup';
 
   const currentStudent = getStoredStudentProfile();
