@@ -108,6 +108,14 @@ export default function CheckoutSchedulePagePC({
   const selectedCampusObj = campuses.find((c) => c.id === selectedCampus) || campuses[0];
   const selectedTimeSlotObj = timeSlots.find((t) => t.id === pickupTimeSlot) || timeSlots[0];
 
+  const handleSelectCampus = (campusId) => {
+    setSelectedCampus(campusId);
+    const nextCampus = campuses.find((c) => c.id === campusId);
+    if (nextCampus && !nextCampus.allowsEvening && pickupTimeSlot === 'evening') {
+      setPickupTimeSlot('morning');
+    }
+  };
+
   // Tính toán ngày mượn hợp lệ (từ hôm nay đến 7 ngày tới)
   const [minDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [maxDate] = useState(() => {
@@ -146,12 +154,16 @@ export default function CheckoutSchedulePagePC({
       const orderCode = result.orderCode || `OD-UTH-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const newOrder = {
         code: orderCode,
+        orderCode,
         orderId: result.orderId || Math.floor(100 + Math.random() * 900),
         pickupDate: `${pickupDate} (${selectedTimeSlotObj.time})`,
         pickupCampus: selectedCampusObj.name,
+        campus: `${selectedCampusObj.name} - ${selectedCampusObj.address}`,
         pickupAddress: selectedCampusObj.address,
         pickupCounter: selectedCampusObj.counter,
-        dueDate: '14 ngày kể từ khi ký nhận tại quầy (BR02)',
+        dueDate: result.expectedDueDate
+          ? `${String(result.expectedDueDate).split('-').reverse().join('/')} (14 ngày - BR02)`
+          : '14 ngày kể từ khi ký nhận tại quầy (BR02)',
         books: [...cartItems],
         totalBooks: cartItems.length,
         status: result.status || 'NEW',
@@ -421,7 +433,7 @@ export default function CheckoutSchedulePagePC({
                   return (
                     <div
                       key={campus.id}
-                      onClick={() => setSelectedCampus(campus.id)}
+                      onClick={() => handleSelectCampus(campus.id)}
                       className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
                         isSelected
                           ? 'border-[#00666B] bg-teal-50/50 shadow-xs ring-2 ring-[#00666B]/20'
@@ -432,7 +444,7 @@ export default function CheckoutSchedulePagePC({
                         type="radio"
                         name="campus"
                         checked={isSelected}
-                        onChange={() => setSelectedCampus(campus.id)}
+                        onChange={() => handleSelectCampus(campus.id)}
                         className="mt-1 text-[#00666B] focus:ring-[#00666B] cursor-pointer"
                       />
                       <div className="min-w-0 flex-1">

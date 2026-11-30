@@ -53,7 +53,13 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   };
 
   // Form State - Login
-  const [loginIdentifier, setLoginIdentifier] = useState('2151053001');
+  const [loginIdentifier, setLoginIdentifier] = useState(() => {
+    try {
+      return localStorage.getItem('uth_remembered_login_id') || '2151053001';
+    } catch {
+      return '2151053001';
+    }
+  });
   const [loginPassword, setLoginPassword] = useState('Matkhau@123');
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -128,6 +134,15 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
         username: loginIdentifier.trim(),
         password: loginPassword,
       });
+      try {
+        if (rememberMe) {
+          localStorage.setItem('uth_remembered_login_id', loginIdentifier.trim());
+        } else {
+          localStorage.removeItem('uth_remembered_login_id');
+        }
+      } catch {
+        // Bỏ qua nếu localStorage bị chặn
+      }
       setIsSubmitting(false);
       const user = res?.user || {};
       showToast(

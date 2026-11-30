@@ -99,9 +99,38 @@ export default function DesktopApp() {
     };
   }, []);
 
-  // Cuốn sách đang xem chi tiết (ưu tiên id trên URL /books/:id hoặc state)
+  // Cuốn sách đang xem chi tiết (ưu tiên id trên URL /books/:id hoặc state; tự động tải từ API nếu truy cập trực tiếp link sâu)
+  const matchedBookInList = routeBookId
+    ? books.find((b) => String(b.id) === String(routeBookId))
+    : null;
+  const [deepLinkBook, setDeepLinkBook] = useState(null);
+
+  useEffect(() => {
+    if (!routeBookId || matchedBookInList) {
+      return;
+    }
+    let cancelled = false;
+    bookApi
+      .getBookById(routeBookId)
+      .then((found) => {
+        if (!cancelled && found) {
+          setDeepLinkBook(found);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDeepLinkBook(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [routeBookId, matchedBookInList]);
+
   const viewingBook = routeBookId
-    ? books.find((b) => String(b.id) === String(routeBookId)) || selectedBookDetail
+    ? matchedBookInList ||
+      (selectedBookDetail && String(selectedBookDetail.id) === String(routeBookId)
+        ? selectedBookDetail
+        : null) ||
+      (deepLinkBook && String(deepLinkBook.id) === String(routeBookId) ? deepLinkBook : null)
     : null;
 
   const handleViewBookDetail = (book) => {
@@ -296,9 +325,21 @@ export default function DesktopApp() {
           {activeTab === 'history' && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <LoanHistoryTableViewPC
-                onBorrowAgain={(book) => {
-                  handleAddToCart(book);
-                  showToast(`Đã thêm tài liệu "${book.title}" vào giỏ mượn!`);
+                onBorrowAgain={(record) => {
+                  const matchedCatalogBook =
+                    books.find(
+                      (b) =>
+                        (record.bookId && String(b.id) === String(record.bookId)) ||
+                        (record.code && b.code === record.code) ||
+                        (record.title && b.title.toLowerCase() === record.title.toLowerCase())
+                    ) || null;
+                  if (matchedCatalogBook) {
+                    handleAddToCart(matchedCatalogBook);
+                  } else {
+                    setSearchQuery(record.title || '');
+                    setActiveTab('catalog');
+                    showToast(`Đang tìm "${record.title}" trong kho sách UTH...`);
+                  }
                 }}
                 onShowToast={showToast}
               />

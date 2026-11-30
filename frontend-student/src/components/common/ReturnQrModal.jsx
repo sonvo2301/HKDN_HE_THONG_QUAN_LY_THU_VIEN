@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   Expand,
   MapPin,
   Minimize2,
@@ -74,6 +75,31 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
     navigator.clipboard?.writeText(currentCode);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const handleDownloadQr = () => {
+    if (typeof document === 'undefined') return;
+    if (order.qrCodeBase64) {
+      const link = document.createElement('a');
+      link.href = order.qrCodeBase64.startsWith('data:')
+        ? order.qrCodeBase64
+        : `data:image/png;base64,${order.qrCodeBase64}`;
+      link.download = `qr-${currentCode}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+    const svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="300" height="300" style="background:#fff;color:#0f172a"><rect width="100" height="100" fill="#fff"/><rect x="5" y="5" width="28" height="28" fill="none" stroke="#0f172a" stroke-width="6" rx="3"/><rect x="12" y="12" width="14" height="14" fill="#0f172a"/><rect x="67" y="5" width="28" height="28" fill="none" stroke="#0f172a" stroke-width="6" rx="3"/><rect x="74" y="12" width="14" height="14" fill="#0f172a"/><rect x="5" y="67" width="28" height="28" fill="none" stroke="#0f172a" stroke-width="6" rx="3"/><rect x="12" y="74" width="14" height="14" fill="#0f172a"/><rect x="42" y="42" width="16" height="16" fill="${ui.themeColor}"/></svg>`;
+    const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `qr-${currentCode}.svg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // Cấu hình giao diện theo tab
@@ -294,6 +320,16 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
                 >
                   <Expand className="w-3 h-3 text-slate-400" />
                   <span>Phóng to</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadQr}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:text-[#00666B] text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-2xs hover:bg-slate-50"
+                  title="Tải ảnh mã QR"
+                >
+                  <Download className="w-3 h-3 text-slate-400" />
+                  <span>Tải QR</span>
                 </button>
               </div>
             </div>

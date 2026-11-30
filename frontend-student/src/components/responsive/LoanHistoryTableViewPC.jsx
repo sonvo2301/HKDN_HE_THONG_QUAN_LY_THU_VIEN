@@ -211,6 +211,12 @@ const STATUS_CONFIG = {
     dot: 'bg-slate-400',
     icon: XCircle,
   },
+  IN_PROGRESS: {
+    label: 'Đang xử lý / Mượn',
+    bg: 'bg-teal-50 text-[#00666B] border-teal-200',
+    dot: 'bg-[#00666B]',
+    icon: CheckCircle2,
+  },
 };
 
 const SEMESTERS = [
@@ -238,17 +244,26 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
   const [selectedSemester, setSelectedSemester] = useState('Tất cả học kỳ');
   const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [selectedReceipt, setSelectedReceipt] = useState(null); // Bản ghi đang xem biên nhận
+  const [unpaidFineTotal, setUnpaidFineTotal] = useState(0);
 
-  // Kết nối API lấy danh sách đơn mượn thực tế khi Backend hoạt động
+  // Kết nối API lấy danh sách đơn mượn & tiền phạt thực tế khi Backend hoạt động
   useEffect(() => {
     let cancelled = false;
-    borrowApi
-      .getMyOrders()
-      .then((data) => {
+    Promise.all([
+      borrowApi.getMyOrders().catch(() => []),
+      typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([data, finesData]) => {
         if (cancelled) return;
         const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
         if (mapped.length > 0) {
           setHistoryList(mapped);
+        }
+        if (Array.isArray(finesData)) {
+          const totalUnpaid = finesData
+            .filter((f) => f.status === 'UNPAID')
+            .reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0), 0);
+          setUnpaidFineTotal(totalUnpaid);
         }
       })
       .catch(() => {});
@@ -263,7 +278,8 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
     const onTime = historyList.filter((item) => item.status === 'ON_TIME').length;
     const late = historyList.filter((item) => item.status === 'LATE').length;
     const totalFinePaid = historyList.reduce((acc, cur) => acc + (cur.fineAmount || 0), 0);
-    const onTimeRate = total > 0 ? Math.round((onTime / (total - 1)) * 100) : 100;
+    const completedCount = onTime + late;
+    const onTimeRate = completedCount > 0 ? Math.round((onTime / completedCount) * 100) : 100;
 
     return { total, onTime, late, totalFinePaid, onTimeRate };
   }, [historyList]);
@@ -342,9 +358,11 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
 
             <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 text-center col-span-2 sm:col-span-1 min-w-[130px]">
               <span className="text-[11px] font-bold text-teal-200 block uppercase tracking-wider">Dư nợ phạt</span>
-              <span className="text-2xl font-black text-white mt-0.5 block">0 đ</span>
-              <span className="text-[10px] text-emerald-300 flex items-center justify-center gap-1">
-                <ShieldCheck className="w-3 h-3" /> Đủ điều kiện BR01
+              <span className={`text-2xl font-black mt-0.5 block tabular-nums ${unpaidFineTotal > 0 ? 'text-amber-300' : 'text-white'}`}>
+                {unpaidFineTotal.toLocaleString('vi-VN')} đ
+              </span>
+              <span className={`text-[10px] flex items-center justify-center gap-1 ${unpaidFineTotal > 0 ? 'text-amber-200' : 'text-emerald-300'}`}>
+                <ShieldCheck className="w-3 h-3" /> {unpaidFineTotal > 0 ? 'Cần nộp phạt (BR01)' : 'Đủ điều kiện BR01'}
               </span>
             </div>
           </div>

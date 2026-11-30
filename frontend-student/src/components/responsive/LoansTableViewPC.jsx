@@ -241,12 +241,16 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
             onShowToast(`Gia hạn thành công cuốn "${item.title}" thêm 7 ngày!`);
           }
           const nextRenewCount = apiRes?.renewalCount ?? (item.renewCount || 0) + 1;
-          const nextDueDate = apiRes?.newDueDate
-            ? String(apiRes.newDueDate).split('-').reverse().join('/')
-            : '18/11/2026';
           const nextDueTs = apiRes?.newDueDate
             ? new Date(apiRes.newDueDate).getTime()
             : (item.dueTimestamp || Date.now()) + 7 * 86400000;
+          const nextDueDate = apiRes?.newDueDate
+            ? String(apiRes.newDueDate).split('-').reverse().join('/')
+            : new Date(nextDueTs).toLocaleDateString('vi-VN', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              });
 
           const updatedItem = {
             ...item,
@@ -279,23 +283,47 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       return;
     }
 
+    const resultsById = {};
+    const succeededIds = [];
     for (const id of eligibleIds) {
+      const target = loans.find((l) => l.id === id);
       try {
-        await returnApi.renewBook(id);
-      } catch {
-        // Fallback im lặng khi offline
+        const res = await returnApi.renewBook(target?.borrowDetailId || id);
+        resultsById[id] = res;
+        succeededIds.push(id);
+      } catch (err) {
+        if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+          if (onShowToast) onShowToast(err.message);
+        } else {
+          succeededIds.push(id);
+        }
       }
+    }
+
+    if (succeededIds.length === 0) {
+      return;
     }
 
     setLoans((prev) =>
       prev.map((item) => {
-        if (eligibleIds.includes(item.id)) {
+        if (succeededIds.includes(item.id)) {
+          const apiRes = resultsById[item.id];
+          const nextDueTs = apiRes?.newDueDate
+            ? new Date(apiRes.newDueDate).getTime()
+            : (item.dueTimestamp || Date.now()) + 7 * 86400000;
+          const nextDueDate = apiRes?.newDueDate
+            ? String(apiRes.newDueDate).split('-').reverse().join('/')
+            : new Date(nextDueTs).toLocaleDateString('vi-VN', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              });
           return {
             ...item,
-            renewCount: (item.renewCount || 0) + 1,
+            renewCount: apiRes?.renewalCount ?? (item.renewCount || 0) + 1,
             daysLeft: item.daysLeft + 7,
-            dueDate: '18/11/2026',
-            dueTimestamp: (item.dueTimestamp || Date.now()) + 7 * 86400000,
+            dueDate: nextDueDate,
+            dueTimestamp: nextDueTs,
             totalDurationDays: item.totalDurationDays + 7,
             status: item.daysLeft + 7 <= 3 ? 'WARNING' : 'NORMAL',
           };
@@ -305,25 +333,49 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     );
 
     if (onShowToast) {
-      onShowToast(`Đã gia hạn thành công ${eligibleIds.length} cuốn sách (+7 ngày)!`);
+      onShowToast(`Đã gia hạn thành công ${succeededIds.length} cuốn sách (+7 ngày)!`);
     }
     setSelectedBookIds([]);
   };
 
-  // Mở mã QR nhận sách tại quầy Pick & Go
-  const handleOpenPickupQr = () => {
-    if (onOpenQrModal) {
-      onOpenQrModal({
-        code: 'DH-UTH-2026-089',
-        campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-        pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
-        books: [
-          { title: 'Nhập môn Trí tuệ nhân tạo & Học máy', code: 'CNTT-AI-005' },
-          { title: 'Khai phá dữ liệu lớn với Spark', code: 'CNTT-BD-006' },
-        ],
-        status: 'READY_FOR_PICKUP',
-      });
+  // Mở mã QR nhận sách tại quầy Pick & Go (ưu tiên đơn thật từ Backend nếu có)
+  const handleOpenPickupQr = async () => {
+    if (!onOpenQrModal) return;
+    try {
+      const orders = await borrowApi.getMyOrders();
+      const pendingOrder = Array.isArray(orders)
+        ? orders.find((o) => ['NEW', 'PROCESSING', 'READY_FOR_PICKUP'].includes(o.status))
+        : null;
+      if (pendingOrder) {
+        onOpenQrModal({
+          code: pendingOrder.orderCode,
+          orderCode: pendingOrder.orderCode,
+          orderId: pendingOrder.id,
+          campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+          pickupDate: pendingOrder.pickupDate || 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
+          books: Array.isArray(pendingOrder.borrowDetails)
+            ? pendingOrder.borrowDetails.map((d) => ({
+                title: d.book?.title || 'Giáo trình UTH',
+                code: d.book?.documentCode || `BK-${d.id}`,
+              }))
+            : [],
+          status: pendingOrder.status,
+        });
+        return;
+      }
+    } catch {
+      // Fallback sang dữ liệu mẫu khi offline
     }
+    onOpenQrModal({
+      code: 'DH-UTH-2026-089',
+      campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+      pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
+      books: [
+        { title: 'Nhập môn Trí tuệ nhân tạo & Học máy', code: 'CNTT-AI-005' },
+        { title: 'Khai phá dữ liệu lớn với Spark', code: 'CNTT-BD-006' },
+      ],
+      status: 'READY_FOR_PICKUP',
+    });
   };
 
   // Xử lý chọn/bỏ chọn checkbox từng dòng
@@ -440,7 +492,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-500">Hạn mức quy định:</span>
             <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-              Còn được mượn {5 - stats.totalBorrowed} cuốn
+              Còn được mượn {Math.max(0, 5 - stats.totalBorrowed)} cuốn
             </span>
           </div>
         </div>

@@ -71,16 +71,32 @@ const NavbarPC = ({
     if (!token) return;
 
     let cancelled = false;
-    borrowApi
-      .getMyLoans()
-      .then((list) => {
+    Promise.all([
+      borrowApi.getMyLoans().catch(() => []),
+      typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([list, finesList]) => {
         if (cancelled || !Array.isArray(list)) return;
         const mapped = list.map(mapLoanFromApi).filter(Boolean);
         const activeLoans = mapped.filter((l) => l.status !== 'RETURNED');
-        const totalFine = mapped.reduce((sum, l) => sum + (Number(l.fineAmount) || 0), 0);
+        const unpaidFines = Array.isArray(finesList)
+          ? finesList.filter((f) => f.status === 'UNPAID')
+          : [];
+        const unpaidFinesTotal = unpaidFines.reduce(
+          (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+          0
+        );
+        const overdueEstimatedFine = activeLoans.reduce(
+          (sum, l) => sum + (Number(l.fineAmount) || 0),
+          0
+        );
+        const totalFine = unpaidFinesTotal > 0 ? unpaidFinesTotal : overdueEstimatedFine;
 
         const datedLoans = activeLoans
-          .map((l) => ({ ...l, _dueMs: Date.parse(l.dueDate) }))
+          .map((l) => ({
+            ...l,
+            _dueMs: Number.isFinite(l.dueTimestamp) ? l.dueTimestamp : Date.parse(l.dueDate),
+          }))
           .filter((l) => Number.isFinite(l._dueMs))
           .sort((a, b) => a._dueMs - b._dueMs);
 
@@ -99,12 +115,23 @@ const NavbarPC = ({
             type: 'warning',
             title:
               l.status === 'OVERDUE'
-                ? `Quá hạn trả ${Math.abs(l.daysRemaining || 0)} ngày`
+                ? `Quá hạn trả ${Math.abs(l.daysLeft ?? l.daysRemaining ?? 0)} ngày`
                 : 'Sách sắp đến hạn trả!',
-            message: `Cuốn "${l.bookTitle}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
+            message: `Cuốn "${l.title || l.bookTitle}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
             time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
             tab: 'loans',
           }));
+
+        if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
+          dynamicAlerts.unshift({
+            id: 'unpaid-fines',
+            type: 'warning',
+            title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${unpaidFinesTotal.toLocaleString('vi-VN')} đ)`,
+            message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách mới (BR01).',
+            time: 'Cần xử lý',
+            tab: 'history',
+          });
+        }
 
         setLoanSummary({
           activeCount: activeLoans.length,

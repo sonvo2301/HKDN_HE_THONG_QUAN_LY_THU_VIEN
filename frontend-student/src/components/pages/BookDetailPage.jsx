@@ -44,7 +44,16 @@ export default function BookDetailPage({
   onSelectBook
 }) {
   const [copiedCode, setCopiedCode] = useState(false);
-  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [bookmarkedIds, setBookmarkedIds] = useState(() => {
+    try {
+      const raw = localStorage.getItem('uth_mobile_bookmarks');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const isBookmarked = Boolean(book?.id && bookmarkedIds.includes(book.id));
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'toc' | 'copies' | 'reviews'
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -87,8 +96,18 @@ export default function BookDetailPage({
   };
 
   const handleToggleBookmark = () => {
-    setIsBookmarked((prev) => !prev);
-    showToast(!isBookmarked ? 'Đã thêm vào danh mục sách quan tâm!' : 'Đã bỏ lưu tài liệu.');
+    if (!book?.id) return;
+    const willBookmark = !isBookmarked;
+    const nextIds = willBookmark
+      ? [...bookmarkedIds, book.id]
+      : bookmarkedIds.filter((id) => id !== book.id);
+    setBookmarkedIds(nextIds);
+    try {
+      localStorage.setItem('uth_mobile_bookmarks', JSON.stringify(nextIds));
+    } catch {
+      // Bỏ qua nếu trình duyệt chặn localStorage
+    }
+    showToast(willBookmark ? 'Đã thêm vào danh mục sách quan tâm!' : 'Đã bỏ lưu tài liệu.');
   };
 
   const handleBorrowNow = () => {
@@ -455,7 +474,7 @@ export default function BookDetailPage({
           <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                KhẢ dụng tại 3 Cơ sở UTH
+                Khả dụng tại 3 Cơ sở UTH
               </h3>
               <span className="text-[11px] font-semibold text-[#00666B] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
                 Liên thông toàn trường

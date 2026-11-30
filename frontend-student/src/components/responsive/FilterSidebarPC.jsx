@@ -107,12 +107,13 @@ export default function FilterSidebarPC({
 
         <div className="space-y-1">
           {categories.map((cat) => {
-            const isSelected = selectedCategory === cat.key;
+            const catKey = cat.key ?? cat.id;
+            const isSelected = selectedCategory === catKey;
             return (
               <button
-                key={cat.key}
+                key={catKey}
                 type="button"
-                onClick={() => onSelectCategory && onSelectCategory(cat.key)}
+                onClick={() => onSelectCategory && onSelectCategory(catKey)}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-[#00666B] text-white font-bold shadow-xs'
