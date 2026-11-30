@@ -187,9 +187,9 @@ GO
 -- Tài khoản Quản trị viên, Thủ thư và Sinh viên (mật khẩu mẫu: 123456)
 INSERT INTO dbo.users (username, password, full_name, email, phone, role, status)
 VALUES 
-('admin', '$2a$10$c9Prl4ko5rP.Ie8EUQcgKeKanbgP1VgOhtinAHPrTLbpLhQjTGf2e', N'Quản Trị Viên Hệ Thống', 'admin@uth.edu.vn', '0901234567', 'ADMIN', 'ACTIVE'),
-('librarian', '$2a$10$c9Prl4ko5rP.Ie8EUQcgKeKanbgP1VgOhtinAHPrTLbpLhQjTGf2e', N'Thủ Thư Trưởng', 'thuthu@uth.edu.vn', '0902345678', 'LIBRARIAN', 'ACTIVE'),
-('sv2026', '$2a$10$c9Prl4ko5rP.Ie8EUQcgKeKanbgP1VgOhtinAHPrTLbpLhQjTGf2e', N'Võ Hoàng Phúc', 'sv2026@uth.edu.vn', '0912345678', 'STUDENT', 'ACTIVE');
+('admin', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Quản Trị Viên Hệ Thống', 'admin@uth.edu.vn', '0901234567', 'ADMIN', 'ACTIVE'),
+('librarian', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Thủ Thư Trưởng', 'thuthu@uth.edu.vn', '0902345678', 'LIBRARIAN', 'ACTIVE'),
+('sv2026', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Võ Hoàng Phúc', 'sv2026@uth.edu.vn', '0912345678', 'STUDENT', 'ACTIVE');
 
 -- Kho sách mẫu
 INSERT INTO dbo.books (title, author, category, document_code, shelf_location, publisher, publish_year, total_quantity, available_quantity)

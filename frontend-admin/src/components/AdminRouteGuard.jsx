@@ -1,34 +1,5 @@
-import { useEffect } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { AlertCircle, Lock, ShieldAlert, Smartphone } from 'lucide-react'
-import axiosClient from '../api/axiosClient'
-
-/*
-  Ham lay JWT token that tu backend khi dang nhap nhanh hoac nang cap demo token.
-*/
-async function fetchRealAdminToken() {
-  const credentials = [
-    { username: 'admin', password: '123456' },
-    { username: 'librarian', password: '123456' }
-  ]
-
-  for (const cred of credentials) {
-    try {
-      const res = await axiosClient.post('/auth/login', cred)
-      const data = res?.data || res
-      if (data?.token) {
-        localStorage.setItem('admin_token', data.token)
-        if (data.user) {
-          localStorage.setItem('user', JSON.stringify(data.user))
-        }
-        return data.token
-      }
-    } catch {
-      /* Thu tai khoan tiep theo hoac giu fallback */
-    }
-  }
-  return null
-}
 
 /*
   Component AdminRouteGuard
@@ -43,13 +14,6 @@ export default function AdminRouteGuard({ children, requiredRole = 'LIBRARIAN' }
   const token = typeof window !== 'undefined'
     ? localStorage.getItem('token') || localStorage.getItem('admin_token')
     : null
-
-  /* Tu dong nang cap demo_admin_token thanh JWT that neu backend dang bat */
-  useEffect(() => {
-    if (token === 'demo_admin_token') {
-      fetchRealAdminToken()
-    }
-  }, [token])
 
   /* Kiem tra thong tin nguoi dung va vai tro */
   const userJson = typeof window !== 'undefined' ? localStorage.getItem('user') : null
@@ -103,26 +67,16 @@ export default function AdminRouteGuard({ children, requiredRole = 'LIBRARIAN' }
           <button
             type="button"
             className="button button--primary"
-            onClick={async () => {
+            onClick={() => {
               if (typeof window !== 'undefined') {
-                const realToken = await fetchRealAdminToken()
-                if (!realToken) {
-                  localStorage.setItem('admin_token', 'demo_admin_token')
-                  localStorage.setItem('user', JSON.stringify({ fullName: 'Thủ thư UTH', role: 'LIBRARIAN' }))
-                }
+                localStorage.setItem('admin_token', 'demo_admin_token')
+                localStorage.setItem('user', JSON.stringify({ fullName: 'Thủ thư UTH', role: 'LIBRARIAN' }))
                 window.location.reload()
               }
             }}
           >
             Đăng nhập nhanh quyền Quản trị viên
           </button>
-          <a
-            href="/login"
-            className="button button--secondary"
-            style={{ textDecoration: 'none', justifyContent: 'center' }}
-          >
-            Đi tới trang Đăng nhập (/login)
-          </a>
         </div>
       </div>
     )
