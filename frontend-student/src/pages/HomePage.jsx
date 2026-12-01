@@ -65,8 +65,10 @@ const RECOMMEND_TABS = [
 
 export default function HomePage({
   onAddToCart,
+  onAddBatchToCart,
   onViewDetail,
   cartItems = [],
+  recentlyViewedBooks = [],
   onNavigateTab,
   onQuickSearch,
   onSelectCategory,
@@ -154,6 +156,43 @@ export default function HomePage({
         .slice(0, 4),
     [books, recommendCategory]
   );
+
+  const courseCombos = useMemo(() => {
+    const pickBooks = (cat) =>
+      books.filter((b) => b.category === cat && (b.availableQuantity ?? 1) > 0).slice(0, 3);
+    const defs = [
+      {
+        id: 'combo-cntt',
+        title: 'Combo CNTT & AI',
+        major: 'Công nghệ thông tin',
+        accent: 'from-teal-700 to-[#00474b]',
+        books: pickBooks('CÔNG NGHỆ THÔNG TIN'),
+      },
+      {
+        id: 'combo-kinhte',
+        title: 'Combo Kinh tế & Quản trị',
+        major: 'Kinh tế vận tải',
+        accent: 'from-amber-600 to-orange-700',
+        books: pickBooks('KINH TẾ'),
+      },
+      {
+        id: 'combo-logistics',
+        title: 'Combo Logistics & Vận tải',
+        major: 'Chuỗi cung ứng UTH',
+        accent: 'from-sky-700 to-indigo-800',
+        books: pickBooks('LOGISTICS & VẬN TẢI'),
+      },
+    ];
+    return defs.filter((c) => c.books.length > 0);
+  }, [books]);
+
+  const handleBorrowCombo = (combo) => {
+    if (onAddBatchToCart) {
+      onAddBatchToCart(combo.books, combo.title);
+      return;
+    }
+    combo.books.forEach((b) => handleAdd(b));
+  };
 
   const currentCampus = HERO_CAMPUSES.find((c) => c.id === heroCampus) || HERO_CAMPUSES[0];
 
@@ -424,6 +463,50 @@ export default function HomePage({
           </div>
         </section>
 
+        {/* SÁCH VỪA XEM GẦN ĐÂY (RECENTLY VIEWED) */}
+        {recentlyViewedBooks.length > 0 && (
+          <section
+            aria-label="Sách vừa xem gần đây"
+            className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[#00666B]" />
+                <h2 className="text-xs sm:text-sm font-black text-slate-900 font-heading">
+                  Sách vừa xem gần đây
+                </h2>
+              </div>
+              <span className="text-[10px] font-bold text-slate-400">
+                {recentlyViewedBooks.length} cuốn
+              </span>
+            </div>
+
+            <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+              {recentlyViewedBooks.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleDetail(item)}
+                  className="w-44 shrink-0 text-left p-2.5 rounded-xl bg-slate-50 hover:bg-teal-50/70 border border-slate-200/80 hover:border-[#00666B]/40 transition-all flex items-center gap-2.5 cursor-pointer"
+                >
+                  <div
+                    style={{ backgroundColor: item.coverTheme?.bg || '#00666B' }}
+                    className="w-9 h-12 rounded-md text-white text-[8px] font-black p-1 flex items-center justify-center text-center leading-tight shrink-0 shadow-sm"
+                  >
+                    {(item.code || 'UTH').split('-')[0]}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-bold text-slate-900 line-clamp-2 leading-tight">
+                      {item.title}
+                    </p>
+                    <p className="text-[10px] text-slate-500 truncate mt-0.5">{item.author}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* TIÊU ĐIỂM & SÁCH MỚI CẬP NHẬT */}
         <section
           aria-label="Tiêu điểm và sách mới cập nhật"
@@ -596,6 +679,65 @@ export default function HomePage({
                 ))}
           </div>
         </section>
+
+        {/* COMBO GIÁO TRÌNH THEO HỌC PHẦN (MƯỢN TRỌN BỘ 1 CHẠM) */}
+        {courseCombos.length > 0 && (
+          <section
+            aria-label="Combo giáo trình theo học phần"
+            className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm sm:text-base font-black text-slate-900 font-heading flex items-center gap-1.5">
+                  <Zap className="w-4 h-4 text-amber-500" />
+                  <span>Combo Giáo Trình Học Phần UTH</span>
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Thêm trọn bộ tài liệu trọng tâm vào giỏ chỉ với 1 chạm (tối đa 5 cuốn BR01).
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {courseCombos.map((combo) => (
+                <div
+                  key={combo.id}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full bg-gradient-to-r ${combo.accent}`}
+                      >
+                        {combo.major}
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-slate-500">
+                        {combo.books.length} cuốn
+                      </span>
+                    </div>
+                    <h3 className="text-xs sm:text-sm font-black text-slate-900">{combo.title}</h3>
+                    <ul className="space-y-1 text-[11px] text-slate-600">
+                      {combo.books.map((b) => (
+                        <li key={b.id} className="truncate">
+                          • {b.title}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleBorrowCombo(combo)}
+                    className="w-full py-2 px-3 rounded-xl bg-[#00666B] hover:bg-[#005256] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Mượn trọn bộ</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* DẢI QUY TRÌNH PICK & GO 3 BƯỚC */}
         <section

@@ -64,6 +64,7 @@ export default function BookDetailPage({
   const [copiedCode, setCopiedCode] = useState(false);
   const [bookmarkedIds, setBookmarkedIds] = useState(() => readStoredBookmarks());
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'toc' | 'copies' | 'reviews'
+  const [selectedCopyId, setSelectedCopyId] = useState(1);
   const [toastMsg, setToastMsg] = useState('');
   const [showBackToTop, setShowBackToTop] = useState(false);
   const toastTimerRef = useRef(null);
@@ -250,7 +251,7 @@ export default function BookDetailPage({
       campus: 'Cơ sở 3 (Tô Ký, Quận 12)',
       location: 'Kho sách Cơ sở 3 · Kệ C1 · Tầng 2',
       status: 'BORROWED',
-      statusText: 'Đang mượn (Hẹn trả 18/11/2026)',
+      statusText: 'Đang có bạn đọc mượn',
       callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
       allowBorrow: false,
     },
@@ -754,45 +755,134 @@ export default function BookDetailPage({
             </div>
           )}
 
-          {/* TAB 3: DANH SÁCH BẢN SAO TẠI 3 CƠ SỞ */}
-          {activeTab === 'copies' && (
-            <div className="space-y-2 text-xs">
-              {physicalCopies.map((copy) => (
-                <div
-                  key={copy.id}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-xs flex items-start justify-between gap-2"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-slate-900 text-xs">
-                        {copy.barcode}
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
-                        {copy.callNumber}
-                      </span>
+          {/* TAB 3: DANH SÁCH BẢN SAO & SƠ ĐỒ KỆ SÁCH TRỰC QUAN (SHELF MAP) */}
+          {activeTab === 'copies' && (() => {
+            const BASE_SHELF_BAYS = [
+              { code: 'A1', label: 'CNTT 1' },
+              { code: 'A2', label: 'CNTT 2' },
+              { code: 'A3', label: 'CNTT 3' },
+              { code: 'B1', label: 'Kinh tế 1' },
+              { code: 'B2', label: 'Kinh tế 2' },
+              { code: 'B3', label: 'Kinh tế 3' },
+              { code: 'C1', label: 'Ngoại ngữ 1' },
+              { code: 'C3', label: 'Ngoại ngữ 3' },
+              { code: 'D1', label: 'Logistics 1' },
+              { code: 'D2', label: 'Logistics 2' },
+            ];
+            const selectedCopy =
+              physicalCopies.find((c) => c.id === selectedCopyId) || physicalCopies[0];
+            const bayMatch = String(selectedCopy?.location || '').match(/Kệ\s+([A-Z]\d+)/i);
+            const activeBayCode = bayMatch
+              ? bayMatch[1].toUpperCase()
+              : selectedCopy?.status === 'REFERENCE_ONLY'
+              ? 'A3'
+              : 'A2';
+            const shelfBays = BASE_SHELF_BAYS.some((b) => b.code === activeBayCode)
+              ? BASE_SHELF_BAYS
+              : [...BASE_SHELF_BAYS, { code: activeBayCode, label: 'Kệ bổ sung' }];
+
+            return (
+              <div className="space-y-3 text-xs">
+                {/* Sơ đồ kệ sách trực quan (Shelf Map) */}
+                <div className="bg-white rounded-2xl p-3.5 border border-teal-200/80 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                      <MapPin className="w-3.5 h-3.5 text-[#00666B]" />
+                      <span>Sơ đồ kệ sách trực quan (Shelf Map)</span>
                     </div>
-                    <p className="text-[11px] font-bold text-[#00666B]">{copy.campus}</p>
-                    <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-slate-400" />
-                      <span>{copy.location}</span>
-                    </p>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200">
+                      Kệ {activeBayCode}
+                    </span>
                   </div>
 
-                  <span
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 ${
-                      copy.status === 'AVAILABLE'
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : copy.status === 'REFERENCE_ONLY'
-                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                        : 'bg-rose-50 text-rose-700 border border-rose-200'
-                    }`}
-                  >
-                    {copy.statusText}
-                  </span>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    Định vị bản sao <strong className="font-mono text-slate-900">{selectedCopy?.barcode}</strong>:{' '}
+                    <span className="text-[#00666B] font-semibold">{selectedCopy?.location}</span>
+                  </p>
+
+                  <div className="grid grid-cols-5 gap-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200/80">
+                    {shelfBays.map((bay) => {
+                      const isLit = bay.code === activeBayCode;
+                      return (
+                        <div
+                          key={bay.code}
+                          className={`rounded-lg px-1 py-2 border text-center transition-all ${
+                            isLit
+                              ? 'bg-[#00666B] text-white border-[#004e53] shadow-sm ring-2 ring-teal-300/60'
+                              : 'bg-white text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-center gap-1 font-mono font-black text-[11px]">
+                            {isLit && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
+                            )}
+                            <span>{bay.code}</span>
+                          </div>
+                          <span
+                            className={`text-[9px] block truncate mt-0.5 ${
+                              isLit ? 'text-teal-100 font-semibold' : 'text-slate-400'
+                            }`}
+                          >
+                            {bay.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                    <span>🚪 Lối vào · Quầy Thủ thư Pick &amp; Go</span>
+                    <span>Chạm thẻ dưới để đổi vị trí kệ</span>
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
+
+                {/* Danh sách bản sao */}
+                {physicalCopies.map((copy) => {
+                  const isSelected = selectedCopy?.id === copy.id;
+                  return (
+                    <button
+                      type="button"
+                      key={copy.id}
+                      onClick={() => setSelectedCopyId(copy.id)}
+                      className={`w-full text-left bg-white rounded-2xl p-3.5 border shadow-sm flex items-start justify-between gap-2 transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-[#00666B] ring-2 ring-[#00666B]/15'
+                          : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-slate-900 text-xs">
+                            {copy.barcode}
+                          </span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
+                            {copy.callNumber}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-[#00666B]">{copy.campus}</p>
+                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-slate-400" />
+                          <span>{copy.location}</span>
+                        </p>
+                      </div>
+
+                      <span
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 ${
+                          copy.status === 'AVAILABLE'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : copy.status === 'REFERENCE_ONLY'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}
+                      >
+                        {copy.statusText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {/* TAB 4: ĐÁNH GIÁ CỦA SINH VIÊN */}
           {activeTab === 'reviews' && (

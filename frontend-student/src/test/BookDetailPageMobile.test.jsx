@@ -61,6 +61,7 @@ describe('BookDetailPageMobile Component (TV2 Mobile & Tablet)', () => {
     const copiesTab = screen.getByRole('button', { name: /Bản sao/i });
     fireEvent.click(copiesTab);
     expect(copiesTab.className).toContain('bg-white');
+    expect(screen.getByText(/Sơ đồ kệ sách trực quan \(Shelf Map\)/i)).toBeInTheDocument();
     expect(screen.getAllByText(/CNTT-KTPM-101/i).length).toBeGreaterThan(0);
 
     const reviewsTab = screen.getByRole('button', { name: /Đánh giá/i });

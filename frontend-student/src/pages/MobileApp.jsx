@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUp,
+  Award,
   BookOpen,
   Bookmark,
   Menu,
@@ -24,7 +25,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  User,
   WifiOff,
 } from 'lucide-react';
 import BookDetailPageMobile from './BookDetailPageMobile';
@@ -82,6 +82,7 @@ const DEFAULT_MOBILE_NOTIFICATIONS = [
 ];
 
 const BOOKMARKS_KEY = 'uth_mobile_bookmarks';
+const RECENTLY_VIEWED_KEY = 'uth_mobile_recently_viewed';
 
 function readMobileBookmarks() {
   try {
@@ -90,6 +91,24 @@ function readMobileBookmarks() {
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
+  }
+}
+
+function readRecentlyViewed() {
+  try {
+    const raw = localStorage.getItem(RECENTLY_VIEWED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentlyViewed(ids) {
+  try {
+    localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(ids.slice(0, 5)));
+  } catch {
+    // Bỏ qua lỗi bộ nhớ trình duyệt
   }
 }
 
@@ -110,6 +129,10 @@ export default function MobileApp() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [bookmarkedIds, setBookmarkedIds] = useState(() => readMobileBookmarks());
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState(() => readRecentlyViewed());
+  const [activeLoansCount, setActiveLoansCount] = useState(0);
+  const [overdueCount, setOverdueCount] = useState(0);
+  const [unpaidFinesTotal, setUnpaidFinesTotal] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -175,10 +198,19 @@ export default function MobileApp() {
 
   const handleOpenMobileDetail = (book) => {
     if (!book?.id) return;
+    setRecentlyViewedIds((prev) => {
+      const next = [book.id, ...prev.filter((id) => String(id) !== String(book.id))].slice(0, 5);
+      saveRecentlyViewed(next);
+      return next;
+    });
     if (location.pathname !== `/books/${book.id}`) {
       navigate(`/books/${book.id}`);
     }
   };
+
+  const recentlyViewedBooks = recentlyViewedIds
+    .map((id) => books.find((b) => String(b.id) === String(id)))
+    .filter(Boolean);
 
   // Đồng bộ giỏ mượn vào localStorage dùng chung với Desktop
   useEffect(() => {
@@ -235,11 +267,14 @@ export default function MobileApp() {
         const unpaidFines = Array.isArray(finesList)
           ? finesList.filter((f) => f.status === 'UNPAID')
           : [];
+        const totalUnpaid = unpaidFines.reduce(
+          (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+          0
+        );
+        setUnpaidFinesTotal(totalUnpaid);
+        setOverdueCount(mapped.filter((l) => l.status === 'OVERDUE').length);
+
         if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
-          const totalUnpaid = unpaidFines.reduce(
-            (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
-            0
-          );
           dynamicAlerts.unshift({
             id: 'unpaid-fines',
             type: 'warning',
@@ -259,6 +294,7 @@ export default function MobileApp() {
               ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status)
             )
           : [];
+        setActiveLoansCount(mapped.length + pendingList.length);
         if (pendingList.length > 0) {
           const first = pendingList[0];
           const details = Array.isArray(first.borrowDetails) ? first.borrowDetails : [];
@@ -380,6 +416,37 @@ export default function MobileApp() {
     }
     setCartItems((prev) => [...prev, normalizedBook]);
     showMobileToast(`Đã thêm "${normalizedBook.title}" vào giỏ sách!`);
+  };
+
+  const handleAddBatchToCart = (batchBooks = [], comboTitle = '') => {
+    if (!Array.isArray(batchBooks) || batchBooks.length === 0) return;
+    const remainingSlots = Math.max(0, 5 - cartItems.length);
+    if (remainingSlots === 0) {
+      showMobileToast('Giỏ mượn đã đạt tối đa 5 cuốn theo quy định UTH (BR01).');
+      return;
+    }
+    const newItems = batchBooks
+      .map(
+        (b) =>
+          books.find((item) => item.id === b.id || (b.code && item.code === b.code)) || b
+      )
+      .filter(
+        (b) =>
+          b &&
+          !cartItems.some(
+            (item) => item.id === b.id || (b.code && item.code === b.code)
+          )
+      );
+    if (newItems.length === 0) {
+      showMobileToast(`Các sách trong ${comboTitle || 'combo'} đều đã có sẵn trong giỏ!`);
+      return;
+    }
+    const added = newItems.slice(0, remainingSlots);
+    setCartItems((prev) => [...prev, ...added]);
+    const cappedNote = newItems.length > remainingSlots ? ' (đạt trần 5 cuốn BR01)' : '';
+    showMobileToast(
+      `Đã thêm ${added.length} cuốn từ ${comboTitle || 'combo học phần'} vào giỏ mượn${cappedNote}!`
+    );
   };
 
   const handleRemoveCartItem = (id) => {
@@ -608,8 +675,10 @@ export default function MobileApp() {
       {activeTab === 'home' && (
         <HomePage
           onAddToCart={handleAddToCart}
+          onAddBatchToCart={handleAddBatchToCart}
           onViewDetail={handleOpenMobileDetail}
           cartItems={cartItems}
+          recentlyViewedBooks={recentlyViewedBooks}
           onNavigateTab={setActiveTab}
           onQuickSearch={(kw) => {
             setSearchQuery(kw);
@@ -624,7 +693,7 @@ export default function MobileApp() {
 
       {/* CÁC TAB KHÁC: GIAO DIỆN CO GIÃN TỰ ĐỘNG THEO TABLET VÀ MOBILE */}
       {activeTab !== 'home' && (
-        <main className="flex-1 p-3.5 sm:p-6 max-w-md sm:max-w-2xl md:max-w-4xl mx-auto w-full pb-24 space-y-3.5">
+        <main className="flex-1 p-3.5 sm:p-6 max-w-md sm:max-w-2xl md:max-w-4xl mx-auto w-full pb-10 space-y-3.5">
           {activeTab === 'search' && (
             <BookListPage
               searchQuery={searchQuery}
@@ -665,7 +734,7 @@ export default function MobileApp() {
           FOOTER – THÔNG TIN LIÊN HỆ & BẢN QUYỀN THƯ VIỆN UTH
       ============================================================ */}
       {activeTab === 'home' && (
-        <footer className="bg-[#00444a] text-white mt-2 pb-24">
+        <footer className="bg-[#00444a] text-white mt-2 pb-10">
           {/* Dải màu phân cách */}
           <div className="h-1 bg-gradient-to-r from-teal-400 via-emerald-400 to-teal-500" />
 
@@ -802,7 +871,7 @@ export default function MobileApp() {
             {[
               { id: 'home',    icon: Home,       label: 'Trang chủ',      desc: 'Kho sách, sách mới & nổi bật', color: 'bg-teal-50 text-teal-700 border-teal-200/60',    activeBg: 'bg-[#00666b] text-white border-[#00666b]'   },
               { id: 'search',  icon: Compass,    label: 'Danh mục sách',  desc: 'Tìm kiếm, lọc môn học UTH',    color: 'bg-blue-50 text-blue-700 border-blue-200/60',      activeBg: 'bg-blue-600 text-white border-blue-600'   },
-              { id: 'loans',   icon: BookMarked, label: 'Phiếu mượn',     desc: `${cartItems.length} sách trong giỏ`, color: 'bg-amber-50 text-amber-700 border-amber-200/60', activeBg: 'bg-amber-600 text-white border-amber-600', badge: cartItems.length },
+              { id: 'loans',   icon: BookMarked, label: 'Phiếu mượn',     desc: activeLoansCount > 0 ? `${activeLoansCount} phiếu đang theo dõi` : 'Xem hạn trả & gia hạn', color: 'bg-amber-50 text-amber-700 border-amber-200/60', activeBg: 'bg-amber-600 text-white border-amber-600', badge: activeLoansCount },
               { id: 'history', icon: History,    label: 'Lịch sử & Phạt', desc: 'Nhật ký mượn & đối soát phạt', color: 'bg-purple-50 text-purple-700 border-purple-200/60',activeBg: 'bg-purple-600 text-white border-purple-600' },
             ].map((item) => {
               const Icon = item.icon;
@@ -1008,12 +1077,39 @@ export default function MobileApp() {
               </div>
               <div className="bg-white/10 rounded-xl py-1.5 px-1">
                 <div className="text-[10px] text-teal-200">Tiền phạt</div>
-                <div className="text-xs font-bold text-emerald-300 mt-0.5">0 VNĐ</div>
+                <div
+                  className={`text-xs font-bold mt-0.5 ${
+                    unpaidFinesTotal > 0 ? 'text-rose-300' : 'text-emerald-300'
+                  }`}
+                >
+                  {unpaidFinesTotal > 0 ? `${unpaidFinesTotal.toLocaleString('vi-VN')} đ` : '0 VNĐ'}
+                </div>
               </div>
               <div className="bg-white/10 rounded-xl py-1.5 px-1">
                 <div className="text-[10px] text-teal-200">Cơ sở chính</div>
                 <div className="text-xs font-bold text-white mt-0.5">Cơ sở 1</div>
               </div>
+            </div>
+
+            {/* Huy hiệu Bạn đọc UTH */}
+            <div
+              className={`mt-2.5 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
+                overdueCount === 0 && unpaidFinesTotal === 0
+                  ? 'bg-emerald-400/15 border-emerald-300/30 text-emerald-100'
+                  : 'bg-amber-400/15 border-amber-300/30 text-amber-100'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 font-bold min-w-0">
+                <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="truncate">
+                  {overdueCount === 0 && unpaidFinesTotal === 0
+                    ? 'Huy hiệu Bạn đọc gương mẫu UTH'
+                    : 'Cần chú ý hạn trả / phí phạt'}
+                </span>
+              </span>
+              <span className="text-[10px] font-mono font-extrabold bg-white/15 px-2 py-0.5 rounded-full shrink-0">
+                {overdueCount === 0 && unpaidFinesTotal === 0 ? 'Đúng hạn 100%' : `${overdueCount} quá hạn`}
+              </span>
             </div>
           </div>
 
@@ -1265,63 +1361,6 @@ export default function MobileApp() {
         >
           <ArrowUp className="w-4 h-4" />
         </button>
-      )}
-
-      {/* Thanh điều hướng nhanh 1 tay cố định đáy màn hình (Bottom Navigation Bar) */}
-      {!isCartOpen && !isDrawerOpen && !isMenuSheetOpen && !isNotifOpen && !mobileQrOrder && (
-        <nav
-          aria-label="Điều hướng nhanh di động"
-          className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-lg select-none"
-        >
-          <div className="grid grid-cols-5 h-16 max-w-2xl mx-auto px-1">
-            {[
-              { id: 'home', label: 'Trang chủ', icon: Home },
-              { id: 'search', label: 'Danh mục', icon: Compass },
-              { id: 'loans', label: 'Phiếu mượn', icon: BookMarked, badge: cartItems.length },
-              { id: 'history', label: 'Lịch sử', icon: History },
-              { id: 'account', label: 'Tài khoản', icon: User },
-            ].map((navItem) => {
-              const NavIcon = navItem.icon;
-              const isNavActive = activeTab === navItem.id;
-              return (
-                <button
-                  key={navItem.id}
-                  type="button"
-                  onClick={() => {
-                    if (navItem.id === 'account') {
-                      setBookmarkedIds(readMobileBookmarks());
-                      setIsDrawerOpen(true);
-                      setIsMenuSheetOpen(false);
-                      setIsNotifOpen(false);
-                    } else {
-                      setActiveTab(navItem.id);
-                      setIsDrawerOpen(false);
-                      setIsMenuSheetOpen(false);
-                      setIsNotifOpen(false);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
-                  }}
-                  className={`relative flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                    isNavActive ? 'text-[#00666b] font-bold' : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {isNavActive && (
-                    <span className="absolute top-0 w-8 h-1 rounded-b-full bg-[#00666b]" />
-                  )}
-                  <div className="relative">
-                    <NavIcon className={`w-5 h-5 ${isNavActive ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
-                    {navItem.badge > 0 && (
-                      <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black flex items-center justify-center ring-2 ring-white tabular-nums">
-                        {navItem.badge}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[10px] leading-none">{navItem.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
       )}
 
       {/* Trợ lý ảo Chatbot AI trên Mobile – Tự động ẩn khi đang mở Giỏ sách hoặc Bottom Sheet tránh che nút CTA */}

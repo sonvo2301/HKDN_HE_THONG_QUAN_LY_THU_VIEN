@@ -145,4 +145,29 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
     expect(econTab.className).toContain('bg-[#00666B]');
     expect(screen.getByText('Kinh tế Vi mô Ứng dụng UTH')).toBeInTheDocument();
   });
+
+  it('renders Recently Viewed strip and adds Course Combo in 1 tap', async () => {
+    bookApi.getBooks.mockResolvedValueOnce({ content: MOCK_API_BOOKS });
+    const onAddBatchToCart = vi.fn();
+
+    render(
+      <HomePage
+        onAddToCart={vi.fn()}
+        onAddBatchToCart={onAddBatchToCart}
+        onViewDetail={vi.fn()}
+        recentlyViewedBooks={[MOCK_API_BOOKS[0]]}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Sách vừa xem gần đây')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Combo Giáo Trình Học Phần UTH')).toBeInTheDocument();
+    const comboBtns = screen.getAllByRole('button', { name: /Mượn trọn bộ/i });
+    expect(comboBtns.length).toBeGreaterThan(0);
+
+    fireEvent.click(comboBtns[0]);
+    expect(onAddBatchToCart).toHaveBeenCalledTimes(1);
+  });
 });
