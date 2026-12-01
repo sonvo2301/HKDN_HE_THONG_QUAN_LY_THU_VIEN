@@ -220,7 +220,7 @@ public class OperationController {
             payload.put("totalFineAmount", totalOverdueFine.add(totalDamageFee));
 
             /* Kiem tra no phat cu chua thanh toan */
-            BigDecimal unpaidPreviousFines = fineRepository.sumTotalAmountByStatus(FineStatus.UNPAID);
+            BigDecimal unpaidPreviousFines = fineRepository.sumTotalAmountByUserIdAndStatus(student.getId(), FineStatus.UNPAID);
             payload.put("unpaidPreviousFines", unpaidPreviousFines != null ? unpaidPreviousFines : BigDecimal.ZERO);
 
             /* Ban su kien doi soat phieu tra len WebSocket tram quay */
@@ -334,6 +334,7 @@ public class OperationController {
      */
     @GetMapping("/fines")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<Page<Fine>>> getAllFines(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) FineStatus status,
@@ -350,6 +351,7 @@ public class OperationController {
      */
     @GetMapping("/fines/my-fines")
     @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARIAN', 'ADMIN')")
+    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<Fine>>> getMyFines(@AuthenticationPrincipal User currentUser) {
         List<Fine> myFines = fineRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
         return ResponseEntity.ok(ApiResponse.success("Lịch sử biên lai phạt của bạn", myFines));
@@ -377,6 +379,15 @@ public class OperationController {
         fine.setPaymentDate(LocalDateTime.now());
 
         Fine savedFine = fineRepository.save(fine);
+        if (savedFine.getUser() != null) {
+            savedFine.getUser().getFullName();
+        }
+        if (savedFine.getBorrowDetail() != null && savedFine.getBorrowDetail().getBook() != null) {
+            savedFine.getBorrowDetail().getBook().getTitle();
+        }
+        if (savedFine.getReturnTicket() != null) {
+            savedFine.getReturnTicket().getTicketCode();
+        }
         return ResponseEntity.ok(ApiResponse.success("Xác nhận thanh toán tiền phạt thành công", savedFine));
     }
 
@@ -408,15 +419,13 @@ public class OperationController {
         List<Map<String, Object>> topBooks = borrowDetailRepository.findTopBorrowedBooks(PageRequest.of(0, 5))
                 .stream()
                 .map(row -> {
-                    Book b = (Book) row[0];
-                    Long count = (Long) row[1];
-                    return Map.<String, Object>of(
-                            "bookId", b.getId(),
-                            "title", b.getTitle(),
-                            "author", b.getAuthor(),
-                            "category", b.getCategory(),
-                            "borrowCount", count
-                    );
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("bookId", row[0]);
+                    item.put("title", row[2]);
+                    item.put("author", row[3]);
+                    item.put("category", row[4]);
+                    item.put("borrowCount", row[5]);
+                    return item;
                 })
                 .toList();
         stats.put("topBorrowedBooks", topBooks);

@@ -97,8 +97,9 @@ public class ReturnController {
     ) {
         List<ReturnItemInspection> items = (request != null) ? request.getItems() : null;
         String librarianNote = (request != null) ? request.getLibrarianNote() : null;
+        String paymentMethod = (request != null) ? request.getPaymentMethod() : null;
 
-        Map<String, Object> responseData = returnService.completeReturnTicket(ticketId, items, librarianNote);
+        Map<String, Object> responseData = returnService.completeReturnTicket(ticketId, items, librarianNote, paymentMethod);
         return ResponseEntity.ok(ApiResponse.success("Hoàn tất nhận trả sách và đối soát thành công", responseData));
     }
 
@@ -129,5 +130,6 @@ public class ReturnController {
     public static class CompleteReturnRequest {
         private List<ReturnItemInspection> items;
         private String librarianNote;
+        private String paymentMethod;
     }
 }

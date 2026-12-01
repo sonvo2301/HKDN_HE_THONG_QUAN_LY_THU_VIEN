@@ -98,15 +98,13 @@ public class DashboardService {
         List<Map<String, Object>> topBooks = borrowDetailRepository.findTopBorrowedBooks(PageRequest.of(0, 5))
                 .stream()
                 .map(row -> {
-                    Book b = (Book) row[0];
-                    Long count = (Long) row[1];
                     Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("id", b.getId());
-                    item.put("code", b.getDocumentCode());
-                    item.put("title", b.getTitle());
-                    item.put("author", b.getAuthor());
-                    item.put("category", b.getCategory());
-                    item.put("borrowCount", count);
+                    item.put("id", row[0]);
+                    item.put("code", row[1]);
+                    item.put("title", row[2]);
+                    item.put("author", row[3]);
+                    item.put("category", row[4]);
+                    item.put("borrowCount", row[5]);
                     return item;
                 })
                 .toList();

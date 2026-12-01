@@ -5,7 +5,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,7 +22,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/qr")
-@CrossOrigin(origins = "*")
 public class QrController {
 
     private final QrService qrService;
@@ -230,7 +228,6 @@ public class QrController {
     /*
      * Trích xuất danh sách sách từ dữ liệu payload bất kỳ.
      */
-    @SuppressWarnings("unchecked")
     private List<String> extractBooksList(Object booksObj) {
         if (booksObj instanceof List<?>) {
             return ((List<?>) booksObj).stream()

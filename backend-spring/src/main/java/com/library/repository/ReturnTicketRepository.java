@@ -26,7 +26,7 @@ public interface ReturnTicketRepository extends JpaRepository<ReturnTicket, Long
 
     boolean existsByTicketCode(String ticketCode);
 
-    @EntityGraph(attributePaths = {"returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book"})
+    @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book"})
     List<ReturnTicket> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book"})

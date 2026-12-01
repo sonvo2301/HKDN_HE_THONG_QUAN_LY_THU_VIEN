@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Service xử lý toàn bộ nghiệp vụ Quản lý Kho sách (Book Catalog & Inventory)
@@ -27,6 +28,10 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class BookService {
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+            "id", "title", "author", "category", "publishYear", "totalQuantity", "availableQuantity", "createdAt"
+    );
 
     private final BookRepository bookRepository;
 
@@ -51,7 +56,8 @@ public class BookService {
                 ? category.trim()
                 : null;
 
-        String sortField = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "id";
+        String requestedSort = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "id";
+        String sortField = ALLOWED_SORT_FIELDS.contains(requestedSort) ? requestedSort : "id";
         Sort sort = "asc".equalsIgnoreCase(sortDir)
                 ? Sort.by(sortField).ascending()
                 : Sort.by(sortField).descending();

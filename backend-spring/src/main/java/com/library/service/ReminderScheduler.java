@@ -108,9 +108,11 @@ public class ReminderScheduler {
                 return 0;
             }
 
-            // Gom nhom sach theo don muon
+            // Gom nhom sach theo don muon (chi gui nhac cho don dang o trang thai BORROWED)
             Map<BorrowOrder, List<BorrowDetail>> orderMap = details.stream()
-                    .filter(d -> d.getBorrowOrder() != null && d.getBorrowOrder().getUser() != null)
+                    .filter(d -> d.getBorrowOrder() != null
+                            && d.getBorrowOrder().getUser() != null
+                            && d.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED)
                     .collect(Collectors.groupingBy(BorrowDetail::getBorrowOrder));
 
             int successCount = 0;
@@ -166,9 +168,13 @@ public class ReminderScheduler {
     public int processOverdueBooks(LocalDate today) {
         try {
             List<BorrowDetail> overdueList = borrowDetailRepository.findByStatusAndDueDateBefore(
-                    BorrowDetailStatus.BORROWING, today);
+                    BorrowDetailStatus.BORROWING, today).stream()
+                    .filter(d -> d.getBorrowOrder() != null
+                            && d.getBorrowOrder().getUser() != null
+                            && d.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED)
+                    .toList();
 
-            if (overdueList == null || overdueList.isEmpty()) {
+            if (overdueList.isEmpty()) {
                 log.info("Khong co cuon sach nao bi qua han truoc ngay {}", today);
                 return 0;
             }
@@ -181,7 +187,6 @@ public class ReminderScheduler {
 
             // Gom nhom de gui email canh bao tong hop
             Map<BorrowOrder, List<BorrowDetail>> orderMap = overdueList.stream()
-                    .filter(d -> d.getBorrowOrder() != null && d.getBorrowOrder().getUser() != null)
                     .collect(Collectors.groupingBy(BorrowDetail::getBorrowOrder));
 
             int alertedCount = 0;
@@ -267,15 +272,18 @@ public class ReminderScheduler {
                 order.setNote((order.getNote() != null ? order.getNote() + " | " : "") +
                         "Tự động hủy đơn do quá " + pickupExpiryHours + " giờ không đến nhận sách");
 
-                // Hoan lai so luong kha dung vao kho sach
+                // Hoan lai so luong kha dung vao kho sach va dong chi tiet muon
                 if (order.getBorrowDetails() != null) {
                     for (BorrowDetail detail : order.getBorrowDetails()) {
                         Book book = detail.getBook();
                         if (book != null) {
                             int currentAvail = book.getAvailableQuantity() != null ? book.getAvailableQuantity() : 0;
-                            book.setAvailableQuantity(currentAvail + 1);
+                            int totalQty = book.getTotalQuantity() != null ? book.getTotalQuantity() : currentAvail + 1;
+                            book.setAvailableQuantity(Math.min(totalQty, currentAvail + 1));
                             bookRepository.save(book);
                         }
+                        detail.setStatus(BorrowDetailStatus.RETURNED);
+                        borrowDetailRepository.save(detail);
                     }
                 }
 
