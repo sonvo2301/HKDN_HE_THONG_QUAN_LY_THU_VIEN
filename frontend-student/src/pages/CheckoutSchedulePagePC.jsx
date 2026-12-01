@@ -108,6 +108,14 @@ export default function CheckoutSchedulePagePC({
   const selectedCampusObj = campuses.find((c) => c.id === selectedCampus) || campuses[0];
   const selectedTimeSlotObj = timeSlots.find((t) => t.id === pickupTimeSlot) || timeSlots[0];
 
+  const handleSelectCampus = (campusId) => {
+    setSelectedCampus(campusId);
+    const nextCampus = campuses.find((c) => c.id === campusId);
+    if (nextCampus && !nextCampus.allowsEvening && pickupTimeSlot === 'evening') {
+      setPickupTimeSlot('morning');
+    }
+  };
+
   // Tính toán ngày mượn hợp lệ (từ hôm nay đến 7 ngày tới)
   const [minDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [maxDate] = useState(() => {
@@ -146,12 +154,16 @@ export default function CheckoutSchedulePagePC({
       const orderCode = result.orderCode || `OD-UTH-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const newOrder = {
         code: orderCode,
+        orderCode,
         orderId: result.orderId || Math.floor(100 + Math.random() * 900),
         pickupDate: `${pickupDate} (${selectedTimeSlotObj.time})`,
         pickupCampus: selectedCampusObj.name,
+        campus: `${selectedCampusObj.name} - ${selectedCampusObj.address}`,
         pickupAddress: selectedCampusObj.address,
         pickupCounter: selectedCampusObj.counter,
-        dueDate: '14 ngày kể từ khi ký nhận tại quầy (BR02)',
+        dueDate: result.expectedDueDate
+          ? `${String(result.expectedDueDate).split('-').reverse().join('/')} (14 ngày - BR02)`
+          : '14 ngày kể từ khi ký nhận tại quầy (BR02)',
         books: [...cartItems],
         totalBooks: cartItems.length,
         status: result.status || 'NEW',
@@ -251,9 +263,9 @@ export default function CheckoutSchedulePagePC({
       </div>
 
       {/* 2. BỐ CỤC 2 CỘT: CỘT BẢNG TÀI LIỆU (TRÁI) + CỘT CHỌN LỊCH HẸN & CƠ SỞ (PHẢI) */}
-      <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
         {/* ================= CỘT TRÁI (7 CỘT): BẢNG TÓM TẮT TÀI LIỆU ================= */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="xl:col-span-7 space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
             <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -283,25 +295,25 @@ export default function CheckoutSchedulePagePC({
 
             {/* Bảng tóm tắt tài liệu */}
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs min-w-[640px]">
+              <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200/70 text-slate-600 uppercase text-[10px] font-extrabold tracking-wider">
-                    <th className="py-3.5 px-4 pl-6">STT</th>
-                    <th className="py-3.5 px-4">Tài liệu / Giáo trình</th>
-                    <th className="py-3.5 px-4">Chuyên ngành</th>
-                    <th className="py-3.5 px-4">Vị trí kệ sách</th>
-                    <th className="py-3.5 px-4 text-center">Trạng thái kho</th>
-                    <th className="py-3.5 px-4 pr-6 text-center">Thao tác</th>
+                    <th className="py-3 px-2.5 pl-4">STT</th>
+                    <th className="py-3 px-2.5">Tài liệu / Giáo trình</th>
+                    <th className="py-3 px-2.5">Chuyên ngành</th>
+                    <th className="py-3 px-2.5">Vị trí kệ</th>
+                    <th className="py-3 px-2.5 text-center">Trạng thái</th>
+                    <th className="py-3 px-2.5 pr-4 text-center">Xóa</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {cartItems.map((book, idx) => (
                     <tr key={book.id || idx} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-4 px-4 pl-6 font-mono text-slate-400 font-bold">
+                      <td className="py-3.5 px-2.5 pl-4 font-mono text-slate-400 font-bold">
                         {String(idx + 1).padStart(2, '0')}
                       </td>
-                      <td className="py-4 px-4 min-w-[200px]">
-                        <div className="flex items-start gap-3">
+                      <td className="py-3.5 px-2.5 min-w-[160px]">
+                        <div className="flex items-start gap-2.5">
                           <div
                             style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
                             className="w-9 h-12 rounded-md text-white p-1 flex flex-col justify-between shrink-0 shadow-xs"
@@ -313,7 +325,7 @@ export default function CheckoutSchedulePagePC({
                             <span className="text-[5px] text-center opacity-80 block">{book.publishYear || '2024'}</span>
                           </div>
                           <div className="min-w-0 flex-1">
-                            <h4 className="font-bold text-slate-900 line-clamp-1 leading-snug">
+                            <h4 className="font-bold text-slate-900 line-clamp-2 leading-snug">
                               {book.title}
                             </h4>
                             <p className="text-[11px] text-slate-500 truncate mt-0.5">
@@ -325,24 +337,24 @@ export default function CheckoutSchedulePagePC({
                           </div>
                         </div>
                       </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200/60">
+                      <td className="py-3.5 px-2.5">
+                        <span className="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200/60">
                           {book.category}
                         </span>
                       </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-1 text-[11px] text-slate-600 font-medium">
-                          <MapPin className="w-3 h-3 text-[#00666B] shrink-0" />
+                      <td className="py-3.5 px-2.5">
+                        <div className="flex items-start gap-1 text-[11px] text-slate-600 font-medium">
+                          <MapPin className="w-3 h-3 text-[#00666B] shrink-0 mt-0.5" />
                           <span>{book.location || 'Khu CNTT · Kệ A2'}</span>
                         </div>
                       </td>
-                      <td className="py-4 px-4 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          <span>Sẵn sàng gom</span>
+                          <span>Sẵn sàng</span>
                         </span>
                       </td>
-                      <td className="py-4 px-4 pr-6 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 pr-4 text-center whitespace-nowrap">
                         {onRemoveItem && (
                           <button
                             type="button"
@@ -394,8 +406,8 @@ export default function CheckoutSchedulePagePC({
         </div>
 
         {/* ================= CỘT PHẢI (5 CỘT): CHỌN CƠ SỞ & LÊN LỊCH HẸN ================= */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-md space-y-6 sticky top-24">
+        <div className="xl:col-span-5 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-md space-y-6 xl:sticky xl:top-24">
             <div className="border-b border-slate-100 pb-4">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#00666B]" />
@@ -421,7 +433,7 @@ export default function CheckoutSchedulePagePC({
                   return (
                     <div
                       key={campus.id}
-                      onClick={() => setSelectedCampus(campus.id)}
+                      onClick={() => handleSelectCampus(campus.id)}
                       className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
                         isSelected
                           ? 'border-[#00666B] bg-teal-50/50 shadow-xs ring-2 ring-[#00666B]/20'
@@ -432,7 +444,7 @@ export default function CheckoutSchedulePagePC({
                         type="radio"
                         name="campus"
                         checked={isSelected}
-                        onChange={() => setSelectedCampus(campus.id)}
+                        onChange={() => handleSelectCampus(campus.id)}
                         className="mt-1 text-[#00666B] focus:ring-[#00666B] cursor-pointer"
                       />
                       <div className="min-w-0 flex-1">

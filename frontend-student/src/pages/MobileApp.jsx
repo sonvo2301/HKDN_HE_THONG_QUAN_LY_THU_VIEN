@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUp,
@@ -25,7 +25,7 @@ import {
   CheckCircle2,
   WifiOff,
 } from 'lucide-react';
-import BookDetailPageMobile from './BookDetailPage';
+import BookDetailPageMobile from './BookDetailPageMobile';
 import HomePage from './HomePage';
 import BookListPage from './BookListPage';
 import LoansCardListMobile from '../components/responsive/LoansCardListMobile';
@@ -41,8 +41,23 @@ import {
   saveCartItems,
   getStoredStudentProfile,
   clearAuthSession,
+  mapLoanFromApi,
 } from '../utils/studentSession';
 import mockBooks from '../mockPCBooks.json';
+
+function resolveMobileTabFromPath(pathname = '/') {
+  if (pathname === '/books' || pathname === '/catalog' || pathname.startsWith('/books/')) {
+    return 'search';
+  }
+  if (pathname === '/loans') return 'loans';
+  if (pathname === '/history') return 'history';
+  return 'home';
+}
+
+function extractBookIdFromPath(pathname = '') {
+  const match = pathname.match(/^\/books\/([^/]+)$/);
+  return match ? match[1] : null;
+}
 
 const DEFAULT_MOBILE_NOTIFICATIONS = [
   {
@@ -77,9 +92,11 @@ function readMobileBookmarks() {
 
 export default function MobileApp() {
   const navigate = useNavigate();
+  const location = useLocation();
   const studentProfile = getStoredStudentProfile();
   const [books, setBooks] = useState(mockBooks);
-  const [activeTab, setActiveTab] = useState('home');
+  const activeTab = resolveMobileTabFromPath(location.pathname);
+  const routeBookId = extractBookIdFromPath(location.pathname);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isMenuSheetOpen, setIsMenuSheetOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -100,9 +117,63 @@ export default function MobileApp() {
     loadCartItems([mockBooks[0], mockBooks[1]])
   );
   const [toastMessage, setToastMessage] = useState('');
-  const [mobileDetailBook, setMobileDetailBook] = useState(null);
+  const [fetchedRouteBook, setFetchedRouteBook] = useState(null);
   const [mobileQrOrder, setMobileQrOrder] = useState(null);
   const [scheduleData, setScheduleData] = useState(null); // { mode: 'pickup' | 'return', items: [] }
+
+  // Đồng bộ URL khi chuyển tab trên Mobile <-> Desktop
+  const setActiveTab = (tab) => {
+    const normalized = tab === 'catalog' ? 'search' : tab;
+    const targetPath =
+      normalized === 'search'
+        ? '/books'
+        : normalized === 'loans'
+          ? '/loans'
+          : normalized === 'history'
+            ? '/history'
+            : '/';
+    if (location.pathname !== targetPath) {
+      navigate(targetPath);
+    }
+  };
+
+  // Tải chi tiết sách bất đồng bộ nếu deep-link /books/:id chưa có trong danh sách local
+  useEffect(() => {
+    if (!routeBookId) return undefined;
+    const localMatch = books.find((b) => String(b.id) === String(routeBookId));
+    if (localMatch) return undefined;
+
+    let cancelled = false;
+    bookApi
+      .getBookById(routeBookId)
+      .then((found) => {
+        if (!cancelled && found) {
+          setFetchedRouteBook({ id: String(routeBookId), book: found });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [routeBookId, books]);
+
+  const mobileDetailBook = routeBookId
+    ? books.find((b) => String(b.id) === String(routeBookId)) ||
+      (fetchedRouteBook?.id === String(routeBookId) ? fetchedRouteBook.book : null)
+    : null;
+
+  const effectiveScheduleData =
+    scheduleData ||
+    (location.pathname === '/checkout' && cartItems.length > 0
+      ? { mode: 'pickup', items: cartItems }
+      : null);
+
+  const handleOpenMobileDetail = (book) => {
+    if (!book?.id) return;
+    if (location.pathname !== `/books/${book.id}`) {
+      navigate(`/books/${book.id}`);
+    }
+  };
 
   // Đồng bộ giỏ mượn vào localStorage dùng chung với Desktop
   useEffect(() => {
@@ -133,11 +204,14 @@ export default function MobileApp() {
     if (!token) return;
 
     let cancelled = false;
-    borrowApi
-      .getMyLoans()
-      .then((list) => {
+    Promise.all([
+      borrowApi.getMyLoans().catch(() => []),
+      typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([list, finesList]) => {
         if (cancelled || !Array.isArray(list)) return;
-        const dynamicAlerts = list
+        const mapped = list.map(mapLoanFromApi).filter(Boolean);
+        const dynamicAlerts = mapped
           .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
           .slice(0, 4)
           .map((l) => ({
@@ -151,6 +225,24 @@ export default function MobileApp() {
             time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
             tab: 'loans',
           }));
+
+        const unpaidFines = Array.isArray(finesList)
+          ? finesList.filter((f) => f.status === 'UNPAID')
+          : [];
+        if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
+          const totalUnpaid = unpaidFines.reduce(
+            (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+            0
+          );
+          dynamicAlerts.unshift({
+            id: 'unpaid-fines',
+            type: 'warning',
+            title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${totalUnpaid.toLocaleString('vi-VN')} đ)`,
+            message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách (BR01).',
+            time: 'Cần xử lý',
+            tab: 'history',
+          });
+        }
 
         if (dynamicAlerts.length > 0) {
           setNotifications(dynamicAlerts);
@@ -254,9 +346,10 @@ export default function MobileApp() {
       <div className="min-h-screen bg-[#f4f8f7]">
         <BookDetailPageMobile
           book={mobileDetailBook}
-          onBack={() => setMobileDetailBook(null)}
+          onBack={() => {
+            navigate('/books');
+          }}
           onGoHome={() => {
-            setMobileDetailBook(null);
             setIsCartOpen(false);
             setActiveTab('home');
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -266,7 +359,7 @@ export default function MobileApp() {
           onOpenCart={() => setIsCartOpen(true)}
           allBooks={books}
           cartItems={cartItems}
-          onSelectBook={setMobileDetailBook}
+          onSelectBook={handleOpenMobileDetail}
           cartCount={cartItems.length}
           hideFloatingActions={isCartOpen || Boolean(mobileQrOrder)}
         />
@@ -278,9 +371,8 @@ export default function MobileApp() {
           onAddItem={handleAddToCart}
           onClearCart={handleClearCart}
           allBooks={books}
-          onSelectBook={setMobileDetailBook}
+          onSelectBook={handleOpenMobileDetail}
           onBrowseCatalog={() => {
-            setMobileDetailBook(null);
             setActiveTab('search');
           }}
           onCheckoutSuccess={handleMobileCheckoutSuccess}
@@ -298,14 +390,19 @@ export default function MobileApp() {
     );
   }
 
-  if (scheduleData) {
+  if (effectiveScheduleData) {
     return (
       <CheckoutSchedulePage
-        cartItems={scheduleData.items}
-        mode={scheduleData.mode}
-        onBack={() => setScheduleData(null)}
+        cartItems={effectiveScheduleData.items}
+        mode={effectiveScheduleData.mode}
+        onBack={() => {
+          setScheduleData(null);
+          if (location.pathname === '/checkout') {
+            navigate('/books');
+          }
+        }}
         onConfirm={(order) => {
-          if (scheduleData.mode === 'pickup') {
+          if (effectiveScheduleData.mode === 'pickup') {
             setCartItems([]);
           }
           setScheduleData(null);
@@ -450,7 +547,7 @@ export default function MobileApp() {
       {activeTab === 'home' && (
         <HomePage
           onAddToCart={handleAddToCart}
-          onViewDetail={(item) => setMobileDetailBook(item)}
+          onViewDetail={handleOpenMobileDetail}
           cartItems={cartItems}
           onNavigateTab={setActiveTab}
           onQuickSearch={(kw) => {
@@ -480,7 +577,7 @@ export default function MobileApp() {
               sortBy={sortBy}
               onChangeSortBy={setSortBy}
               onAddToCart={handleAddToCart}
-              onViewDetail={(item) => setMobileDetailBook(item)}
+              onViewDetail={handleOpenMobileDetail}
               cartItems={cartItems}
               onNavigateTab={setActiveTab}
             />
@@ -1015,7 +1112,7 @@ export default function MobileApp() {
         onAddItem={handleAddToCart}
         onClearCart={handleClearCart}
         allBooks={books}
-        onSelectBook={setMobileDetailBook}
+        onSelectBook={handleOpenMobileDetail}
         onBrowseCatalog={() => {
           setActiveTab('search');
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1051,8 +1148,12 @@ export default function MobileApp() {
       {!isCartOpen && !isDrawerOpen && !isMenuSheetOpen && !isNotifOpen && !mobileQrOrder && (
         <ChatBotWidget
           onNavigateToBook={(bookId) => {
-            const book = books.find((b) => b.id === bookId);
-            if (book) setMobileDetailBook(book);
+            const book = books.find((b) => String(b.id) === String(bookId));
+            if (book) {
+              handleOpenMobileDetail(book);
+            } else {
+              navigate(`/books/${bookId}`);
+            }
           }}
           onNavigateToTab={(tab) => {
             setActiveTab(tab === 'catalog' ? 'search' : tab === 'home' ? 'home' : tab);

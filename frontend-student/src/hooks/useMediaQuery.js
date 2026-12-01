@@ -10,14 +10,14 @@ import { useState, useEffect } from 'react';
  */
 export function useMediaQuery(query) {
   const [matches, setMatches] = useState(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       return window.matchMedia(query).matches;
     }
-    return true; // Mặc định hiển thị Desktop cho SSR/fallback
+    return true; // Mặc định hiển thị Desktop cho SSR/test fallback
   });
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
 
     const mediaQueryList = window.matchMedia(query);
     const updateMatch = (e) => setMatches(e.matches);

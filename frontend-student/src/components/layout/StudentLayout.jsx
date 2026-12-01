@@ -42,11 +42,20 @@ const StudentLayout = ({
       <ChatBotWidget
         onNavigateToBook={(bookId) => {
           navigate(`/books/${bookId}`);
-          if (setActiveTab) setActiveTab('catalog');
         }}
         onNavigateToTab={(tab) => {
-          if (setActiveTab) setActiveTab(tab);
-          navigate(`/${tab === 'home' ? '' : tab}`);
+          const normalized = tab === 'search' ? 'catalog' : tab;
+          if (setActiveTab) {
+            setActiveTab(normalized);
+          } else {
+            const targetPath =
+              normalized === 'home'
+                ? '/'
+                : normalized === 'catalog'
+                  ? '/books'
+                  : `/${normalized}`;
+            navigate(targetPath);
+          }
         }}
       />
     </div>

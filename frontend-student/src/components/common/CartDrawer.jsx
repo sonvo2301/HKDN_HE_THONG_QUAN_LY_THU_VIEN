@@ -119,10 +119,12 @@ export default function CartDrawer({
         orderCode,
         orderId: res?.orderId,
         pickupDate: `${pickupDate} (${pickupTime})`,
-        dueDate: '14 ngày kể từ khi nhận sách tại quầy',
+        dueDate: res?.expectedDueDate
+          ? `${String(res.expectedDueDate).split('-').reverse().join('/')} (14 ngày - BR02)`
+          : '14 ngày kể từ khi nhận sách tại quầy',
         campus: `${campusObj?.name} - ${campusObj?.address}`,
         books: cartItems,
-        status: res?.status || 'READY_FOR_PICKUP',
+        status: res?.status || 'NEW',
         qrCodeBase64: res?.qrCodeBase64 || null,
         createdAt: new Date().toLocaleDateString('vi-VN'),
       };
