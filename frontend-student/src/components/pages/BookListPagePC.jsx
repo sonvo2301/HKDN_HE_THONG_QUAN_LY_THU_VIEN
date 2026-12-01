@@ -413,12 +413,12 @@ export default function BookListPage({
   };
 
   const quickKeywords = [
-    'Lập trình Python',
+    'Lập trình',
     'Kinh tế vi mô',
-    'Logistics & Vận tải',
-    'Trí tuệ nhân tạo',
-    'Cơ học ứng dụng',
-    'Tiếng Anh chuyên ngành',
+    'Kỹ thuật điện',
+    'Hàng hải',
+    'Xây dựng cầu đường',
+    'Kế toán',
   ];
 
   return (

@@ -22,11 +22,11 @@ import mockPCBooks from '../mockPCBooks.json';
  * Danh sách từ khóa tìm nhanh đặc trưng UTH
  */
 const QUICK_KEYWORDS = [
-  'Lập trình Python',
+  'Lập trình',
   'Kinh tế vi mô',
-  'Logistics & Vận tải',
-  'Trí tuệ nhân tạo',
-  'Tiếng Anh chuyên ngành',
+  'Kỹ thuật điện',
+  'Hàng hải',
+  'Xây dựng cầu đường',
 ];
 
 /**
