@@ -6,6 +6,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -22,12 +23,13 @@ import java.util.List;
 public class EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
+    private static final String DEFAULT_FROM_EMAIL = "thuvien@ut.edu.vn";
 
     private final JavaMailSender mailSender;
     private final EmailTemplateHelper emailTemplateHelper;
 
     @Value("${spring.mail.username:thuvien@ut.edu.vn}")
-    private String fromEmail;
+    private String fromEmail = DEFAULT_FROM_EMAIL;
 
     public EmailService(JavaMailSender mailSender, EmailTemplateHelper emailTemplateHelper) {
         this.mailSender = mailSender;
@@ -43,14 +45,17 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(fromEmail);
+            String effectiveFrom = (fromEmail != null && !fromEmail.isBlank())
+                    ? fromEmail.trim()
+                    : DEFAULT_FROM_EMAIL;
+            helper.setFrom(effectiveFrom);
             helper.setTo(to);
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
 
             mailSender.send(message);
             log.info("Đã gửi email thành công tới: {}", to);
-        } catch (MessagingException e) {
+        } catch (MessagingException | MailException e) {
             log.error("Lỗi khi gửi email tới {}: {}", to, e.getMessage());
         }
     }
