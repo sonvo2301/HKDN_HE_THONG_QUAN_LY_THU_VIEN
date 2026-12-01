@@ -136,14 +136,19 @@ export default function OrderWorkflowPage() {
     if (!qrInputCode.trim()) return
 
     try {
-      // Phan tich chuoi QR BORROW|orderId|studentId|timestamp
-      let orderIdToVerify = qrInputCode.trim()
+      const raw = qrInputCode.trim()
+      const orderCodeMatch = raw.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
+      let orderIdToVerify = raw
       let studentId = ''
 
-      if (qrInputCode.includes('|')) {
-        const parts = qrInputCode.split('|')
-        orderIdToVerify = parts[1] || orderIdToVerify
+      if (orderCodeMatch) {
+        orderIdToVerify = orderCodeMatch[0].toUpperCase()
+      } else if (raw.includes('|')) {
+        const parts = raw.split('|')
         studentId = parts[2] || ''
+        if (!/orderId:\d+/i.test(raw) && !/orderCode:/i.test(raw)) {
+          orderIdToVerify = parts[1] || raw
+        }
       }
 
       const res = await orderApi.verifyPickupQr(orderIdToVerify, studentId)
@@ -794,7 +799,7 @@ export default function OrderWorkflowPage() {
                 Đóng
               </button>
 
-              {selectedOrder.status === 'PENDING' && (
+              {(selectedOrder.status === 'NEW' || selectedOrder.status === 'PENDING') && (
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <button
                     type="button"

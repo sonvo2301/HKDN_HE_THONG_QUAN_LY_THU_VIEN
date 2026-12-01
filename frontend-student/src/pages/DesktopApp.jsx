@@ -20,6 +20,14 @@ import {
   Laptop,
   MapPin,
   ShoppingBag,
+  Cpu,
+  Wrench,
+  Anchor,
+  Building2,
+  Briefcase,
+  Leaf,
+  FlaskConical,
+  Scale,
 } from 'lucide-react';
 import StudentLayout from '../components/layout/StudentLayout';
 import BookCard from '../components/common/BookCard';
@@ -36,6 +44,65 @@ import mockBooks from '../mockPCBooks.json';
 import campusesData from '../data/campusesData';
 import CampusExplorerSection from '../components/pages/sections/CampusExplorerSection';
 import AcademicServicesSection from '../components/pages/sections/AcademicServicesSection';
+
+const CARD_THEMES = {
+  teal: {
+    cardClass: 'bg-gradient-to-br from-[#e8f7f3] via-[#f0faf7] to-white border border-teal-200/90 hover:border-[#00666B]',
+    iconBoxClass: 'bg-teal-100/80 border-teal-200 text-[#00666B]',
+    badgeClass: 'text-teal-800 border-teal-200/60',
+    titleHoverClass: 'group-hover:text-[#00666B]',
+    footerClass: 'border-teal-100 text-[#00666B]',
+  },
+  amber: {
+    cardClass: 'bg-gradient-to-br from-[#fdf4ed] via-[#fef7f2] to-white border border-amber-200/90 hover:border-amber-600',
+    iconBoxClass: 'bg-amber-100/80 border-amber-200 text-amber-800',
+    badgeClass: 'text-amber-800 border-amber-200/60',
+    titleHoverClass: 'group-hover:text-amber-800',
+    footerClass: 'border-amber-100 text-amber-800',
+  },
+  cyan: {
+    cardClass: 'bg-gradient-to-br from-[#eaf4f6] via-[#f2f8fa] to-white border border-cyan-200/90 hover:border-cyan-600',
+    iconBoxClass: 'bg-cyan-100/80 border-cyan-200 text-cyan-800',
+    badgeClass: 'text-cyan-800 border-cyan-200/60',
+    titleHoverClass: 'group-hover:text-cyan-800',
+    footerClass: 'border-cyan-100 text-cyan-800',
+  },
+  blue: {
+    cardClass: 'bg-gradient-to-br from-[#eef4fb] via-[#f5f8fc] to-white border border-blue-200/90 hover:border-blue-600',
+    iconBoxClass: 'bg-blue-100/80 border-blue-200 text-blue-800',
+    badgeClass: 'text-blue-800 border-blue-200/60',
+    titleHoverClass: 'group-hover:text-blue-800',
+    footerClass: 'border-blue-100 text-blue-800',
+  },
+  emerald: {
+    cardClass: 'bg-gradient-to-br from-[#ecf9f1] via-[#f4fbf7] to-white border border-emerald-200/90 hover:border-emerald-600',
+    iconBoxClass: 'bg-emerald-100/80 border-emerald-200 text-emerald-800',
+    badgeClass: 'text-emerald-800 border-emerald-200/60',
+    titleHoverClass: 'group-hover:text-emerald-800',
+    footerClass: 'border-emerald-100 text-emerald-800',
+  },
+};
+
+const DEPARTMENT_CATALOG = [
+  { category: 'Công nghệ thông tin', shelf: 'A1', subtitle: 'AI · Lập trình Web · An toàn mạng', Icon: Code2, theme: CARD_THEMES.teal },
+  { category: 'Kỹ thuật điện, Điện tử & Tự động hóa', shelf: 'A2', subtitle: 'Vi mạch · Điều khiển · Tự động hóa', Icon: Cpu, theme: CARD_THEMES.amber },
+  { category: 'Kỹ thuật cơ khí & Ô tô - Tàu thủy', shelf: 'A3', subtitle: 'Động lực · Cơ khí chế tạo · Ô tô', Icon: Wrench, theme: CARD_THEMES.cyan },
+  { category: 'Logistics & Quản lý chuỗi cung ứng', shelf: 'B1', subtitle: 'Chuỗi cung ứng · Cảng biển · Kho vận', Icon: Boxes, theme: CARD_THEMES.blue },
+  { category: 'Kinh tế vận tải & Khai thác vận tải', shelf: 'B2', subtitle: 'Vận tải đa phương thức · Quản trị', Icon: LineChart, theme: CARD_THEMES.amber },
+  { category: 'Hàng hải & Khoa học hàng hải', shelf: 'B3', subtitle: 'Điều khiển tàu · An toàn hàng hải', Icon: Anchor, theme: CARD_THEMES.cyan },
+  { category: 'Công trình giao thông & Xây dựng', shelf: 'C1', subtitle: 'Cầu đường · Hạ tầng giao thông', Icon: Building2, theme: CARD_THEMES.teal },
+  { category: 'Kinh tế xây dựng & Quản lý dự án', shelf: 'C2', subtitle: 'Dự toán công trình · Đấu thầu', Icon: Briefcase, theme: CARD_THEMES.blue },
+  { category: 'Kỹ thuật & Quản lý môi trường', shelf: 'C3', subtitle: 'Cấp thoát nước · Phát triển bền vững', Icon: Leaf, theme: CARD_THEMES.emerald },
+  { category: 'Khoa học cơ bản & Tài liệu khác', shelf: 'D1', subtitle: 'Toán cao cấp · Vật lý · Hóa kỹ thuật', Icon: FlaskConical, theme: CARD_THEMES.teal },
+  { category: 'Ngoại ngữ & Kỹ năng xã hội', shelf: 'D2', subtitle: 'Tiếng Anh chuyên ngành · Kỹ năng mềm', Icon: Languages, theme: CARD_THEMES.blue },
+  { category: 'Lý luận chính trị & Pháp luật', shelf: 'D3', subtitle: 'Triết học · Kinh tế chính trị · Luật', Icon: Scale, theme: CARD_THEMES.amber },
+];
+
+const DEPARTMENT_META = Object.fromEntries(
+  DEPARTMENT_CATALOG.map((item, idx) => [item.category, { ...item, order: idx }])
+);
+const FALLBACK_THEMES = Object.values(CARD_THEMES);
+
 export default function DesktopApp() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -82,8 +149,9 @@ export default function DesktopApp() {
   const [qrModalOrder, setQrModalOrder] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
 
-  // Danh sách giáo trình động từ API (fallback sang mockBooks khi Backend offline)
+  // Danh sách giáo trình & thống kê chuyên ngành động từ Backend (fallback khi offline)
   const [books, setBooks] = useState(mockBooks);
+  const [departmentStats, setDepartmentStats] = useState([]);
   useEffect(() => {
     let cancelled = false;
     bookApi
@@ -94,6 +162,23 @@ export default function DesktopApp() {
         }
       })
       .catch(() => {});
+
+    const statsLoader =
+      typeof bookApi?.getFilterStats === 'function'
+        ? bookApi.getFilterStats()
+        : typeof bookApi?.getCategoryStats === 'function'
+          ? bookApi.getCategoryStats().then((res) => ({ categories: res?.items || [] }))
+          : null;
+    if (statsLoader) {
+      statsLoader
+        .then((res) => {
+          if (!cancelled && Array.isArray(res?.categories) && res.categories.length > 0) {
+            setDepartmentStats(res.categories);
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => {
       cancelled = true;
     };
@@ -201,13 +286,33 @@ export default function DesktopApp() {
     showToast(`Đặt mượn thành công! Đơn hàng: ${newOrder.code}`);
   };
 
-  // Tab lọc đề xuất nhanh trên Trang Chủ
+  // Danh sách chuyên ngành thật đang có trong database kèm số lượng sách
+  const departments = (departmentStats.length > 0
+    ? [...departmentStats].sort((a, b) => {
+        const orderA = DEPARTMENT_META[a.category]?.order ?? 999;
+        const orderB = DEPARTMENT_META[b.category]?.order ?? 999;
+        return orderA !== orderB ? orderA - orderB : String(a.category).localeCompare(String(b.category), 'vi');
+      })
+    : DEPARTMENT_CATALOG.map((item) => ({ category: item.category, count: undefined }))
+  ).map((item, idx) => {
+    const meta = DEPARTMENT_META[item.category];
+    return {
+      category: item.category,
+      shelf: meta?.shelf || 'UTH',
+      subtitle: meta?.subtitle || 'Giáo trình & Tài liệu tham khảo UTH',
+      Icon: meta?.Icon || BookOpen,
+      theme: meta?.theme || FALLBACK_THEMES[idx % FALLBACK_THEMES.length],
+      count: item.count,
+    };
+  });
+
+  // Tab lọc đề xuất nhanh trên Trang Chủ (khớp tên chuyên ngành thực tế trong CSDL)
   const recommendTabs = [
     { key: 'ALL', label: 'Tất cả đề xuất' },
-    { key: 'CÔNG NGHỆ THÔNG TIN', label: 'Công nghệ thông tin' },
-    { key: 'KINH TẾ', label: 'Kinh tế & Quản trị' },
-    { key: 'LOGISTICS & VẬN TẢI', label: 'Logistics & Vận tải' },
-    { key: 'NGOẠI NGỮ', label: 'Ngoại ngữ' },
+    { key: 'Công nghệ thông tin', label: 'Công nghệ thông tin' },
+    { key: 'Kinh tế vận tải & Khai thác vận tải', label: 'Kinh tế vận tải' },
+    { key: 'Logistics & Quản lý chuỗi cung ứng', label: 'Logistics' },
+    { key: 'Ngoại ngữ & Kỹ năng xã hội', label: 'Ngoại ngữ' },
   ];
 
   // Sách mới (isNew hoặc xuất bản năm 2023 trở lại đây)
@@ -410,11 +515,12 @@ export default function DesktopApp() {
                 {/* Gợi ý từ khóa tìm nhanh trực tiếp vào Kho sách */}
                 <div className="mt-4 flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-semibold text-teal-200 shrink-0">Tìm nhanh:</span>
-                  {['Lập trình Python', 'Trí tuệ nhân tạo', 'Chuỗi cung ứng', 'Kinh tế vi mô', 'Tiếng Anh giao tiếp'].map((kw) => (
+                  {['Lập trình', 'Kinh tế vi mô', 'Kỹ thuật điện', 'Hàng hải', 'Xây dựng cầu đường'].map((kw) => (
                     <button
                       key={kw}
                       type="button"
                       onClick={() => {
+                        setSelectedCategory('ALL');
                         setSearchQuery(kw);
                         setActiveTab('catalog');
                       }}
@@ -584,125 +690,49 @@ export default function DesktopApp() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
-              {/* 1. Công nghệ thông tin */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('CÔNG NGHỆ THÔNG TIN');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#e8f7f3] via-[#f0faf7] to-white border border-teal-200/90 hover:border-[#00666B] hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-teal-100/80 border border-teal-200 text-[#00666B] flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <Code2 className="w-6 h-6 stroke-[2.2]" />
+              {departments.map((dept) => {
+                const DeptIcon = dept.Icon;
+                return (
+                  <div
+                    key={dept.category}
+                    onClick={() => {
+                      setSelectedCategory(dept.category);
+                      setActiveTab('catalog');
+                    }}
+                    className={`${dept.theme.cardClass} hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className={`w-12 h-12 rounded-xl border ${dept.theme.iconBoxClass} flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform`}
+                      >
+                        <DeptIcon className="w-6 h-6 stroke-[2.2]" />
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold tracking-wider uppercase ${dept.theme.badgeClass} bg-white/85 px-2.5 py-1 rounded-md border shadow-2xs tabular-nums`}
+                      >
+                        {dept.count !== undefined ? `${dept.count.toLocaleString('vi-VN')} đầu sách` : `Kệ ${dept.shelf}`}
+                      </span>
+                    </div>
+                    <div>
+                      <h3
+                        className={`font-bold text-slate-900 text-base leading-snug line-clamp-2 transition-colors ${dept.theme.titleHoverClass}`}
+                        title={dept.category}
+                      >
+                        {dept.category}
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-1 line-clamp-1">
+                        Kệ {dept.shelf} · {dept.subtitle}
+                      </p>
+                    </div>
+                    <div
+                      className={`pt-2 border-t ${dept.theme.footerClass} flex items-center justify-between text-xs font-semibold`}
+                    >
+                      <span>Vào kho tài liệu</span>
+                      <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    </div>
                   </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-teal-800 bg-white/80 px-2.5 py-1 rounded-md border border-teal-200/60 shadow-2xs">
-                    428 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-[#00666B] transition-colors">
-                    Công nghệ thông tin
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    AI · Lập trình Web · An toàn mạng
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-teal-100 flex items-center justify-between text-xs font-semibold text-[#00666B]">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
-
-              {/* 2. Kinh tế & Quản trị */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('KINH TẾ');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#fdf4ed] via-[#fef7f2] to-white border border-amber-200/90 hover:border-amber-600 hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-amber-100/80 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <LineChart className="w-6 h-6 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-amber-800 bg-white/80 px-2.5 py-1 rounded-md border border-amber-200/60 shadow-2xs">
-                    315 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-amber-800 transition-colors">
-                    Kinh tế & Quản trị
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Tài chính · Marketing · Quản trị
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-amber-100 flex items-center justify-between text-xs font-semibold text-amber-800">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
-
-              {/* 3. Logistics & Vận tải */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('LOGISTICS & VẬN TẢI');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#eaf4f6] via-[#f2f8fa] to-white border border-cyan-200/90 hover:border-cyan-600 hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-cyan-100/80 border border-cyan-200 text-cyan-800 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <Boxes className="w-6 h-6 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-cyan-800 bg-white/80 px-2.5 py-1 rounded-md border border-cyan-200/60 shadow-2xs">
-                    264 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-cyan-800 transition-colors">
-                    Logistics & Vận tải
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Chuỗi cung ứng · Cảng biển · Vận tải
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-cyan-100 flex items-center justify-between text-xs font-semibold text-cyan-800">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
-
-              {/* 4. Ngoại ngữ chuyên ngành */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('NGOẠI NGỮ');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#eef4fb] via-[#f5f8fc] to-white border border-blue-200/90 hover:border-blue-600 hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-blue-100/80 border border-blue-200 text-blue-800 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <Languages className="w-6 h-6 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-blue-800 bg-white/80 px-2.5 py-1 rounded-md border border-blue-200/60 shadow-2xs">
-                    173 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-blue-800 transition-colors">
-                    Ngoại ngữ chuyên ngành
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Tiếng Anh kỹ thuật · IELTS · Thương mại
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-blue-100 flex items-center justify-between text-xs font-semibold text-blue-800">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
+                );
+              })}
             </div>
           </section>
 

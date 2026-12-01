@@ -122,29 +122,13 @@ export default function FineTrackingPage() {
         setFines(mapped)
       } else {
         setIsLiveBackend(false)
-        setFines(localFinesData)
+        setFines([])
       }
     } catch (err) {
-      console.warn('Su dung du lieu mau danh sach no phat:', err.message)
+      console.error('Lỗi tải danh sách nợ phạt:', err.message)
       setIsLiveBackend(false)
-      let list = [...localFinesData]
-
-      if (selectedStatus !== 'ALL') {
-        list = list.filter((item) => item.status === selectedStatus)
-      }
-
-      if (searchKeyword.trim()) {
-        const kw = searchKeyword.toLowerCase()
-        list = list.filter(
-          (item) =>
-            item.fineCode?.toLowerCase().includes(kw) ||
-            item.studentName?.toLowerCase().includes(kw) ||
-            item.studentId?.includes(kw) ||
-            item.bookTitle?.toLowerCase().includes(kw)
-        )
-      }
-
-      setFines(list)
+      setFines([])
+      showToast('Không thể tải danh sách nợ phạt từ máy chủ', 'error')
     } finally {
       setLoading(false)
     }
@@ -169,52 +153,14 @@ export default function FineTrackingPage() {
     if (!collectingFine) return
 
     try {
-      if (isLiveBackend) {
-        await axiosClient.post(`/operations/fines/${collectingFine.id}/pay`, null, {
-          params: { paymentMethod }
-        })
-        showToast(
-          `Đã ghi nhận thu phạt thành công ${Number(collectAmount).toLocaleString('vi-VN')} đ cho biên lai #${collectingFine.fineCode}!`
-        )
-        setIsCollectModalOpen(false)
-        await fetchFines()
-        return
-      }
-
-      const todayStr = new Date().toISOString().split('T')[0]
-      localFinesData = localFinesData.map((f) => {
-        if (f.id === collectingFine.id) {
-          return {
-            ...f,
-            status: 'PAID',
-            statusLabel: 'Đã thanh toán',
-            paymentDate: todayStr,
-            paymentMethod: paymentMethod,
-            note: transactionNote
-          }
-        }
-        return f
+      await axiosClient.post(`/operations/fines/${collectingFine.id}/pay`, null, {
+        params: { paymentMethod }
       })
-
-      setFines((prev) =>
-        prev.map((f) =>
-          f.id === collectingFine.id
-            ? {
-                ...f,
-                status: 'PAID',
-                statusLabel: 'Đã thanh toán',
-                paymentDate: todayStr,
-                paymentMethod: paymentMethod,
-                note: transactionNote
-              }
-            : f
-        )
-      )
-
       showToast(
         `Đã ghi nhận thu phạt thành công ${Number(collectAmount).toLocaleString('vi-VN')} đ cho biên lai #${collectingFine.fineCode}!`
       )
       setIsCollectModalOpen(false)
+      await fetchFines()
     } catch (err) {
       alert('Không thể ghi nhận thu tiền: ' + (err?.response?.data?.message || err.message))
     }
@@ -243,7 +189,7 @@ export default function FineTrackingPage() {
             gap: '10px',
             padding: '12px 18px',
             borderRadius: '10px',
-            background: '#15803d',
+            background: toastMessage.type === 'error' ? '#dc2626' : '#15803d',
             color: '#ffffff',
             boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)',
             fontSize: '13px',

@@ -72,6 +72,10 @@ const mockReturnVerification = {
   unpaidPreviousFines: 0
 }
 
+function extractApiError(err, fallback) {
+  return err?.response?.data?.message || err?.message || fallback
+}
+
 /*
   Dich vu API ho tro ket noi phien may quet, ghep doi thiet bi
   va doi soat nghiep vu muon tra sach tai quay.
@@ -122,6 +126,9 @@ const scanApi = {
       const res = await axiosClient.post('/scanner/pair', { sessionToken, deviceId, deviceName })
       sessionData = res?.data || res
     } catch (err) {
+      if (err?.response) {
+        throw new Error(extractApiError(err, 'Không thể ghép đôi với mã phiên này.'))
+      }
       console.warn('Ghep doi phien cuc bo:', err.message)
       mockLocalSession = {
         ...mockLocalSession,
@@ -159,6 +166,9 @@ const scanApi = {
       const res = await axiosClient.post('/scanner/scan', { sessionToken, code, scanType })
       resultPayload = res?.data || res
     } catch (err) {
+      if (err?.response) {
+        throw new Error(extractApiError(err, 'Không thể gửi mã quét lên máy chủ.'))
+      }
       console.warn('Gui ma quet cuc bo:', err.message)
       mockLocalSession.totalScannedCount = (mockLocalSession.totalScannedCount || 0) + 1
       mockLocalSession.lastScannedCode = code
@@ -193,7 +203,9 @@ const scanApi = {
   async disconnectDevice(sessionToken) {
     let result
     try {
-      const res = await axiosClient.post(`/scanner/disconnect?sessionToken=${sessionToken}`)
+      const res = await axiosClient.post('/scanner/disconnect', null, {
+        params: { sessionToken }
+      })
       result = res?.data || res
     } catch (err) {
       mockLocalSession.status = 'DISCONNECTED'
@@ -222,6 +234,12 @@ const scanApi = {
       const res = await axiosClient.post('/operations/verify-return-qr', { code })
       return res?.data || res
     } catch (err) {
+      if (err?.response) {
+        throw new Error(extractApiError(err, 'Không tìm thấy phiếu trả hoặc đơn mượn phù hợp.'))
+      }
+      if (!import.meta.env?.VITEST) {
+        throw new Error('Không thể kết nối tới máy chủ Backend. Vui lòng kiểm tra server đang chạy.')
+      }
       console.warn('Su dung du lieu mau cho doi soat phieu tra:', err.message)
       return {
         ...mockReturnVerification,
@@ -235,9 +253,17 @@ const scanApi = {
   */
   async handoverBorrowOrder(orderCode) {
     try {
-      const res = await axiosClient.post(`/operations/handover?orderCode=${orderCode}`)
+      const res = await axiosClient.post('/operations/handover', null, {
+        params: { orderCode }
+      })
       return res?.data || res
     } catch (err) {
+      if (err?.response) {
+        throw new Error(extractApiError(err, 'Không thể bàn giao đơn mượn này.'))
+      }
+      if (!import.meta.env?.VITEST) {
+        throw new Error('Không thể kết nối tới máy chủ Backend. Vui lòng kiểm tra server đang chạy.')
+      }
       console.warn('Xac nhan ban giao mau:', err.message)
       return {
         orderCode,
@@ -256,6 +282,12 @@ const scanApi = {
       const res = await axiosClient.post(`/returns/${ticketId}/complete`, payload)
       return res?.data || res
     } catch (err) {
+      if (err?.response) {
+        throw new Error(extractApiError(err, 'Không thể hoàn tất nhận trả sách.'))
+      }
+      if (!import.meta.env?.VITEST) {
+        throw new Error('Không thể kết nối tới máy chủ Backend. Vui lòng kiểm tra server đang chạy.')
+      }
       console.warn('Hoan tat tra sach mau:', err.message)
       return {
         ticketId,

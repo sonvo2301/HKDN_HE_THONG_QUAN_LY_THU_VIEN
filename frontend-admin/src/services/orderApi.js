@@ -19,14 +19,17 @@ function mapBorrowOrderToCard(order) {
   const normalizedStatus = order.status === 'NEW' ? 'PENDING' : order.status
   const details = Array.isArray(order.borrowDetails) ? order.borrowDetails : []
   const items = details.map((d) => ({
+    id: d.book?.id,
     bookId: d.book?.id,
     title: d.book?.title || 'Tài liệu thư viện',
+    author: d.book?.author || '',
     code: d.book?.documentCode || `BK-${d.book?.id || ''}`,
     shelfLocation: d.book?.shelfLocation || 'A1',
     quantity: 1
   }))
 
   const firstDueDate = details.find((d) => d.dueDate)?.dueDate || ''
+  const hasOverdueDetail = details.some((d) => d.status === 'OVERDUE')
 
   return {
     id: order.id,
@@ -39,6 +42,8 @@ function mapBorrowOrderToCard(order) {
     pickupSlot: order.note || 'Trong ngày',
     dueDate: firstDueDate,
     status: normalizedStatus,
+    rawStatus: order.status,
+    hasOverdueDetail,
     statusLabel: statusLabels[order.status] || order.status,
     notes: order.note || '',
     items,
@@ -57,50 +62,15 @@ const orderApi = {
   */
   async getAll(params = {}) {
     try {
+      let backendStatus
+      if (params.status && params.status !== 'ALL' && params.status !== 'OVERDUE') {
+        backendStatus = params.status === 'PENDING' ? 'NEW' : params.status
+      }
+
       const queryParams = {
         keyword: params.search || undefined,
-        status: params.status && params.status !== 'ALL' ? params.status : undefined,
-        size: 50
-      }
-      const res = await axiosClient.get('/borrows', { params: queryParams })
-      const pageData = res?.data || res
-      const list = Array.isArray(pageData?.content)
-        ? pageData.content
-        : Array.isArray(pageData)
-          ? pageData
-          : []
-      return list.map((o) => {
-        const mappedItems = (o.borrowDetails || []).map((d) => ({
-          id: d.book?.id,
-          bookId: d.book?.id,
-          title: d.book?.title || 'Sách thư viện',
-          author: d.book?.author || '',
-          code: d.book?.documentCode || '',
-          shelfLocation: d.book?.shelfLocation || '',
-          quantity: 1
-        }))
-        return {
-          id: o.id,
-          orderCode: o.orderCode,
-          studentName: o.user?.fullName || 'Sinh viên',
-          studentId: o.user?.username || '',
-          studentEmail: o.user?.email || '',
-          studentPhone: o.user?.phone || '',
-          pickupDate: o.pickupDate,
-          dueDate: o.borrowDetails?.[0]?.dueDate || '',
-          notes: o.note || '',
-          status: o.status,
-          statusLabel: statusLabels[o.status] || o.status,
-          items: mappedItems,
-          books: mappedItems
-        }
-      })
-    } catch (error) {
-      console.warn('Sử dụng dữ liệu mẫu cho danh sách đơn:', error.message)
-      let list = [...localOrders]
-
-      if (params.status && params.status !== 'ALL') {
-        list = list.filter((item) => item.status === params.status)
+        status: backendStatus,
+        size: 100
       }
 
       const res = await axiosClient.get('/borrows', { params: queryParams })
@@ -113,6 +83,12 @@ const orderApi = {
 
       let mapped = rawList.map(mapBorrowOrderToCard)
 
+      if (params.status === 'OVERDUE') {
+        mapped = mapped.filter(
+          (item) => item.rawStatus === 'OVERDUE' || item.status === 'OVERDUE' || item.hasOverdueDetail
+        )
+      }
+
       if (params.pickupDate) {
         mapped = mapped.filter((item) => item.pickupDate === params.pickupDate)
       }
@@ -120,7 +96,7 @@ const orderApi = {
       return mapped
     } catch (error) {
       console.error('Lỗi tải danh sách đơn mượn từ DB:', error.message)
-      return []
+      throw new Error(error?.response?.data?.message || error.message || 'Không thể tải danh sách đơn mượn')
     }
   },
 
@@ -141,34 +117,13 @@ const orderApi = {
   */
   async updateStatus(id, status, notes = '') {
     try {
+      const backendStatus = status === 'PENDING' ? 'NEW' : status
       const res = await axiosClient.put(`/borrows/${id}/status`, null, {
-        params: { status }
+        params: { status: backendStatus }
       })
       return res?.data || res
     } catch (error) {
-      console.warn(`Mô phỏng cập nhật trạng thái đơn #${id}:`, error.message)
-      localOrders = localOrders.map((order) => {
-        if (String(order.id) === String(id) || order.orderCode === id) {
-          return {
-            ...order,
-            status,
-            statusLabel: statusLabels[status] || status,
-            notes: notes || order.notes,
-            updatedAt: new Date().toISOString()
-          }
-        }
-        return order
-      })
-      const updated = localOrders.find((item) => String(item.id) === String(id) || item.orderCode === id)
-      return (
-        updated || {
-          id,
-          status,
-          notes,
-          updatedAt: new Date().toISOString(),
-          message: 'Cập nhật trạng thái thành công (chế độ mẫu)'
-        }
-      )
+      throw new Error(error?.response?.data?.message || error.message || 'Không thể cập nhật trạng thái đơn')
     }
   },
 
@@ -182,25 +137,7 @@ const orderApi = {
       })
       return res?.data || res
     } catch (error) {
-      console.warn('Mô phỏng xác thực QR nhận sách:', error.message)
-      localOrders = localOrders.map((order) => {
-        if (String(order.id) === String(orderId) || order.orderCode === orderId) {
-          return {
-            ...order,
-            status: 'BORROWED',
-            statusLabel: statusLabels.BORROWED,
-            notes: 'Đã nhận sách tại quầy qua xác thực QR',
-            updatedAt: new Date().toISOString()
-          }
-        }
-        return order
-      })
-      return {
-        success: true,
-        orderId,
-        studentId,
-        message: 'Xác thực mã QR thành công, sẵn sàng bàn giao sách'
-      }
+      throw new Error(error?.response?.data?.message || error.message || 'Không thể xác thực mã QR bàn giao')
     }
   },
 
