@@ -1,146 +1,168 @@
 import axiosClient from './axiosClient'
-import mockOrders from '../data/mockOrders.json'
+
+const orderStatusLabelMap = {
+  NEW: 'Chờ soạn sách',
+  PENDING: 'Chờ soạn sách',
+  PROCESSING: 'Đang gom sách',
+  READY_FOR_PICKUP: 'Sẵn sàng lấy sách',
+  BORROWED: 'Đang mượn',
+  RETURNED: 'Đã trả sách',
+  OVERDUE: 'Quá hạn',
+  CANCELLED: 'Đã hủy'
+}
 
 /*
   Dich vu ket noi API thong ke Dashboard.
-  Tich hop voi DashboardService cua may chu de lay du lieu thong ke that:
-  KPI tong quan, luu luong muon tra, phan bo the loai va don hang moi nhat.
-  Tu dong fallback ve du lieu mau truc quan khi chua ket noi duoc backend.
+  Lay truc tiep du lieu that tu Database may chu Backend (khong dung du lieu gia).
 */
 const statsApi = {
   /*
-    Lay cac chi so thong ke KPI tong quan cho Dashboard.
-    Goi endpoint /admin/overview hoac /dashboard/overview.
+    Lay cac chi so thong ke KPI tong quan cho Dashboard tu Database.
   */
   async getMetrics() {
     try {
-      // Thu goi endpoint tong quan cua DashboardService
       let res = await axiosClient.get('/admin/overview')
       if (res && res.data) {
         res = res.data
       }
 
-      const totalPhysical = res.totalPhysicalBooks ?? res.totalCopies ?? res.totalBookTitles
-      const pendingCount = (res.newOrdersCount ?? 0) + (res.processingOrdersCount ?? 0)
-      const activeBorrows = res.activeBorrowedOrdersCount ?? res.borrowingItemsCount
-      const overdueCount = res.overdueItemsCount ?? 0
+      const totalPhysical = Number(res.totalPhysicalBooks ?? res.totalCopies ?? res.totalBookTitles ?? 0)
+      const pendingCount = Number((res.newOrdersCount ?? 0) + (res.processingOrdersCount ?? 0) + (res.readyForPickupCount ?? 0))
+      const activeBorrows = Number(res.activeBorrowedOrdersCount ?? res.borrowingItemsCount ?? 0)
+      const overdueCount = Number(res.overdueItemsCount ?? 0)
+      const totalTitles = Number(res.totalBookTitles ?? 0)
+      const availableBooks = Number(res.availableBooks ?? res.availableCopies ?? 0)
 
       return {
         totalBooks: {
-          value: totalPhysical ? Number(totalPhysical).toLocaleString('vi-VN') : '12.480',
-          change: '+4,8%',
-          changeLabel: 'so với tháng trước'
+          value: totalPhysical.toLocaleString('vi-VN'),
+          change: `${totalTitles} đầu sách`,
+          changeLabel: `${availableBooks.toLocaleString('vi-VN')} cuốn sẵn sàng`
         },
         pendingOrders: {
-          value: `${pendingCount || 18} đơn`,
-          change: '+5 đơn',
-          changeLabel: 'cần gom sách gấp'
+          value: `${pendingCount} đơn`,
+          change: `${res.newOrdersCount ?? 0} mới`,
+          changeLabel: 'trong hệ thống'
         },
         activeBorrows: {
-          value: activeBorrows ? Number(activeBorrows).toLocaleString('vi-VN') : '1.240',
-          change: '+12%',
-          changeLabel: 'tăng trưởng mượn'
+          value: activeBorrows.toLocaleString('vi-VN'),
+          change: `${res.borrowingItemsCount ?? 0} cuốn`,
+          changeLabel: 'đang lưu thông'
         },
         overdueOrders: {
-          value: `${overdueCount || 6} đơn`,
-          change: '-2 đơn',
-          changeLabel: 'so với tuần trước'
+          value: `${overdueCount} đơn`,
+          change: `${res.unpaidFinesCount ?? 0} biên lai`,
+          changeLabel: 'chưa thanh toán'
         }
       }
     } catch (error) {
-      console.warn('Su dung du lieu mau cho chi so tong quan Dashboard:', error.message)
+      console.error('Lỗi tải chỉ số tổng quan Dashboard:', error.message)
       return {
-        totalBooks: { value: '12.480', change: '+4,8%', changeLabel: 'so với tháng trước' },
-        pendingOrders: { value: '18 đơn', change: '+5 đơn', changeLabel: 'cần gom sách gấp' },
-        activeBorrows: { value: '1.240', change: '+12%', changeLabel: 'tăng trưởng mượn' },
-        overdueOrders: { value: '6 đơn', change: '-2 đơn', changeLabel: 'so với tuần trước' }
+        totalBooks: { value: '0', change: '0 đầu sách', changeLabel: 'không có dữ liệu' },
+        pendingOrders: { value: '0 đơn', change: '0 mới', changeLabel: 'trong hệ thống' },
+        activeBorrows: { value: '0', change: '0 cuốn', changeLabel: 'đang lưu thông' },
+        overdueOrders: { value: '0 đơn', change: '0 biên lai', changeLabel: 'chưa thanh toán' }
       }
     }
   },
 
   /*
-    Lay so lieu luu luong muon va tra sach theo tung ngay trong tuan cho bieu do Chart.js.
+    Tinh toan luu luong muon va tra sach theo 7 ngay trong tuan tu don muon that trong DB.
   */
   async getWeeklyActivity() {
-    try {
-      let res = await axiosClient.get('/admin/stats/weekly-activity')
-      if (res && res.data) res = res.data
+    const labels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN']
+    const borrowed = [0, 0, 0, 0, 0, 0, 0]
+    const returned = [0, 0, 0, 0, 0, 0, 0]
 
-      if (res.labels && res.borrowed && res.returned) {
-        return res
-      }
-      throw new Error('Dữ liệu lưu lượng tuần không đúng cấu trúc')
+    try {
+      let res = await axiosClient.get('/borrows', { params: { size: 200 } })
+      if (res && res.data) res = res.data
+      const list = Array.isArray(res) ? res : res?.content || []
+
+      list.forEach((order) => {
+        const borrowTimestamp = order.actualPickupDate || order.createdAt
+        if (borrowTimestamp) {
+          const d = new Date(borrowTimestamp)
+          if (!Number.isNaN(d.getTime())) {
+            const idx = (d.getDay() + 6) % 7
+            const count = Array.isArray(order.borrowDetails) && order.borrowDetails.length > 0
+              ? order.borrowDetails.length
+              : 1
+            borrowed[idx] += count
+          }
+        }
+
+        if (Array.isArray(order.borrowDetails)) {
+          order.borrowDetails.forEach((detail) => {
+            if (detail.actualReturnDate) {
+              const rd = new Date(detail.actualReturnDate)
+              if (!Number.isNaN(rd.getTime())) {
+                const idx = (rd.getDay() + 6) % 7
+                returned[idx] += 1
+              }
+            }
+          })
+        }
+      })
+
+      return { labels, borrowed, returned }
     } catch (error) {
-      console.warn('Su dung du lieu mau cho bieu do luu luong tuan:', error.message)
-      return {
-        labels: ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'],
-        borrowed: [45, 62, 58, 80, 95, 70, 30],
-        returned: [38, 48, 52, 65, 82, 60, 25]
-      }
+      console.error('Lỗi tải biểu đồ lưu lượng tuần:', error.message)
+      return { labels, borrowed, returned }
     }
   },
 
   /*
-    Lay ty le phan bo the loai sach tu DashboardService cho bieu do tron Chart.js.
+    Lay ty le phan bo the loai sach that tu Database cho bieu do tron.
   */
   async getCategoryShare() {
     try {
       let res = await axiosClient.get('/admin/overview')
       if (res && res.data) res = res.data
 
-      if (res.categoryDistribution && Array.isArray(res.categoryDistribution) && res.categoryDistribution.length > 0) {
+      if (res.categoryDistribution && Array.isArray(res.categoryDistribution)) {
         const labels = res.categoryDistribution.map((item) => item.category || 'Khác')
         const datasets = res.categoryDistribution.map((item) => item.totalCopies || item.titleCount || 0)
         return { labels, datasets }
       }
-      throw new Error('Không tìm thấy categoryDistribution từ API')
+      return { labels: [], datasets: [] }
     } catch (error) {
-      console.warn('Su dung du lieu mau cho bieu do the loai:', error.message)
-      return {
-        labels: ['Công nghệ thông tin', 'Logistics & Cảng biển', 'Kỹ thuật Cầu đường', 'Kinh tế vận tải', 'Khác'],
-        datasets: [38, 26, 18, 12, 6]
-      }
+      console.error('Lỗi tải phân bổ thể loại từ DB:', error.message)
+      return { labels: [], datasets: [] }
     }
   },
 
   /*
-    Lay danh sach cac don muon moi nhat can xu ly.
+    Lay danh sach cac don muon moi nhat tu Database (/api/borrows).
   */
   async getRecentOrders() {
     try {
-      let res = await axiosClient.get('/orders', { params: { limit: 5 } })
+      let res = await axiosClient.get('/borrows', { params: { size: 5 } })
       if (res && res.data) res = res.data
-      const list = Array.isArray(res) ? res : res.content || []
+      const list = Array.isArray(res) ? res : res?.content || []
 
-      if (list.length > 0) {
-        return list.slice(0, 5).map((order) => {
-          const firstBook = order.items?.[0]?.title || 'Tài liệu mượn'
-          let statusClass = 'status--mới'
-          if (order.status === 'READY_FOR_PICKUP') statusClass = 'status--sàng'
-          if (order.status === 'PENDING') statusClass = 'status--gom'
-          if (order.status === 'BORROWED') statusClass = 'status--giao'
+      return list.slice(0, 5).map((order) => {
+        const firstBook = order.borrowDetails?.[0]?.book?.title || 'Tài liệu mượn'
+        const studentName = order.user?.fullName || 'Sinh viên'
+        const studentCode = order.user?.username || ''
 
-          return {
-            id: order.orderCode || `ORD-${order.id}`,
-            student: `${order.studentName} (${order.studentId})`,
-            bookTitle: firstBook,
-            pickupTime: `${order.pickupDate || ''} ${order.pickupSlot || ''}`.trim() || 'Trong ngày',
-            status: order.statusLabel || order.status,
-            statusClass: statusClass
-          }
-        })
-      }
-      throw new Error('Không có đơn mượn nào trả về')
+        let statusClass = 'status--mới'
+        if (order.status === 'READY_FOR_PICKUP') statusClass = 'status--sàng'
+        else if (order.status === 'NEW' || order.status === 'PENDING' || order.status === 'PROCESSING') statusClass = 'status--gom'
+        else if (order.status === 'BORROWED' || order.status === 'RETURNED') statusClass = 'status--giao'
+
+        return {
+          id: order.orderCode || `ORD-${order.id}`,
+          student: studentCode ? `${studentName} (${studentCode})` : studentName,
+          bookTitle: firstBook,
+          pickupTime: order.pickupDate || 'Trong ngày',
+          status: orderStatusLabelMap[order.status] || order.status,
+          statusClass
+        }
+      })
     } catch (error) {
-      console.warn('Su dung du lieu mau cho danh sach don gan day:', error.message)
-      return (mockOrders || []).slice(0, 4).map((order) => ({
-        id: order.orderCode,
-        student: `${order.studentName} (${order.studentId})`,
-        bookTitle: order.items?.[0]?.title || 'Tài liệu mượn',
-        pickupTime: order.pickupSlot || '09:00 - 10:30',
-        status: order.statusLabel,
-        statusClass: order.status === 'READY_FOR_PICKUP' ? 'status--sàng' : 'status--gom'
-      }))
+      console.error('Lỗi tải danh sách đơn gần đây từ DB:', error.message)
+      return []
     }
   }
 }

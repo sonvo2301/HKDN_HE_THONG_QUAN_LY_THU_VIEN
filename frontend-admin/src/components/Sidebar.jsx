@@ -24,6 +24,29 @@ const navItems = [
   Hien thi logo, menu chuc nang va thong tin nguoi dung.
 */
 export default function Sidebar({ isOpen, onClose }) {
+  let userInfo = { fullName: 'Thủ thư UTH', role: 'Thủ thư' }
+  try {
+    const raw = typeof window !== 'undefined' ? localStorage.getItem('user') : null
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed?.fullName) {
+        userInfo = {
+          fullName: parsed.fullName,
+          role: parsed.role === 'ADMIN' ? 'Quản trị viên' : 'Thủ thư'
+        }
+      }
+    }
+  } catch {
+    /* Su dung gia tri mac dinh */
+  }
+
+  const initials = userInfo.fullName
+    .split(' ')
+    .filter(Boolean)
+    .slice(-2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('') || 'UT'
+
   return (
     <aside className={`sidebar ${isOpen ? 'sidebar--open' : ''}`}>
       <div className="brand">
@@ -43,8 +66,8 @@ export default function Sidebar({ isOpen, onClose }) {
       </nav>
 
       <div className="sidebar__profile">
-        <span className="avatar">LH</span>
-        <div><strong>Linh Hoàng</strong><span>Thủ thư</span></div>
+        <span className="avatar">{initials}</span>
+        <div><strong>{userInfo.fullName}</strong><span>{userInfo.role}</span></div>
       </div>
     </aside>
   )

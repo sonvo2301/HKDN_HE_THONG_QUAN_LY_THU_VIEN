@@ -2,6 +2,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import FineTrackingPage from './FineTrackingPage'
 import statsApi from '../services/statsApi'
+import axiosClient from '../services/axiosClient'
 
 /* Gia lap statsApi de kiem thu dong bo so lieu Dashboard */
 vi.mock('../services/statsApi', () => {
@@ -23,6 +24,35 @@ describe('Admin Fine Payment & Stats Sync', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     localStorage.clear()
+    vi.spyOn(axiosClient, 'get').mockResolvedValue({
+      data: {
+        content: [
+          {
+            id: 1,
+            fineCode: 'FN-2026-001',
+            user: { fullName: 'Phạm Quốc Bảo', username: '2051150012' },
+            returnTicket: { ticketCode: 'ORD-2026-1004' },
+            overdueDays: 4,
+            lateFee: 20000,
+            damageFee: 0,
+            totalAmount: 20000,
+            status: 'UNPAID'
+          },
+          {
+            id: 2,
+            fineCode: 'FN-2026-002',
+            user: { fullName: 'Lê Hoàng Nam', username: '2151140088' },
+            returnTicket: { ticketCode: 'ORD-2026-1003' },
+            overdueDays: 2,
+            lateFee: 10000,
+            damageFee: 15000,
+            totalAmount: 25000,
+            status: 'UNPAID'
+          }
+        ]
+      }
+    })
+    vi.spyOn(axiosClient, 'post').mockResolvedValue({ success: true })
   })
 
   it('kiem thu quy trinh thu tien phat qua han va phi boi hoan hu hai sach tai quay', async () => {

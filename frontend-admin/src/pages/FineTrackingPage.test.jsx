@@ -1,10 +1,60 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import FineTrackingPage from './FineTrackingPage'
+import axiosClient from '../services/axiosClient'
+
+const testFinesData = [
+  {
+    id: 1,
+    fineCode: 'FN-2026-001',
+    user: { fullName: 'Phạm Quốc Bảo', username: '2051150012', phone: '0933123456' },
+    returnTicket: { ticketCode: 'ORD-2026-1004' },
+    borrowDetail: { book: { title: 'Thiết kế cầu đường hiện đại', documentCode: 'UTH-CAUDUONG-0401' } },
+    overdueDays: 4,
+    lateFee: 20000,
+    damageFee: 0,
+    totalAmount: 20000,
+    status: 'UNPAID',
+    createdAt: '2026-03-05',
+    note: 'Trễ hạn 4 ngày'
+  },
+  {
+    id: 2,
+    fineCode: 'FN-2026-002',
+    user: { fullName: 'Lê Hoàng Nam', username: '2151140088', phone: '0977889900' },
+    returnTicket: { ticketCode: 'ORD-2026-1003' },
+    borrowDetail: { book: { title: 'Quản trị chuỗi cung ứng', documentCode: 'UTH-LOG-0301' } },
+    overdueDays: 2,
+    lateFee: 10000,
+    damageFee: 15000,
+    totalAmount: 25000,
+    status: 'UNPAID',
+    createdAt: '2026-03-04',
+    note: 'Trễ 2 ngày kèm bìa sách bị rách nhẹ'
+  },
+  {
+    id: 3,
+    fineCode: 'FN-2026-003',
+    user: { fullName: 'Nguyễn Thị Hoa', username: '2351120099', phone: '0901234888' },
+    returnTicket: { ticketCode: 'ORD-2026-1008' },
+    borrowDetail: { book: { title: 'Giải tích toán học', documentCode: 'UTH-TOAN-0501' } },
+    overdueDays: 6,
+    lateFee: 30000,
+    damageFee: 0,
+    totalAmount: 30000,
+    status: 'PAID',
+    paymentDate: '2026-03-02',
+    paymentMethod: 'TRANSFER',
+    createdAt: '2026-03-01',
+    note: 'Thanh toán chuyển khoản qua VietQR tại quầy'
+  }
+]
 
 describe('FineTrackingPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    vi.spyOn(axiosClient, 'get').mockResolvedValue({ data: { content: testFinesData } })
+    vi.spyOn(axiosClient, 'post').mockResolvedValue({ success: true })
   })
 
   it('hien thi dung cac the thong ke tien phat va danh sach bien lai', async () => {

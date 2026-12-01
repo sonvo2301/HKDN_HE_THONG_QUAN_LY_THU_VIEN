@@ -1,11 +1,8 @@
 import axiosClient from './axiosClient'
-import mockOrders from '../data/mockOrders.json'
-
-/* Danh sach don muon mau duoc luu trong bo nho de ho tro cap nhat trang thai Kanban */
-let localOrders = [...mockOrders]
 
 /* Bang anh xa nhan trang thai don muon sach */
 const statusLabels = {
+  NEW: 'Chờ soạn sách',
   PENDING: 'Chờ soạn sách',
   PROCESSING: 'Đang gom sách',
   READY_FOR_PICKUP: 'Sẵn sàng lấy sách',
@@ -16,119 +13,107 @@ const statusLabels = {
 }
 
 /*
+  Chuan hoa doi tuong BorrowOrder tu Backend API sang dinh dang Kanban cua Frontend.
+*/
+function mapBorrowOrderToCard(order) {
+  const normalizedStatus = order.status === 'NEW' ? 'PENDING' : order.status
+  const details = Array.isArray(order.borrowDetails) ? order.borrowDetails : []
+  const items = details.map((d) => ({
+    bookId: d.book?.id,
+    title: d.book?.title || 'Tài liệu thư viện',
+    code: d.book?.documentCode || `BK-${d.book?.id || ''}`,
+    shelfLocation: d.book?.shelfLocation || 'A1',
+    quantity: 1
+  }))
+
+  const firstDueDate = details.find((d) => d.dueDate)?.dueDate || ''
+
+  return {
+    id: order.id,
+    orderCode: order.orderCode,
+    studentId: order.user?.username || '',
+    studentName: order.user?.fullName || 'Sinh viên',
+    studentPhone: order.user?.phone || '',
+    studentEmail: order.user?.email || '',
+    pickupDate: order.pickupDate || '',
+    pickupSlot: order.note || 'Trong ngày',
+    dueDate: firstDueDate,
+    status: normalizedStatus,
+    statusLabel: statusLabels[order.status] || order.status,
+    notes: order.note || '',
+    items,
+    books: items,
+    createdAt: order.createdAt
+  }
+}
+
+/*
   Dich vu goi API quan ly luong don muon tra sach danh cho thu thu.
-  Ho tro tu dong dung du lieu mau mockOrders khi chua ket noi may chu backend.
+  Lay va cap nhat du lieu truc tiep tu Database qua Backend (/api/borrows).
 */
 const orderApi = {
   /*
-    Lay danh sach toan bo don muon sach co ho tro bo loc trang thai va tim kiem.
+    Lay danh sach toan bo don muon sach that trong DB co ho tro bo loc va tim kiem.
   */
   async getAll(params = {}) {
     try {
-      return await axiosClient.get('/orders', { params })
-    } catch (error) {
-      console.warn('Sử dụng dữ liệu mẫu cho danh sách đơn:', error.message)
-      let list = [...localOrders]
-
-      if (params.status && params.status !== 'ALL') {
-        list = list.filter((item) => item.status === params.status)
+      const backendStatus = params.status === 'PENDING' ? 'NEW' : params.status
+      const queryParams = {
+        keyword: params.search || undefined,
+        status: backendStatus && backendStatus !== 'ALL' ? backendStatus : undefined,
+        size: 100
       }
 
-      if (params.search) {
-        const keyword = params.search.toLowerCase()
-        list = list.filter(
-          (item) =>
-            item.orderCode?.toLowerCase().includes(keyword) ||
-            item.studentName?.toLowerCase().includes(keyword) ||
-            item.studentId?.includes(keyword) ||
-            item.studentPhone?.includes(keyword)
-        )
-      }
+      const res = await axiosClient.get('/borrows', { params: queryParams })
+      const pageData = res?.data || res
+      const rawList = Array.isArray(pageData?.content)
+        ? pageData.content
+        : Array.isArray(pageData)
+          ? pageData
+          : []
+
+      let mapped = rawList.map(mapBorrowOrderToCard)
 
       if (params.pickupDate) {
-        list = list.filter((item) => item.pickupDate === params.pickupDate)
+        mapped = mapped.filter((item) => item.pickupDate === params.pickupDate)
       }
 
-      return list
+      return mapped
+    } catch (error) {
+      console.error('Lỗi tải danh sách đơn mượn từ DB:', error.message)
+      return []
     }
   },
 
   /*
-    Lay thong tin chi tiet mot don muon theo ma dinh danh.
+    Lay thong tin chi tiet mot don muon theo id hoac ma don.
   */
   async getById(id) {
-    try {
-      return await axiosClient.get(`/orders/${id}`)
-    } catch (error) {
-      console.warn(`Sử dụng dữ liệu mẫu cho đơn #${id}:`, error.message)
-      const found = localOrders.find((item) => String(item.id) === String(id) || item.orderCode === id)
-      if (!found) {
-        throw new Error('Không tìm thấy đơn mượn')
-      }
-      return found
+    const list = await this.getAll({ search: String(id) })
+    const found = list.find((item) => String(item.id) === String(id) || item.orderCode === id)
+    if (!found) {
+      throw new Error('Không tìm thấy đơn mượn')
     }
+    return found
   },
 
   /*
-    Cap nhat trang thai xu ly cua don muon (duyet, soan xong, ban giao, tra sach).
+    Cap nhat trang thai xu ly cua don muon truc tiep trong DB.
   */
   async updateStatus(id, status, notes = '') {
-    try {
-      return await axiosClient.patch(`/orders/${id}/status`, { status, notes })
-    } catch (error) {
-      console.warn(`Mô phỏng cập nhật trạng thái đơn #${id}:`, error.message)
-      localOrders = localOrders.map((order) => {
-        if (String(order.id) === String(id) || order.orderCode === id) {
-          return {
-            ...order,
-            status,
-            statusLabel: statusLabels[status] || status,
-            notes: notes || order.notes,
-            updatedAt: new Date().toISOString()
-          }
-        }
-        return order
-      })
-      const updated = localOrders.find((item) => String(item.id) === String(id) || item.orderCode === id)
-      return (
-        updated || {
-          id,
-          status,
-          notes,
-          updatedAt: new Date().toISOString(),
-          message: 'Cập nhật trạng thái thành công (chế độ mẫu)'
-        }
-      )
-    }
+    const backendStatus = status === 'PENDING' ? 'NEW' : status
+    const res = await axiosClient.put(`/borrows/${id}/status`, null, {
+      params: { status: backendStatus, notes: notes || undefined }
+    })
+    return res?.data || res
   },
 
   /*
-    Xac nhan quet ma QR nhan sach tai quay.
+    Xac nhan quet ma QR ban giao sach tai quay.
   */
-  async verifyPickupQr(orderId, studentId) {
-    try {
-      return await axiosClient.post('/orders/verify-pickup', { orderId, studentId })
-    } catch (error) {
-      console.warn('Mô phỏng xác thực QR nhận sách:', error.message)
-      localOrders = localOrders.map((order) => {
-        if (String(order.id) === String(orderId) || order.orderCode === orderId) {
-          return {
-            ...order,
-            status: 'BORROWED',
-            statusLabel: statusLabels.BORROWED,
-            notes: 'Đã nhận sách tại quầy qua xác thực QR',
-            updatedAt: new Date().toISOString()
-          }
-        }
-        return order
-      })
-      return {
-        success: true,
-        orderId,
-        studentId,
-        message: 'Xác thực mã QR thành công, sẵn sàng bàn giao sách'
-      }
-    }
+  async verifyPickupQr(orderCode) {
+    const res = await axiosClient.post(`/operations/handover?orderCode=${encodeURIComponent(orderCode)}`)
+    return res?.data || res
   },
 
   /*

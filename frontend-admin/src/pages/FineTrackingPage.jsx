@@ -23,91 +23,35 @@ import {
 } from 'lucide-react'
 import axiosClient from '../services/axiosClient'
 
-/* Danh sach bien lai phat mau dung khi chua ket noi du lieu may chu */
-const initialFines = [
-  {
-    id: 1,
-    fineCode: 'FN-2026-001',
-    studentName: 'Phạm Quốc Bảo',
-    studentId: '2051150012',
-    studentPhone: '0933123456',
-    orderCode: 'ORD-2026-1004',
-    bookTitle: 'Thiết kế cầu đường hiện đại',
-    bookCode: 'UTH-CAUDUONG-0401',
-    overdueDays: 4,
-    lateFee: 20000,
-    damageFee: 0,
-    totalAmount: 20000,
-    status: 'UNPAID',
-    statusLabel: 'Chưa thanh toán',
-    createdAt: '2026-03-05',
-    paymentDate: null,
-    paymentMethod: null,
-    note: 'Trễ hạn 4 ngày (5.000đ/ngày)'
-  },
-  {
-    id: 2,
-    fineCode: 'FN-2026-002',
-    studentName: 'Lê Hoàng Nam',
-    studentId: '2151140088',
-    studentPhone: '0977889900',
-    orderCode: 'ORD-2026-1003',
-    bookTitle: 'Quản trị chuỗi cung ứng và logistics cảng biển',
-    bookCode: 'UTH-LOG-0301',
-    overdueDays: 2,
-    lateFee: 10000,
-    damageFee: 15000,
-    totalAmount: 25000,
-    status: 'UNPAID',
-    statusLabel: 'Chưa thanh toán',
-    createdAt: '2026-03-04',
-    paymentDate: null,
-    paymentMethod: null,
-    note: 'Trễ 2 ngày kèm bìa sách bị rách nhẹ'
-  },
-  {
-    id: 3,
-    fineCode: 'FN-2026-003',
-    studentName: 'Nguyễn Thị Hoa',
-    studentId: '2351120099',
-    studentPhone: '0901234888',
-    orderCode: 'ORD-2026-1008',
-    bookTitle: 'Giải tích toán học dành cho kỹ sư',
-    bookCode: 'UTH-TOAN-0501',
-    overdueDays: 6,
-    lateFee: 30000,
-    damageFee: 0,
-    totalAmount: 30000,
-    status: 'PAID',
-    statusLabel: 'Đã thanh toán',
-    createdAt: '2026-03-01',
-    paymentDate: '2026-03-02',
-    paymentMethod: 'TRANSFER',
-    note: 'Thanh toán chuyển khoản qua VietQR tại quầy'
-  },
-  {
-    id: 4,
-    fineCode: 'FN-2026-004',
-    studentName: 'Trần Văn Kiên',
-    studentId: '2251120340',
-    studentPhone: '0944556677',
-    orderCode: 'ORD-2026-1011',
-    bookTitle: 'Kiến trúc máy tính và Hợp ngữ',
-    bookCode: 'UTH-CNTT-0105',
-    overdueDays: 1,
-    lateFee: 5000,
-    damageFee: 0,
-    totalAmount: 5000,
-    status: 'WAIVED',
-    statusLabel: 'Được miễn giảm',
-    createdAt: '2026-02-28',
-    paymentDate: '2026-02-28',
-    paymentMethod: null,
-    note: 'Có giấy xác nhận nằm viện điều trị đột xuất'
-  }
-]
+const fineStatusLabels = {
+  UNPAID: 'Chưa thanh toán',
+  PAID: 'Đã thanh toán',
+  WAIVED: 'Được miễn giảm'
+}
 
-let localFinesData = [...initialFines]
+/* Chuan hoa ban ghi bien lai phat tu DB hoac API sang dinh dang bang */
+function mapFineRecord(fine) {
+  return {
+    id: fine.id,
+    fineCode: fine.fineCode,
+    studentName: fine.studentName || fine.user?.fullName || 'Sinh viên',
+    studentId: fine.studentId || fine.user?.username || '',
+    studentPhone: fine.studentPhone || fine.user?.phone || '',
+    orderCode: fine.orderCode || fine.returnTicket?.ticketCode || `FINE-${fine.id}`,
+    bookTitle: fine.bookTitle || fine.borrowDetail?.book?.title || 'Biên lai đối soát trả sách',
+    bookCode: fine.bookCode || fine.borrowDetail?.book?.documentCode || fine.returnTicket?.ticketCode || '',
+    overdueDays: fine.overdueDays ?? 0,
+    lateFee: Number(fine.lateFee ?? 0),
+    damageFee: Number(fine.damageFee ?? 0),
+    totalAmount: Number(fine.totalAmount ?? 0),
+    status: fine.status || 'UNPAID',
+    statusLabel: fine.statusLabel || fineStatusLabels[fine.status] || fine.status,
+    createdAt: fine.createdAt ? String(fine.createdAt).slice(0, 10) : '',
+    paymentDate: fine.paymentDate ? String(fine.paymentDate).slice(0, 10) : null,
+    paymentMethod: fine.paymentMethod || null,
+    note: fine.note || ''
+  }
+}
 
 /*
   Component FineTrackingPage
@@ -135,38 +79,27 @@ export default function FineTrackingPage() {
     setTimeout(() => setToastMessage(null), 3200)
   }
 
-  /* Tai danh sach cac khoan phat */
+  /* Tai danh sach cac khoan phat that tu DB (/api/operations/fines) */
   async function fetchFines() {
     setLoading(true)
     try {
-      let res = await axiosClient.get('/admin/fines', {
+      const res = await axiosClient.get('/operations/fines', {
         params: {
-          search: searchKeyword,
-          status: selectedStatus !== 'ALL' ? selectedStatus : undefined
+          keyword: searchKeyword.trim() || undefined,
+          status: selectedStatus !== 'ALL' ? selectedStatus : undefined,
+          size: 100
         }
       })
-      if (res && res.data) res = res.data
-      setFines(Array.isArray(res) ? res : localFinesData)
+      const payload = res?.data ?? res
+      const rawList = Array.isArray(payload?.content)
+        ? payload.content
+        : Array.isArray(payload)
+          ? payload
+          : []
+      setFines(rawList.map(mapFineRecord))
     } catch (err) {
-      console.warn('Su dung du lieu mau danh sach no phat:', err.message)
-      let list = [...localFinesData]
-
-      if (selectedStatus !== 'ALL') {
-        list = list.filter((item) => item.status === selectedStatus)
-      }
-
-      if (searchKeyword.trim()) {
-        const kw = searchKeyword.toLowerCase()
-        list = list.filter(
-          (item) =>
-            item.fineCode?.toLowerCase().includes(kw) ||
-            item.studentName?.toLowerCase().includes(kw) ||
-            item.studentId?.includes(kw) ||
-            item.bookTitle?.toLowerCase().includes(kw)
-        )
-      }
-
-      setFines(list)
+      console.error('Lỗi tải danh sách biên lai phạt từ DB:', err.message)
+      setFines([])
     } finally {
       setLoading(false)
     }
@@ -185,25 +118,14 @@ export default function FineTrackingPage() {
     setIsCollectModalOpen(true)
   }
 
-  /* Xac nhan thu phat */
+  /* Xac nhan thu phat truc tiep vao Database */
   async function handleConfirmCollection(e) {
     e.preventDefault()
     if (!collectingFine) return
 
     try {
-      // Cap nhat du lieu qua API hoac bo nho cuc bo
-      localFinesData = localFinesData.map((f) => {
-        if (f.id === collectingFine.id) {
-          return {
-            ...f,
-            status: 'PAID',
-            statusLabel: 'Đã thanh toán',
-            paymentDate: new Date().toISOString().split('T')[0],
-            paymentMethod: paymentMethod,
-            note: transactionNote
-          }
-        }
-        return f
+      await axiosClient.post(`/operations/fines/${collectingFine.id}/pay`, null, {
+        params: { paymentMethod }
       })
 
       showToast(
@@ -212,7 +134,7 @@ export default function FineTrackingPage() {
       setIsCollectModalOpen(false)
       fetchFines()
     } catch (err) {
-      alert('Không thể ghi nhận thu tiền: ' + err.message)
+      alert('Không thể ghi nhận thu tiền: ' + (err?.response?.data?.message || err.message))
     }
   }
 
