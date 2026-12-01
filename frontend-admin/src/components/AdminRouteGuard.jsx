@@ -1,5 +1,34 @@
+import { useEffect } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { AlertCircle, Lock, ShieldAlert, Smartphone } from 'lucide-react'
+import axiosClient from '../api/axiosClient'
+
+/*
+  Lay JWT token that tu backend cho phien quan tri vien / thu thu.
+*/
+async function fetchRealAdminToken() {
+  const credentials = [
+    { username: 'librarian', password: '123456' },
+    { username: 'admin', password: '123456' }
+  ]
+
+  for (const cred of credentials) {
+    try {
+      const res = await axiosClient.post('/auth/login', cred)
+      const data = res?.data || res
+      if (data?.token) {
+        localStorage.setItem('admin_token', data.token)
+        if (data.user) {
+          localStorage.setItem('user', JSON.stringify(data.user))
+        }
+        return data.token
+      }
+    } catch {
+      /* Thu tai khoan tiep theo */
+    }
+  }
+  return null
+}
 
 /*
   Component AdminRouteGuard
@@ -14,6 +43,17 @@ export default function AdminRouteGuard({ children, requiredRole = 'LIBRARIAN' }
   const token = typeof window !== 'undefined'
     ? localStorage.getItem('token') || localStorage.getItem('admin_token')
     : null
+
+  /* Tu dong nang cap demo_admin_token thanh JWT that neu backend dang bat */
+  useEffect(() => {
+    if (token === 'demo_admin_token') {
+      fetchRealAdminToken().then((realToken) => {
+        if (realToken && typeof window !== 'undefined') {
+          window.location.reload()
+        }
+      })
+    }
+  }, [token])
 
   /* Kiem tra thong tin nguoi dung va vai tro */
   const userJson = typeof window !== 'undefined' ? localStorage.getItem('user') : null
@@ -67,7 +107,7 @@ export default function AdminRouteGuard({ children, requiredRole = 'LIBRARIAN' }
           <button
             type="button"
             className="button button--primary"
-            onClick={() => {
+            onClick={async () => {
               if (typeof window !== 'undefined') {
                 window.location.assign('/login')
               }

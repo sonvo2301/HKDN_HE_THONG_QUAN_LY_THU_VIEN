@@ -76,13 +76,13 @@ export default function DashboardOverviewPage() {
     datasets: [
       {
         label: 'Sách mượn',
-        data: weeklyActivity?.borrowed || [45, 62, 58, 80, 95, 70, 30],
+        data: weeklyActivity?.borrowed || [0, 0, 0, 0, 0, 0, 0],
         backgroundColor: '#2563eb',
         borderRadius: 6,
       },
       {
         label: 'Sách trả',
-        data: weeklyActivity?.returned || [38, 48, 52, 65, 82, 60, 25],
+        data: weeklyActivity?.returned || [0, 0, 0, 0, 0, 0, 0],
         backgroundColor: '#93c5fd',
         borderRadius: 6,
       },
@@ -116,10 +116,10 @@ export default function DashboardOverviewPage() {
 
   /* Cấu hình dữ liệu cho biểu đồ tròn phân bổ thể loại sách */
   const doughnutChartData = {
-    labels: categoryShare?.labels || ['CNTT', 'Logistics', 'Cầu đường', 'Kinh tế', 'Khác'],
+    labels: categoryShare?.labels?.length ? categoryShare.labels : ['Chưa có dữ liệu'],
     datasets: [
       {
-        data: categoryShare?.datasets || [38, 26, 18, 12, 6],
+        data: categoryShare?.datasets?.length ? categoryShare.datasets : [0],
         backgroundColor: ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#64748b'],
         borderWidth: 2,
         borderColor: '#ffffff',
@@ -153,33 +153,33 @@ export default function DashboardOverviewPage() {
       <section className="metric-grid" aria-label="Các chỉ số thư viện">
         <MetricCard
           title="Tổng đầu sách"
-          value={metrics?.totalBooks?.value || '12.480'}
-          change={metrics?.totalBooks?.change || '+4,8%'}
-          changeLabel={metrics?.totalBooks?.changeLabel || 'so với tháng trước'}
+          value={metrics?.totalBooks?.value ?? '0'}
+          change={metrics?.totalBooks?.change ?? '0 đầu sách'}
+          changeLabel={metrics?.totalBooks?.changeLabel ?? 'trong kho'}
           icon={BookOpen}
           color="blue"
         />
         <MetricCard
           title="Đơn chờ gom sách"
-          value={metrics?.pendingOrders?.value || '18 đơn'}
-          change={metrics?.pendingOrders?.change || '+5 đơn'}
-          changeLabel={metrics?.pendingOrders?.changeLabel || 'cần chuẩn bị gấp'}
+          value={metrics?.pendingOrders?.value ?? '0 đơn'}
+          change={metrics?.pendingOrders?.change ?? '0 mới'}
+          changeLabel={metrics?.pendingOrders?.changeLabel ?? 'trong hệ thống'}
           icon={ClipboardList}
           color="orange"
         />
         <MetricCard
           title="Sách đang mượn"
-          value={metrics?.activeBorrows?.value || '1.240'}
-          change={metrics?.activeBorrows?.change || '+12%'}
-          changeLabel={metrics?.activeBorrows?.changeLabel || 'tăng trưởng mượn'}
+          value={metrics?.activeBorrows?.value ?? '0'}
+          change={metrics?.activeBorrows?.change ?? '0 cuốn'}
+          changeLabel={metrics?.activeBorrows?.changeLabel ?? 'đang lưu thông'}
           icon={CheckCircle2}
           color="green"
         />
         <MetricCard
           title="Đơn quá hạn"
-          value={metrics?.overdueOrders?.value || '6 đơn'}
-          change={metrics?.overdueOrders?.change || '-2 đơn'}
-          changeLabel={metrics?.overdueOrders?.changeLabel || 'so với tuần trước'}
+          value={metrics?.overdueOrders?.value ?? '0 đơn'}
+          change={metrics?.overdueOrders?.change ?? '0 biên lai'}
+          changeLabel={metrics?.overdueOrders?.changeLabel ?? 'chưa thanh toán'}
           icon={AlertCircle}
           color="violet"
         />
@@ -236,19 +236,27 @@ export default function DashboardOverviewPage() {
               </tr>
             </thead>
             <tbody>
-              {recentOrders.map((order) => (
-                <tr key={order.id}>
-                  <td><strong>{order.id}</strong></td>
-                  <td>{order.student}</td>
-                  <td>{order.bookTitle}</td>
-                  <td>{order.pickupTime}</td>
-                  <td>
-                    <span className={`status ${order.statusClass}`}>
-                      {order.status}
-                    </span>
+              {recentOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                    Chưa có đơn mượn nào trong hệ thống.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                recentOrders.map((order) => (
+                  <tr key={order.id}>
+                    <td><strong>{order.id}</strong></td>
+                    <td>{order.student}</td>
+                    <td>{order.bookTitle}</td>
+                    <td>{order.pickupTime}</td>
+                    <td>
+                      <span className={`status ${order.statusClass}`}>
+                        {order.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

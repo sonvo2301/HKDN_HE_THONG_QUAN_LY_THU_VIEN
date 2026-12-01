@@ -188,8 +188,8 @@ export default function InventoryManagementPage() {
       shelfLocation: resolveShelfByCategory(defaultCategory, shelves),
       publisher: 'NXB Giao thông Vận tải',
       publishYear: new Date().getFullYear(),
-      totalCopies: 10,
-      availableCopies: 10,
+      totalCopies: 1,
+      availableCopies: 1,
       addStockCopies: 0,
       condition: 'Mới 100%'
     })

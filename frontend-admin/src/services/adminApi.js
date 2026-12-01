@@ -170,139 +170,69 @@ let localInventory = [...initialInventory]
 
 /*
  * Dịch vụ API quản lý danh mục và kho sách dành cho thủ thư.
- * Cung cấp chức năng tra cứu, thêm mới, cập nhật số lượng tổng và số lượng khả dụng.
+ * Kết nối trực tiếp tới Database qua Backend (/api/admin/inventory).
  */
 const adminApi = {
   /*
-   * Lấy danh sách đầu sách trong kho có hỗ trợ tìm kiếm và lọc theo thể loại.
+   * Lấy danh sách đầu sách thật trong kho từ DB có hỗ trợ tìm kiếm và lọc theo thể loại.
    */
   async getInventory(params = {}) {
     try {
-      return await axiosClient.get('/admin/inventory', { params })
+      const res = await axiosClient.get('/admin/inventory', { params })
+      const list = Array.isArray(res) ? res : res?.data || []
+      return Array.isArray(list) ? list : []
     } catch (error) {
-      console.warn('Sử dụng dữ liệu mẫu cho danh mục kho sách:', error.message)
-      let list = [...localInventory]
-
-      if (params.category && params.category !== 'ALL') {
-        list = list.filter((item) => item.category === params.category)
-      }
-
-      if (params.search) {
-        const keyword = params.search.toLowerCase()
-        list = list.filter(
-          (item) =>
-            item.title.toLowerCase().includes(keyword) ||
-            item.author.toLowerCase().includes(keyword) ||
-            item.code.toLowerCase().includes(keyword) ||
-            item.shelfLocation.toLowerCase().includes(keyword)
-        )
-      }
-
-      if (params.status && params.status !== 'ALL') {
-        list = list.filter((item) => item.status === params.status)
-      }
-
-      return list
+      console.error('Lỗi tải danh mục kho sách từ DB:', error.message)
+      return []
     }
   },
 
   /*
-   * Lấy thông tin chi tiết một đầu sách theo ID.
+   * Lấy thông tin chi tiết một đầu sách theo ID từ DB.
    */
   async getBookById(id) {
-    try {
-      return await axiosClient.get(`/admin/inventory/${id}`)
-    } catch (error) {
-      const found = localInventory.find((item) => String(item.id) === String(id))
-      if (!found) throw new Error('Không tìm thấy sách trong kho')
-      return found
-    }
+    const res = await axiosClient.get(`/admin/inventory/${id}`)
+    return res?.data || res
   },
 
   /*
-   * Thêm đầu sách mới vào kho tài liệu.
+   * Thêm đầu sách mới vào kho tài liệu trong DB.
    */
   async createBook(bookData) {
-    try {
-      return await axiosClient.post('/admin/inventory', bookData)
-    } catch (error) {
-      console.warn('Mô phỏng thêm đầu sách mới:', error.message)
-      const newBook = {
-        id: Date.now(),
-        code: bookData.code || `UTH-BOOK-${Math.floor(1000 + Math.random() * 9000)}`,
-        title: bookData.title,
-        author: bookData.author || 'Chưa rõ',
-        coverImage: bookData.coverImage || 'https://picsum.photos/400/600?random=1',
-        category: bookData.category || 'Công nghệ thông tin',
-        shelfLocation: bookData.shelfLocation || 'Kệ A-01-01',
-        totalCopies: Number(bookData.totalCopies) || 1,
-        availableCopies: Number(bookData.availableCopies) || Number(bookData.totalCopies) || 1,
-        status: (Number(bookData.availableCopies) || Number(bookData.totalCopies)) > 0 ? 'AVAILABLE' : 'OUT_OF_STOCK',
-      }
-      localInventory = [newBook, ...localInventory]
-      return newBook
-    }
+    const res = await axiosClient.post('/admin/inventory', bookData)
+    return res?.data || res
   },
 
   /*
-   * Cập nhật thông tin đầu sách, vị trí kệ và số lượng trong kho.
+   * Cập nhật thông tin đầu sách, vị trí kệ và số lượng trong kho DB.
    */
   async updateBook(id, updateData) {
-    try {
-      return await axiosClient.put(`/admin/inventory/${id}`, updateData)
-    } catch (error) {
-      console.warn(`Mô phỏng cập nhật đầu sách #${id}:`, error.message)
-      localInventory = localInventory.map((item) => {
-        if (String(item.id) === String(id)) {
-          const total = updateData.totalCopies !== undefined ? Number(updateData.totalCopies) : item.totalCopies
-          const available = updateData.availableCopies !== undefined ? Number(updateData.availableCopies) : item.availableCopies
-          return {
-            ...item,
-            ...updateData,
-            totalCopies: total,
-            availableCopies: available,
-            status: available > 0 ? 'AVAILABLE' : 'OUT_OF_STOCK',
-          }
-        }
-        return item
-      })
-      return localInventory.find((item) => String(item.id) === String(id))
-    }
+    const res = await axiosClient.put(`/admin/inventory/${id}`, updateData)
+    return res?.data || res
   },
 
   /*
-   * Cập nhật số lượng nhập kho cho một đầu sách (cộng thêm số bản sách nhập mới).
+   * Cập nhật số lượng nhập kho cho một đầu sách (cộng thêm số bản sách nhập mới vào DB).
    */
   async stockInBook(id, { quantity, note = '' }) {
-    try {
-      return await axiosClient.post(`/admin/inventory/${id}/stock-in`, { quantity, note })
-    } catch (error) {
-      console.warn(`Mô phỏng nhập kho đầu sách #${id}:`, error.message)
-      const book = localInventory.find((item) => String(item.id) === String(id))
-      if (!book) throw new Error('Không tìm thấy đầu sách')
-      const added = Number(quantity) || 0
-      const newTotal = (Number(book.totalCopies) || 0) + added
-      const newAvailable = (Number(book.availableCopies) || 0) + added
-      return this.updateBook(id, {
-        totalCopies: newTotal,
-        availableCopies: newAvailable,
-        lastStockInNote: note,
-        lastStockInDate: new Date().toLocaleDateString('vi-VN'),
-      })
-    }
+    const current = await this.getBookById(id)
+    const added = Number(quantity) || 0
+    const newTotal = (Number(current.totalCopies ?? current.totalQuantity) || 0) + added
+    const newAvailable = (Number(current.availableCopies ?? current.availableQuantity) || 0) + added
+    return this.updateBook(id, {
+      ...current,
+      totalCopies: newTotal,
+      availableCopies: newAvailable,
+      note
+    })
   },
 
   /*
-   * Xóa một đầu sách khỏi danh mục kho.
+   * Xóa một đầu sách khỏi danh mục kho DB.
    */
   async deleteBook(id) {
-    try {
-      return await axiosClient.delete(`/admin/inventory/${id}`)
-    } catch (error) {
-      console.warn(`Mô phỏng xóa đầu sách #${id}:`, error.message)
-      localInventory = localInventory.filter((item) => String(item.id) !== String(id))
-      return { success: true, message: 'Đã xóa đầu sách thành công' }
-    }
+    const res = await axiosClient.delete(`/admin/inventory/${id}`)
+    return res?.data || res
   },
 
   /*

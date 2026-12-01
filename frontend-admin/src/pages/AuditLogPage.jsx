@@ -24,110 +24,107 @@ import {
 } from 'lucide-react'
 import axiosClient from '../services/axiosClient'
 
-/* Du lieu mau nhat ky hoat dong he thong cua nhan vien thu vien */
-const initialAuditLogs = [
-  {
-    id: 'LOG-1008',
-    timestamp: '2026-03-05 10:15:32',
-    date: '2026-03-05',
-    time: '10:15',
-    librarianName: 'Lê Văn Hùng',
-    librarianRole: 'Thủ thư quầy 1',
-    action: 'HANDOVER_BOOK',
-    actionLabel: 'Bàn giao sách tại quầy',
-    badgeColor: '#16a34a',
-    target: 'Đơn #ORD-2026-1001',
-    studentId: '2251120145',
-    channel: 'Máy quét QR tại quầy',
-    ipAddress: '192.168.1.15',
-    description: 'Xác thực mã QR thành công, đã bàn giao 02 cuốn sách cho sinh viên Nguyễn Văn An.'
-  },
-  {
-    id: 'LOG-1007',
-    timestamp: '2026-03-05 09:42:10',
-    date: '2026-03-05',
-    time: '09:42',
-    librarianName: 'Trần Thị Thu',
-    librarianRole: 'Thủ thư kho sách',
-    action: 'STOCK_IN',
-    actionLabel: 'Nhập kho sách bổ sung',
-    badgeColor: '#2563eb',
-    target: 'Đầu sách #UTH-CNTT-0101',
-    studentId: 'N/A',
-    channel: 'Web Admin',
-    ipAddress: '192.168.1.20',
-    description: 'Nhập bổ sung +10 bản sách "Kỹ thuật lập trình Java nâng cao". Tổng số lượng kho tăng lên 25 bản.'
-  },
-  {
-    id: 'LOG-1006',
-    timestamp: '2026-03-05 09:10:45',
-    date: '2026-03-05',
-    time: '09:10',
-    librarianName: 'Lê Văn Hùng',
-    librarianRole: 'Thủ thư quầy 1',
-    action: 'COLLECT_FINE',
-    actionLabel: 'Thu tiền phạt trễ hạn',
-    badgeColor: '#dc2626',
-    target: 'Biên lai #FN-2026-003',
-    studentId: '2351120099',
-    channel: 'Web Admin',
-    ipAddress: '192.168.1.15',
-    description: 'Ghi nhận thu 30.000 VNĐ tiền phạt quá hạn 6 ngày qua phương thức Chuyển khoản VietQR.'
-  },
-  {
-    id: 'LOG-1005',
-    timestamp: '2026-03-05 08:35:18',
-    date: '2026-03-05',
-    time: '08:35',
-    librarianName: 'Trần Thị Thu',
-    librarianRole: 'Thủ thư kho sách',
-    action: 'PREPARE_ORDER',
-    actionLabel: 'Soạn xong đơn mượn',
-    badgeColor: '#f59e0b',
-    target: 'Đơn #ORD-2026-1002',
-    studentId: '2251120032',
-    channel: 'Web Admin',
-    ipAddress: '192.168.1.20',
-    description: 'Gom đủ 01 cuốn từ Kệ B-01-02, chuyển trạng thái đơn sang Sẵn sàng lấy sách tại Ngăn B2.'
-  },
-  {
-    id: 'LOG-1004',
-    timestamp: '2026-03-04 16:20:05',
-    date: '2026-03-04',
-    time: '16:20',
-    librarianName: 'Nguyễn Minh Quân',
-    librarianRole: 'Quản trị viên hệ thống',
-    action: 'UPDATE_BOOK',
-    actionLabel: 'Cập nhật thông tin sách',
-    badgeColor: '#7c3aed',
-    target: 'Đầu sách #UTH-LOG-0301',
-    studentId: 'N/A',
-    channel: 'Web Admin',
-    ipAddress: '192.168.1.10',
-    description: 'Điều chỉnh vị trí kệ lưu trữ từ Kệ C-01 sang Kệ C-02-05 theo sơ đồ quy hoạch kho mới.'
-  },
-  {
-    id: 'LOG-1003',
-    timestamp: '2026-03-04 14:05:50',
-    date: '2026-03-04',
-    time: '14:05',
-    librarianName: 'Lê Văn Hùng',
-    librarianRole: 'Thủ thư quầy 1',
-    action: 'RETURN_BOOK',
-    actionLabel: 'Xác nhận trả sách',
-    badgeColor: '#16a34a',
-    target: 'Đơn #ORD-2026-0995',
-    studentId: '2151120450',
-    channel: 'Máy quét QR tại quầy',
-    ipAddress: '192.168.1.15',
-    description: 'Nhận trả nguyên vẹn 02 cuốn giáo trình, hoàn tất cập nhật số lượng khả dụng vào kho.'
-  }
-]
+/*
+  Chuyen doi ban ghi nghiep vu that tu Database (don muon, tra sach, thu phat)
+  thanh danh sach dong su kien kiem toan (Audit Log).
+*/
+function buildRealAuditLogs(orders = [], fines = []) {
+  const entries = []
+
+  orders.forEach((order) => {
+    const studentName = order.user?.fullName || 'Sinh viên'
+    const studentId = order.user?.username || 'N/A'
+    const bookCount = Array.isArray(order.borrowDetails) ? order.borrowDetails.length : 0
+    const createdStr = String(order.createdAt || order.pickupDate || '')
+    const datePart = createdStr.slice(0, 10)
+    const timePart = createdStr.length >= 16 ? createdStr.slice(11, 16) : '00:00'
+
+    if (order.status === 'BORROWED' || order.status === 'RETURNED' || order.actualPickupDate) {
+      const pickupStr = String(order.actualPickupDate || order.createdAt || '')
+      entries.push({
+        id: `HANDOVER-${order.id}`,
+        timestamp: pickupStr.replace('T', ' ').slice(0, 19),
+        date: pickupStr.slice(0, 10) || datePart,
+        time: pickupStr.length >= 16 ? pickupStr.slice(11, 16) : timePart,
+        librarianName: 'Thủ thư quầy UTH',
+        librarianRole: 'Thủ thư vận hành',
+        action: 'HANDOVER_BOOK',
+        actionLabel: 'Bàn giao sách tại quầy',
+        badgeColor: '#16a34a',
+        target: `Đơn #${order.orderCode}`,
+        studentId,
+        channel: 'Cổng quản trị / Quét QR',
+        ipAddress: 'Hệ thống nội bộ',
+        description: `Bàn giao ${bookCount} cuốn sách cho sinh viên ${studentName}.`
+      })
+    } else {
+      entries.push({
+        id: `ORDER-${order.id}`,
+        timestamp: createdStr.replace('T', ' ').slice(0, 19),
+        date: datePart,
+        time: timePart,
+        librarianName: 'Hệ thống & Thủ thư',
+        librarianRole: 'Điều phối đơn',
+        action: 'PREPARE_ORDER',
+        actionLabel: 'Tiếp nhận / Chuẩn bị đơn mượn',
+        badgeColor: '#f59e0b',
+        target: `Đơn #${order.orderCode}`,
+        studentId,
+        channel: 'Web Portal',
+        ipAddress: 'Hệ thống nội bộ',
+        description: `Đơn mượn ${bookCount} tài liệu của sinh viên ${studentName} (trạng thái: ${order.status}).`
+      })
+    }
+
+    if (order.status === 'RETURNED') {
+      const returnStr = String(order.updatedAt || order.borrowDetails?.[0]?.actualReturnDate || order.createdAt || '')
+      entries.push({
+        id: `RETURN-${order.id}`,
+        timestamp: returnStr.replace('T', ' ').slice(0, 19),
+        date: returnStr.slice(0, 10) || datePart,
+        time: returnStr.length >= 16 ? returnStr.slice(11, 16) : timePart,
+        librarianName: 'Thủ thư quầy UTH',
+        librarianRole: 'Thủ thư đối soát',
+        action: 'RETURN_BOOK',
+        actionLabel: 'Xác nhận trả sách',
+        badgeColor: '#16a34a',
+        target: `Đơn #${order.orderCode}`,
+        studentId,
+        channel: 'Trạm quét QR tại quầy',
+        ipAddress: 'Hệ thống nội bộ',
+        description: `Hoàn tất đối soát và nhập kho ${bookCount} cuốn sách từ sinh viên ${studentName}.`
+      })
+    }
+  })
+
+  fines.forEach((fine) => {
+    const fineDateStr = String(fine.paymentDate || fine.createdAt || '')
+    const studentName = fine.user?.fullName || fine.studentName || 'Sinh viên'
+    const studentId = fine.user?.username || fine.studentId || 'N/A'
+    entries.push({
+      id: `FINE-${fine.id}`,
+      timestamp: fineDateStr.replace('T', ' ').slice(0, 19),
+      date: fineDateStr.slice(0, 10),
+      time: fineDateStr.length >= 16 ? fineDateStr.slice(11, 16) : '00:00',
+      librarianName: 'Thủ thư thu ngân',
+      librarianRole: 'Thủ thư quầy UTH',
+      action: 'COLLECT_FINE',
+      actionLabel: fine.status === 'PAID' ? 'Thu tiền phạt trễ hạn' : 'Lập biên lai phạt',
+      badgeColor: '#dc2626',
+      target: `Biên lai #${fine.fineCode}`,
+      studentId,
+      channel: 'Web Admin',
+      ipAddress: 'Hệ thống nội bộ',
+      description: `${fine.status === 'PAID' ? 'Đã thu' : 'Phát sinh'} ${Number(fine.totalAmount || 0).toLocaleString('vi-VN')} VNĐ cho sinh viên ${studentName}. ${fine.note || ''}`.trim()
+    })
+  })
+
+  return entries.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+}
 
 /*
   Component AuditLogPage
-  Bang theo doi lich su thao tac, nhat ky kiem toan hoat dong cua nhan vien thu vien.
-  Ho tro loc theo hanh dong, nguoi thuc hien va xem o 2 che do: Dang Bang hoac Dong thoi gian (Timeline).
+  Bang theo doi lich su thao tac, nhat ky kiem toan hoat dong that tu Database.
 */
 export default function AuditLogPage() {
   const [logs, setLogs] = useState([])
@@ -139,21 +136,30 @@ export default function AuditLogPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
-  /* Tai danh sach nhat ky hoat dong */
+  /* Tai danh sach nhat ky hoat dong that tu Database (/api/borrows & /api/operations/fines) */
   async function fetchAuditLogs() {
     setLoading(true)
     try {
-      let res = await axiosClient.get('/admin/audit-logs', {
-        params: {
-          search: searchKeyword,
-          action: selectedAction !== 'ALL' ? selectedAction : undefined
-        }
-      })
-      if (res && res.data) res = res.data
-      setLogs(Array.isArray(res) ? res : initialAuditLogs)
-    } catch (err) {
-      console.warn('Su dung du lieu mau nhat ky kiem toan:', err.message)
-      let list = [...initialAuditLogs]
+      const [borrowsRes, finesRes] = await Promise.all([
+        axiosClient.get('/borrows', { params: { size: 100 } }).catch(() => null),
+        axiosClient.get('/operations/fines', { params: { size: 100 } }).catch(() => null)
+      ])
+
+      const borrowsPayload = borrowsRes?.data ?? borrowsRes
+      const ordersList = Array.isArray(borrowsPayload?.content)
+        ? borrowsPayload.content
+        : Array.isArray(borrowsPayload)
+          ? borrowsPayload
+          : []
+
+      const finesPayload = finesRes?.data ?? finesRes
+      const finesList = Array.isArray(finesPayload?.content)
+        ? finesPayload.content
+        : Array.isArray(finesPayload)
+          ? finesPayload
+          : []
+
+      let list = buildRealAuditLogs(ordersList, finesList)
 
       if (selectedAction !== 'ALL') {
         list = list.filter((item) => item.action === selectedAction)
@@ -165,12 +171,15 @@ export default function AuditLogPage() {
           (item) =>
             item.librarianName?.toLowerCase().includes(kw) ||
             item.target?.toLowerCase().includes(kw) ||
-            item.studentId?.includes(kw) ||
+            item.studentId?.toLowerCase().includes(kw) ||
             item.description?.toLowerCase().includes(kw)
         )
       }
 
       setLogs(list)
+    } catch (err) {
+      console.error('Lỗi tải nhật ký hoạt động từ DB:', err.message)
+      setLogs([])
     } finally {
       setLoading(false)
     }
