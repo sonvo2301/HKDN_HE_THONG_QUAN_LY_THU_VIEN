@@ -7,13 +7,17 @@ import { borrowApi } from '../services/borrowApi';
 vi.mock('../services/borrowApi', () => ({
   borrowApi: {
     getMyLoans: vi.fn(),
+    getMyOrders: vi.fn().mockResolvedValue([]),
+    cancelBorrowOrder: vi.fn().mockResolvedValue({ success: true }),
   },
 }));
 
 vi.mock('../services/returnApi', () => ({
+  MAX_RENEWALS_ALLOWED: 2,
   returnApi: {
     renewBook: vi.fn().mockResolvedValue({ success: true }),
-    createReturnTicket: vi.fn().mockResolvedValue({ success: true }),
+    createReturnTicket: vi.fn().mockResolvedValue({ success: true, ticketCode: 'PT-UTH-2026-999' }),
+    getMyReturnTickets: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -33,10 +37,8 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    // Ban đầu khi đang tải sẽ hiện khung xương animate-pulse
     expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
 
-    // Sau khi API trả về [], tự động fallback về dữ liệu mẫu INITIAL_LOANS (zero crash)
     await waitFor(() => {
       expect(
         screen.getByText('Lập trình Python từ cơ bản đến nâng cao')
@@ -44,7 +46,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     });
   });
 
-  it('filters loans by search query and blocks renewing overdue books (BR03)', async () => {
+  it('filters loans by search query and supports 2-tap pending order cancellation', async () => {
     borrowApi.getMyLoans.mockResolvedValueOnce([]);
     const onShowToast = vi.fn();
 
@@ -62,7 +64,6 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       ).toBeInTheDocument();
     });
 
-    // Tìm kiếm theo tên sách
     const searchInput = screen.getByPlaceholderText(/Tìm tên sách, mã sách/i);
     fireEvent.change(searchInput, { target: { value: 'Kinh tế học vi mô' } });
 
@@ -70,5 +71,15 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(
       screen.queryByText('Lập trình Python từ cơ bản đến nâng cao')
     ).not.toBeInTheDocument();
+
+    // 2-tap cancel pending Pick & Go order
+    const cancelBtn = screen.getByRole('button', { name: /Hủy đơn/i });
+    fireEvent.click(cancelBtn);
+    const confirmCancelBtn = screen.getByRole('button', { name: /Xác nhận hủy\?/i });
+    fireEvent.click(confirmCancelBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText('DH-UTH-2026-089')).not.toBeInTheDocument();
+    });
   });
 });

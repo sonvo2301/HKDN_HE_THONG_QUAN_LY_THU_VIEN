@@ -31,7 +31,7 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
     });
   });
 
-  it('filters history records by status (LATE)', async () => {
+  it('filters history records by status (LATE) and opens electronic receipt modal', async () => {
     borrowApi.getMyOrders.mockResolvedValueOnce([]);
 
     render(<LoanHistoryPage onBorrowAgain={vi.fn()} onShowToast={vi.fn()} />);
@@ -51,5 +51,11 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
     expect(
       screen.queryByText('Giải tích 1 - Giáo trình Đại học GTVT')
     ).not.toBeInTheDocument();
+
+    const receiptBtn = screen.getByRole('button', { name: /Biên lai/i });
+    fireEvent.click(receiptBtn);
+
+    expect(screen.getByText(/BIÊN LAI THƯ VIỆN UTH/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 ngày × 5\.000 VNĐ\/ngày/i)).toBeInTheDocument();
   });
 });

@@ -5,17 +5,20 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  FileText,
   History,
   MapPin,
+  Printer,
   Receipt,
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   X,
   XCircle,
 } from 'lucide-react';
 import { borrowApi } from '../services/borrowApi';
-import { mapOrderHistoryFromApi } from '../utils/studentSession';
+import { getStoredStudentProfile, mapOrderHistoryFromApi } from '../utils/studentSession';
 import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
 
 /**
@@ -26,6 +29,7 @@ const INITIAL_HISTORY = [
   {
     id: 'H-01',
     orderCode: 'PM-UTH-2026-061',
+    receiptCode: 'BL-UTH-26-8812',
     title: 'Giải tích 1 - Giáo trình Đại học GTVT',
     code: 'CB-GT1-012',
     author: 'TS. Đặng Văn Minh',
@@ -34,6 +38,8 @@ const INITIAL_HISTORY = [
     dueDate: '24/10/2026',
     actualReturnDate: '23/10/2026',
     campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+    librarian: 'Nguyễn Thị Mai (TT-04)',
+    bookCondition: 'Nguyên vẹn tem mã vạch',
     overdueDays: 0,
     fineAmount: 0,
     finePaid: true,
@@ -43,6 +49,7 @@ const INITIAL_HISTORY = [
   {
     id: 'H-02',
     orderCode: 'PM-UTH-2026-048',
+    receiptCode: 'BL-UTH-26-8204',
     title: 'Cơ sở dữ liệu phân tán & SQL Server',
     code: 'CNTT-DB-009',
     author: 'ThS. Hoàng Anh Tuấn',
@@ -51,6 +58,8 @@ const INITIAL_HISTORY = [
     dueDate: '06/10/2026',
     actualReturnDate: '09/10/2026',
     campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+    librarian: 'Trần Văn Hùng (TT-02)',
+    bookCondition: 'Tốt, sạch sẽ',
     overdueDays: 3,
     fineAmount: 15000, // 3 ngày * 5.000đ (BR04)
     finePaid: true,
@@ -61,6 +70,7 @@ const INITIAL_HISTORY = [
   {
     id: 'H-03',
     orderCode: 'PM-UTH-2026-035',
+    receiptCode: 'BL-UTH-26-7641',
     title: 'Vận tải đa phương thức và Cảng biển',
     code: 'LG-VT-015',
     author: 'PGS.TS Nguyễn Hữu Phước',
@@ -69,6 +79,8 @@ const INITIAL_HISTORY = [
     dueDate: '19/09/2026',
     actualReturnDate: '18/09/2026',
     campus: 'Cơ sở 2 - Thủ Đức',
+    librarian: 'Lê Hoàng Yến (TT-07)',
+    bookCondition: 'Nguyên bản',
     overdueDays: 0,
     fineAmount: 0,
     finePaid: true,
@@ -78,6 +90,7 @@ const INITIAL_HISTORY = [
   {
     id: 'H-04',
     orderCode: 'DH-UTH-2026-029',
+    receiptCode: '—',
     title: 'Kinh tế vận tải biển quốc tế',
     code: 'KT-VTB-007',
     author: 'TS. Vũ Thị Lan',
@@ -86,6 +99,8 @@ const INITIAL_HISTORY = [
     dueDate: '—',
     actualReturnDate: '—',
     campus: 'Cơ sở 3 - Quận 12',
+    librarian: '—',
+    bookCondition: '—',
     overdueDays: 0,
     fineAmount: 0,
     finePaid: true,
@@ -120,10 +135,23 @@ const HISTORY_BADGE_MAP = {
 };
 
 export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
+  const studentProfile = getStoredStudentProfile();
   const [history, setHistory] = useState(INITIAL_HISTORY);
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
+
+  useEffect(() => {
+    if (!selectedReceipt) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setSelectedReceipt(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedReceipt]);
 
   // Kết nối API động borrowApi.getMyOrders() + Fallback mượt mà
   useEffect(() => {
@@ -152,7 +180,8 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
     borrowApi
       .getMyOrders()
       .then((data) => {
-        setHistory(Array.isArray(data) && data.length > 0 ? data : INITIAL_HISTORY);
+        const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
+        setHistory(mapped.length > 0 ? mapped : INITIAL_HISTORY);
         setIsLoading(false);
         if (onShowToast) onShowToast('Đã cập nhật lịch sử mượn trả mới nhất!');
       })
@@ -417,18 +446,157 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
 
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <p className="text-[10px] text-slate-400 line-clamp-1 flex-1">{item.note}</p>
-                  <button
-                    type="button"
-                    onClick={() => handleBorrowAgain(item)}
-                    className="shrink-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Mượn lại</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReceipt(item)}
+                      className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#00666b]" />
+                      <span>Biên lai</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleBorrowAgain(item)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Mượn lại</span>
+                    </button>
+                  </div>
                 </div>
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal Biên lai điện tử & Đối soát phạt BR04 */}
+      {selectedReceipt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-receipt-title"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
+            onClick={() => setSelectedReceipt(null)}
+          />
+          <div className="relative z-10 w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-5 py-4 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[10px] font-mono text-teal-200 block">
+                  BIÊN LAI THƯ VIỆN UTH · {selectedReceipt.receiptCode || '—'}
+                </span>
+                <h3 id="mobile-receipt-title" className="text-sm font-bold truncate">
+                  {selectedReceipt.orderCode}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedReceipt(null)}
+                aria-label="Đóng biên lai"
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-[#f4f8f7] border border-teal-100 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] text-slate-500 block">Sinh viên thực hiện</span>
+                  <strong className="text-slate-900">{studentProfile.fullName}</strong>
+                </div>
+                <span className="font-mono font-bold text-[#00666b] bg-white px-2.5 py-1 rounded-lg border border-teal-200">
+                  {studentProfile.studentId}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Tài liệu mượn trả</span>
+                  <strong className="text-slate-900">{selectedReceipt.title}</strong>
+                  <span className="block text-[11px] font-mono text-slate-500 mt-0.5">
+                    {selectedReceipt.code} · {selectedReceipt.author}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Ngày mượn</span>
+                    <strong className="text-slate-800">{selectedReceipt.borrowDate}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Hạn trả</span>
+                    <strong className="text-slate-800">{selectedReceipt.dueDate}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Thực tế trả</span>
+                    <strong className="text-slate-900">{selectedReceipt.actualReturnDate}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Điểm tiếp nhận:</span>
+                  <span className="font-semibold text-slate-800 text-right">{selectedReceipt.campus}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Tình trạng sách:</span>
+                  <span className="font-medium text-slate-700 text-right">{selectedReceipt.bookCondition || 'Đã đối soát'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Thủ thư xác nhận:</span>
+                  <span className="font-medium text-slate-700 text-right">{selectedReceipt.librarian || 'Thủ thư trực quầy'}</span>
+                </div>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border space-y-1 ${
+                  selectedReceipt.fineAmount > 0
+                    ? 'bg-amber-50 border-amber-200 text-amber-950'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
+                <div className="flex items-center justify-between font-bold">
+                  <span>Đối soát phí phạt (BR04):</span>
+                  <span className="font-mono">
+                    {selectedReceipt.fineAmount.toLocaleString('vi-VN')} VNĐ
+                  </span>
+                </div>
+                <p className="text-[11px] opacity-90">
+                  {selectedReceipt.overdueDays > 0
+                    ? `Công thức: ${selectedReceipt.overdueDays} ngày × 5.000 VNĐ/ngày (${selectedReceipt.paymentMethod || 'Đã thanh toán'}).`
+                    : 'Hoàn trả đúng hạn — Không phát sinh phí phạt (0 × 5.000 VNĐ).'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 px-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Chứng từ điện tử hợp lệ tại hệ thống Thư viện UTH.</span>
+              </div>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSelectedReceipt(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 py-2.5 rounded-xl bg-[#00666b] hover:bg-[#005458] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>In biên lai</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

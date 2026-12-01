@@ -151,9 +151,22 @@ export default function BookDetailPage({
     copyTimerRef.current = setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  // Chia sẻ liên kết
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
+  // Chia sẻ liên kết chuẩn Web Share API (mở bảng chia sẻ Native trên điện thoại, fallback copy link)
+  const handleShare = async () => {
+    const shareData = {
+      title: book.title,
+      text: `Giáo trình "${book.title}" (${book.code || 'UTH'}) - Thư viện Đại học UTH`,
+      url: typeof window !== 'undefined' ? window.location.href : '',
+    };
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    navigator.clipboard?.writeText(shareData.url);
     showToast('Đã sao chép liên kết tài liệu vào bộ nhớ tạm!');
   };
 

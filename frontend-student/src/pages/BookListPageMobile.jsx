@@ -44,6 +44,7 @@ const QUICK_KEYWORDS = [
  * 9. Tích hợp Bottom Sheet FilterModalMobile hoàn chỉnh.
  */
 const RECENT_SEARCHES_KEY = 'uth_mobile_recent_searches';
+const PAGE_SIZE = 12;
 
 function readRecentSearches() {
   try {
@@ -258,6 +259,13 @@ export default function BookListPage({
         return a.id - b.id;
       });
   }, [books, selectedCategory, selectedType, onlyAvailable, searchQuery, sortBy]);
+
+  // Phân trang tải thêm (Load More) theo lô 12 cuốn giúp cuộn mượt trên điện thoại
+  const filterSignature = `${searchQuery}|${selectedCategory}|${onlyAvailable}|${selectedType}|${sortBy}`;
+  const [pagination, setPagination] = useState({ sig: '', count: PAGE_SIZE });
+  const visibleCount = pagination.sig === filterSignature ? pagination.count : PAGE_SIZE;
+  const visibleBooks = filteredBooks.slice(0, visibleCount);
+  const remainingBooksCount = Math.max(0, filteredBooks.length - visibleBooks.length);
 
   return (
     <div className="space-y-4 select-none pb-12">
@@ -632,7 +640,7 @@ export default function BookListPage({
         </div>
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 [&_button+button]:hidden">
-          {filteredBooks.map((book) => (
+          {visibleBooks.map((book) => (
             <BookCard
               key={book.id}
               book={book}
@@ -645,7 +653,7 @@ export default function BookListPage({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filteredBooks.map((book) => (
+          {visibleBooks.map((book) => (
             <BookCard
               key={book.id}
               book={book}
@@ -655,6 +663,34 @@ export default function BookListPage({
               viewMode="compact"
             />
           ))}
+        </div>
+      )}
+
+      {/* Thanh Xem thêm (Load More) cho kho sách lớn */}
+      {!isLoading && filteredBooks.length > PAGE_SIZE && (
+        <div className="pt-2 flex flex-col items-center gap-2">
+          <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+            Đang hiển thị {visibleBooks.length} / {filteredBooks.length} tài liệu
+          </span>
+          {remainingBooksCount > 0 ? (
+            <button
+              type="button"
+              onClick={() =>
+                setPagination({ sig: filterSignature, count: visibleCount + PAGE_SIZE })
+              }
+              className="px-5 py-2.5 rounded-xl bg-white hover:bg-teal-50 text-[#00666b] border border-teal-200 font-bold text-xs shadow-xs transition-all cursor-pointer active:scale-95"
+            >
+              Xem thêm (+{Math.min(PAGE_SIZE, remainingBooksCount)} tài liệu)
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPagination({ sig: filterSignature, count: PAGE_SIZE })}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs transition-colors cursor-pointer"
+            >
+              Thu gọn danh sách
+            </button>
+          )}
         </div>
       )}
 
