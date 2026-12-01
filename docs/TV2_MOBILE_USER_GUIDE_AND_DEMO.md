@@ -98,13 +98,14 @@ npx vitest run
 - **Giỏ mượn Bottom Sheet 2 bước (`CartDrawerMobile`):**
   - **Bước 1:** Rà soát tối đa **5 cuốn/giỏ** (**BR01**), hỗ trợ xóa sách kèm thanh thông báo **Hoàn tác (`Undo`)** ngay lập tức.
   - **Bước 2:** Kiểm tra điều kiện mượn qua `borrowApi.checkStudentBorrowEligibility()`, chọn cơ sở nhận sách Pick & Go và ngày/giờ đến quầy.
-- **Trang Checkout chuyên biệt (`CheckoutSchedulePageMobile`):** Xác nhận thông tin sinh viên, tạo đơn mượn và trả về mã đơn `READY_FOR_PICKUP` để xuất trình khi nhận sách.
+- **Trang Checkout chuyên biệt (`CheckoutSchedulePageMobile`):** Xác nhận thông tin sinh viên, khóa ngày hẹn trả không vượt `min(dueDate)` (**BR06**), hiển thị sẵn **khung Mã QR quét quầy** (ưu tiên `qrCodeBase64` từ Backend, phóng to chống lóa), sao chép mã và tải **lịch nhắc `.ics`** về điện thoại.
 
 ### Màn hình 6: Quản Lý Phiếu Mượn & Gia Hạn (`LoansCardListMobile.jsx`)
-- **Hiển thị dạng thẻ trực quan:** Phân tách rõ trạng thái *Đang chờ lấy (Pick & Go)*, *Đang mượn*, *Sắp đến hạn* và *Quá hạn*.
+- **Hiển thị dạng thẻ trực quan & đồng bộ trạng thái Backend:** Phân tách rõ trạng thái đơn chờ (`NEW` — *Đơn mới*, `PROCESSING` — *Đang gom sách*, `READY_FOR_PICKUP` — *Sẵn sàng nhận*), *Đang mượn*, *Sắp đến hạn* và *Quá hạn*, kèm nút **Lưu lịch (`.ics`)** 1 chạm.
 - **Gia hạn trực tuyến (BR03):** Cho phép sinh viên tự gia hạn **+7 ngày** (tối đa **2 lần/phiếu**, thực hiện trước hạn trả) chỉ bằng 1 chạm.
 - **Hủy đơn an toàn 2 chạm:** Hạn chế bấm nhầm khi hủy phiếu đang chờ chuẩn bị.
-- **Đặt lịch hẹn trả (BR06):** Chọn ngày hẹn trả trong giới hạn ngày hợp lệ tối đa, tạo phiếu trả điện tử để thủ thư đối soát nhanh.
+- **Đặt lịch hẹn trả (BR06):** Chọn ngày hẹn trả trong giới hạn ngày hợp lệ sớm nhất (`min(dueDate)`), tạo phiếu trả điện tử để thủ thư đối soát nhanh.
+- **Quick Counter Pass (`MobileApp.jsx`):** Trong Ngăn Tài khoản (ngay dưới Thẻ Thư viện Số QR) có lối tắt 1 chạm mở ngay mã QR đơn chờ nhận mới nhất khi đến quầy Pick & Go (`< 30 giây`).
 
 ### Màn hình 7: Lịch Sử Mượn Trả & Xác Thực Mobile (`LoanHistoryPage.jsx` & `AuthPageMobile.jsx`)
 - **Lịch sử & Biên nhận Điện tử (BR04):** Tra cứu toàn bộ lượt mượn đã hoàn tất, tiền phạt trễ hạn (5.000đ/ngày/cuốn), mở **Biên nhận Điện tử** chi tiết và hỗ trợ in/lưu.

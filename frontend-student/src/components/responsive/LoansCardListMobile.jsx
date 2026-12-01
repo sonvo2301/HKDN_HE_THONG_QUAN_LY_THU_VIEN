@@ -166,17 +166,56 @@ const INITIAL_PENDING_ORDERS = [
   },
 ];
 
+const PENDING_ORDER_STATUS_UI = {
+  NEW: { label: 'Đơn mới', badgeClass: 'bg-sky-100 text-sky-800' },
+  PROCESSING: { label: 'Đang gom sách', badgeClass: 'bg-amber-100 text-amber-800' },
+  PREPARING: { label: 'Đang gom sách', badgeClass: 'bg-amber-100 text-amber-800' },
+  READY_FOR_PICKUP: { label: 'Sẵn sàng nhận', badgeClass: 'bg-emerald-100 text-emerald-700' },
+};
+
 function parseViDateToIso(dateStr) {
   if (!dateStr) return '';
   const str = String(dateStr).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
     return str.slice(0, 10);
   }
-  const parts = str.split('/');
-  if (parts.length !== 3) return '';
-  const [dd, mm, yyyy] = parts;
-  if (!dd || !mm || !yyyy || yyyy.length !== 4) return '';
+  const isoMatch = str.match(/(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  const viMatch = str.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!viMatch) return '';
+  const [, dd, mm, yyyy] = viMatch;
   return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
+}
+
+function downloadCalendarEvent({ code, summary, description, location, dateText, fallbackIso }) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+  const iso = parseViDateToIso(dateText) || fallbackIso || new Date().toISOString().slice(0, 10);
+  const compactDate = iso.replace(/-/g, '');
+  const nowStamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  const icsLines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//UTH Digital Library//TV2 Mobile//VI',
+    'BEGIN:VEVENT',
+    `UID:${code}@uth-library.edu.vn`,
+    `DTSTAMP:${nowStamp}`,
+    `DTSTART:${compactDate}T083000`,
+    `DTEND:${compactDate}T093000`,
+    `SUMMARY:${summary}`,
+    `DESCRIPTION:${description}`,
+    `LOCATION:${location || 'Thu vien Dai hoc GTVT TP.HCM (UTH)'}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+  const blob = new Blob([icsLines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${code || 'uth-library-schedule'}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpenScheduleReturn }) {
@@ -255,7 +294,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
 
     const activeOrders = Array.isArray(rawOrders)
       ? rawOrders
-          .filter((o) => ['NEW', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status))
+          .filter((o) => ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status))
           .map(mapPendingOrder)
       : [];
 
@@ -430,9 +469,25 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
     );
   };
 
-  // Mở QR nhận sách tại banner Pick & Go (toàn bộ các tài liệu thực tế trong đơn)
+  const primaryPendingOrder = pendingOrders[0] || null;
+
+  // Mở QR nhận sách tại banner Pick & Go (ưu tiên đơn chờ nhận thật mới nhất)
   const handleOpenPickupQr = () => {
     if (!onOpenQrModal) return;
+    if (primaryPendingOrder) {
+      onOpenQrModal({
+        mode: 'pickup',
+        orderCode: primaryPendingOrder.orderCode,
+        code: primaryPendingOrder.code || primaryPendingOrder.orderCode,
+        campus: primaryPendingOrder.campus,
+        pickupDate: primaryPendingOrder.pickupDate,
+        books: primaryPendingOrder.books,
+        status: primaryPendingOrder.status,
+        qrCodeBase64: primaryPendingOrder.qrCodeBase64 || null,
+      });
+      return;
+    }
+
     const sampleOrderCode = loans[0]?.orderCode || 'PM-UTH-2026-089';
     const sameOrderLoans = loans.filter((l) => l.orderCode === sampleOrderCode);
     const orderBooks = sameOrderLoans.length > 0
@@ -447,6 +502,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
       books: orderBooks,
       status: 'READY_FOR_PICKUP',
+      qrCodeBase64: sameOrderLoans[0]?.qrCodeBase64 || null,
     });
   };
 
@@ -466,17 +522,27 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
 
   const maxReturnDateInfo = useMemo(() => {
     const selected = loans.filter((l) => selectedBookIds.includes(l.id));
-    let bestIso = '';
-    let bestVi = '';
+    let earliestValidIso = '';
+    let earliestValidVi = '';
+    let earliestAnyIso = '';
+    let earliestAnyVi = '';
     selected.forEach((l) => {
       const iso = parseViDateToIso(l.dueDate);
-      if (iso && (!bestIso || iso > bestIso)) {
-        bestIso = iso;
-        bestVi = l.dueDate;
+      if (!iso) return;
+      if (!earliestAnyIso || iso < earliestAnyIso) {
+        earliestAnyIso = iso;
+        earliestAnyVi = l.dueDate;
+      }
+      if (iso >= todayIso && (!earliestValidIso || iso < earliestValidIso)) {
+        earliestValidIso = iso;
+        earliestValidVi = l.dueDate;
       }
     });
-    return { iso: bestIso, vi: bestVi };
-  }, [loans, selectedBookIds]);
+    if (earliestValidIso) {
+      return { iso: earliestValidIso, vi: earliestValidVi };
+    }
+    return { iso: earliestAnyIso, vi: earliestAnyVi };
+  }, [loans, selectedBookIds, todayIso]);
 
   const handleCancelPendingOrder = async (order) => {
     const orderKey = order.id || order.orderCode;
@@ -598,7 +664,11 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
               Hồ sơ mượn &amp; Gia hạn trực tuyến
             </h2>
             <p className="text-[11px] text-teal-100/90 mt-0.5">
-              Mã đơn: <strong className="text-white font-mono">DH-UTH-2026-089</strong> • Tối đa 5 cuốn / 14 ngày (BR02)
+              Mã đơn:{' '}
+              <strong className="text-white font-mono">
+                {primaryPendingOrder?.orderCode || loans[0]?.orderCode || 'DH-UTH-2026-089'}
+              </strong>{' '}
+              • Tối đa 5 cuốn / 14 ngày (BR02)
             </p>
           </div>
           <button
@@ -678,18 +748,20 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
               const orderKey = order.id || order.orderCode;
               const isConfirming = confirmCancelOrderId === orderKey;
               const isCancelling = cancellingOrderId === orderKey;
+              const statusUi =
+                PENDING_ORDER_STATUS_UI[order.status] || PENDING_ORDER_STATUS_UI.READY_FOR_PICKUP;
               return (
                 <div
                   key={orderKey}
                   className="p-2.5 rounded-xl bg-[#f4f8f7] border border-teal-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[11px] font-mono font-black text-[#00666b]">
                         {order.orderCode}
                       </span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
-                        Chờ nhận ({order.books?.length || 0} cuốn)
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${statusUi.badgeClass}`}>
+                        {statusUi.label} ({order.books?.length || 0} cuốn)
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 truncate mt-0.5">
@@ -697,7 +769,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                     <button
                       type="button"
                       onClick={() =>
@@ -717,6 +789,26 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                     >
                       <QrCode className="w-3 h-3" />
                       <span>Mở QR</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadCalendarEvent({
+                          code: order.orderCode,
+                          summary: `Nhan sach Thu vien UTH (${order.orderCode})`,
+                          description: `Don muon ${order.orderCode} - ${order.books?.length || 0} cuon`,
+                          location: order.campus,
+                          dateText: order.pickupDate,
+                          fallbackIso: todayIso,
+                        });
+                        notify(`Đã tải lịch hẹn nhận ${order.orderCode} (.ics)!`);
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-white hover:bg-teal-50 text-[#00666b] border border-teal-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      title="Lưu lịch hẹn nhận sách vào điện thoại (.ics)"
+                    >
+                      <Calendar className="w-3 h-3" />
+                      <span>Lịch</span>
                     </button>
 
                     <button
@@ -741,7 +833,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
             {returnTickets.map((ticket) => (
               <div
                 key={ticket.id || ticket.code}
-                className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 flex items-center justify-between gap-2"
+                className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -757,20 +849,42 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenQrModal &&
-                    onOpenQrModal({
-                      mode: 'return',
-                      ...ticket,
-                    })
-                  }
-                  className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <QrCode className="w-3 h-3" />
-                  <span>Mở QR trả</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadCalendarEvent({
+                        code: ticket.code,
+                        summary: `Tra sach Thu vien UTH (${ticket.code})`,
+                        description: `Phieu hen tra ${ticket.code}`,
+                        location: ticket.campus,
+                        dateText: ticket.pickupDate,
+                        fallbackIso: todayIso,
+                      });
+                      notify(`Đã tải lịch hẹn trả ${ticket.code} (.ics)!`);
+                    }}
+                    className="px-2 py-1.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    title="Lưu lịch hẹn trả sách vào điện thoại (.ics)"
+                  >
+                    <Calendar className="w-3 h-3" />
+                    <span>Lịch</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenQrModal &&
+                      onOpenQrModal({
+                        mode: 'return',
+                        ...ticket,
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <QrCode className="w-3 h-3" />
+                    <span>Mở QR trả</span>
+                  </button>
+                </div>
               </div>
             ))}
           </div>
