@@ -215,6 +215,7 @@ export function mapOrderHistoryFromApi(order) {
 
   return {
     id: `ORD-${order.id}`,
+    bookId: book.id || null,
     orderCode: order.orderCode || `OD-${order.id}`,
     receiptCode: uiStatus === 'CANCELLED' ? '—' : `BL-UTH-${order.id}`,
     title:

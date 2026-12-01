@@ -131,7 +131,7 @@ export const borrowApi = {
 
     // Kiểm tra nợ phạt
     if (unpaidFines.length > 0) {
-      const totalUnpaid = unpaidFines.reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+      const totalUnpaid = unpaidFines.reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount) || 0), 0);
       return {
         eligible: false,
         unpaidFines,

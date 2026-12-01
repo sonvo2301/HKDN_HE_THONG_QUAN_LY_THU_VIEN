@@ -263,7 +263,8 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
     const onTime = historyList.filter((item) => item.status === 'ON_TIME').length;
     const late = historyList.filter((item) => item.status === 'LATE').length;
     const totalFinePaid = historyList.reduce((acc, cur) => acc + (cur.fineAmount || 0), 0);
-    const onTimeRate = total > 0 ? Math.round((onTime / (total - 1)) * 100) : 100;
+    const completedCount = onTime + late;
+    const onTimeRate = completedCount > 0 ? Math.round((onTime / completedCount) * 100) : 100;
 
     return { total, onTime, late, totalFinePaid, onTimeRate };
   }, [historyList]);

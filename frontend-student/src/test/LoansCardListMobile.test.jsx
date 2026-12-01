@@ -11,6 +11,7 @@ vi.mock('../services/borrowApi', () => ({
 }));
 
 vi.mock('../services/returnApi', () => ({
+  MAX_RENEWALS_ALLOWED: 2,
   returnApi: {
     renewBook: vi.fn().mockResolvedValue({ success: true }),
     createReturnTicket: vi.fn().mockResolvedValue({ success: true }),

@@ -175,7 +175,8 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
     borrowApi
       .getMyLoans()
       .then((data) => {
-        setLoans(Array.isArray(data) && data.length > 0 ? data : INITIAL_LOANS);
+        const mapped = Array.isArray(data) ? data.map(mapLoanFromApi).filter(Boolean) : [];
+        setLoans(mapped.length > 0 ? mapped : INITIAL_LOANS);
         setIsLoading(false);
         notify('Đã cập nhật trạng thái phiếu mượn mới nhất!');
       })

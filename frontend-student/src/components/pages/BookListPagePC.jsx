@@ -179,11 +179,9 @@ export default function BookListPage({
             ? 'publishYear'
             : sortBy === 'available'
               ? 'availableQuantity'
-              : sortBy === 'borrowCount'
-                ? 'borrowCount'
-                : sortBy === 'title'
-                  ? 'title'
-                  : 'id',
+              : sortBy === 'title'
+                ? 'title'
+                : 'id',
         sortDir: sortBy === 'title' ? 'asc' : 'desc',
       })
       .then((res) => {

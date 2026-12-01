@@ -540,14 +540,25 @@ export default function BookDetailPage({
                     </span>
                   </div>
                   <span className="font-mono font-bold text-emerald-300 tabular-nums text-xs sm:text-sm bg-white/10 px-2.5 py-0.5 rounded-lg border border-white/10">
-                    {book.availableQuantity || 12} / {book.quantity || 15} cuốn khả dụng
+                    {book.availableQuantity ?? 0} / {book.totalQuantity ?? book.quantity ?? 0} cuốn khả dụng
                   </span>
                 </div>
 
                 {/* Thanh tiến trình tồn kho với vạch phát sáng */}
                 <div className="w-full h-2.5 bg-black/30 rounded-full overflow-hidden p-0.5 border border-white/15">
                   <div
-                    style={{ width: `${Math.round(((book.availableQuantity || 12) / (book.quantity || 15)) * 100)}%` }}
+                    style={{
+                      width: `${
+                        (book.totalQuantity ?? book.quantity ?? 0) > 0
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                ((book.availableQuantity ?? 0) / (book.totalQuantity ?? book.quantity ?? 1)) * 100
+                              )
+                            )
+                          : 0
+                      }%`,
+                    }}
                     className="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-full transition-all duration-500"
                   />
                 </div>

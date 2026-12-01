@@ -152,7 +152,8 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
     borrowApi
       .getMyOrders()
       .then((data) => {
-        setHistory(Array.isArray(data) && data.length > 0 ? data : INITIAL_HISTORY);
+        const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
+        setHistory(mapped.length > 0 ? mapped : INITIAL_HISTORY);
         setIsLoading(false);
         if (onShowToast) onShowToast('Đã cập nhật lịch sử mượn trả mới nhất!');
       })
@@ -187,7 +188,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
   const handleBorrowAgain = (item) => {
     if (onBorrowAgain) {
       onBorrowAgain({
-        id: item.code,
+        id: item.bookId || item.code,
         title: item.title,
         author: item.author,
         category: item.category,
