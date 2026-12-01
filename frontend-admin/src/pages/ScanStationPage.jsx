@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-react'
 import scanApi from '../services/scanApi'
+import orderApi from '../services/orderApi'
 import socketClient from '../services/socketClient'
 import Html5QrScanner from '../components/scanner/Html5QrScanner'
 import ManualSearchModal from '../components/scanner/ManualSearchModal'
@@ -113,15 +114,22 @@ export default function ScanStationPage() {
   /* Xu ly ma sau khi quet qua camera hoac nhap thu cong */
   async function handleProcessScannedCode(scannedCode, suggestedType) {
     if (!scannedCode || !scannedCode.trim()) return
-    const code = scannedCode.trim()
+    const rawCode = scannedCode.trim()
 
+    /* Trich xuat ma don / ma phieu tu chuoi QR co cau truc (VD: RETURN|returnTicketId:RT-20261130-3049|...) */
+    let code = rawCode
     let detectedType = suggestedType || 'UNKNOWN'
-    const upper = code.toUpperCase()
-    if (upper.startsWith('RT-') || upper.startsWith('RET-') || upper.startsWith('TK-')) {
+    const returnMatch = rawCode.match(/(?:RT|RET|TK)-[A-Z0-9-]+/i)
+    const borrowMatch = rawCode.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
+
+    if (returnMatch) {
+      code = returnMatch[0].toUpperCase()
       detectedType = 'RETURN_TICKET'
-    } else if (upper.startsWith('OD-') || upper.startsWith('ORD-')) {
+    } else if (borrowMatch) {
+      code = borrowMatch[0].toUpperCase()
       detectedType = 'BORROW_ORDER'
     }
+    const upper = code.toUpperCase()
 
     /* Kiem tra xu ly ngoai le mat mang khi quet QR */
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -146,18 +154,31 @@ export default function ScanStationPage() {
       return
     }
 
-    /* Neu la ma don muon sach -> Chuyen sang giao dien xac nhan ban giao */
+    /* Neu la ma don muon sach -> Tra cuu don that va chuyen sang xac nhan ban giao */
     if (detectedType === 'BORROW_ORDER') {
+      let matchedOrder = null
+      try {
+        const list = await orderApi.getAll({ search: code })
+        if (Array.isArray(list) && list.length > 0) {
+          matchedOrder = list.find((o) => o.orderCode?.toUpperCase() === upper) || list[0]
+        }
+      } catch {
+        /* Fallback du lieu mau neu offline */
+      }
+
       setPendingHandoverOrder({
-        orderCode: code,
-        studentName: 'Nguyễn Văn An',
-        studentId: '2251120145',
-        phone: '0912345678',
-        books: [
-          { title: 'Kỹ thuật lập trình Java nâng cao', shelfLocation: 'Kệ A-01-01' },
-          { title: 'Cơ sở dữ liệu và MySQL', shelfLocation: 'Kệ B-02-03' }
-        ],
-        pickupSlot: '09:00 - 10:30'
+        orderCode: matchedOrder?.orderCode || code,
+        studentName: matchedOrder?.studentName || 'Nguyễn Văn An',
+        studentId: matchedOrder?.studentId || '2251120145',
+        phone: matchedOrder?.studentPhone || '0912345678',
+        books:
+          matchedOrder?.books?.length > 0
+            ? matchedOrder.books
+            : [
+                { title: 'Kỹ thuật lập trình Java nâng cao', shelfLocation: 'Kệ A-01-01' },
+                { title: 'Cơ sở dữ liệu và MySQL', shelfLocation: 'Kệ B-02-03' }
+              ],
+        pickupSlot: matchedOrder?.pickupDate || '09:00 - 10:30'
       })
       setVerificationData(null)
       setHandoverSuccess(null)
@@ -274,6 +295,7 @@ export default function ScanStationPage() {
       {/* Vung hien thi doi soat phieu tra sach (ReturnVerificationView) */}
       {verificationData && (
         <ReturnVerificationView
+          key={verificationData.ticketCode || verificationData.ticketId || Date.now()}
           verificationData={verificationData}
           onComplete={(res) => {
             showToast('Hoàn tất nhận trả sách và cập nhật tồn kho thành công!', 'success')

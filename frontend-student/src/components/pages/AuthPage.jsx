@@ -53,7 +53,13 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   };
 
   // Form State - Login
-  const [loginIdentifier, setLoginIdentifier] = useState('2151053001');
+  const [loginIdentifier, setLoginIdentifier] = useState(() => {
+    try {
+      return localStorage.getItem('uth_remembered_login_id') || '2151053001';
+    } catch {
+      return '2151053001';
+    }
+  });
   const [loginPassword, setLoginPassword] = useState('Matkhau@123');
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -128,6 +134,15 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
         username: loginIdentifier.trim(),
         password: loginPassword,
       });
+      try {
+        if (rememberMe) {
+          localStorage.setItem('uth_remembered_login_id', loginIdentifier.trim());
+        } else {
+          localStorage.removeItem('uth_remembered_login_id');
+        }
+      } catch {
+        // Bỏ qua nếu localStorage bị chặn
+      }
       setIsSubmitting(false);
       const user = res?.user || {};
       showToast(
@@ -350,7 +365,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
           {/* HỘP CARD TRUNG TÂM (DESKTOP 2 CỘT: 5 CỘT TRÁI / 7 CỘT PHẢI) */}
           <div className="bg-white rounded-3xl shadow-xl shadow-slate-900/5 border border-slate-200/90 overflow-hidden grid grid-cols-1 lg:grid-cols-12 ring-1 ring-slate-900/5 relative">
             {/* Dải điểm nhấn nhận diện thương hiệu trên đỉnh thẻ */}
-            <div className="col-span-12 h-1 bg-gradient-to-r from-[#00666B] via-emerald-400 to-[#00666B] w-full" />
+            <div className="lg:col-span-12 h-1 bg-gradient-to-r from-[#00666B] via-emerald-400 to-[#00666B] w-full" />
 
             {/* ---------------------------------------------------- */}
             {/* CỘT TRÁI (5 Cột): HÌNH ẢNH SÁCH BÀN GỖ & 3 ĐIỂM GIÁ TRỊ */}
@@ -758,15 +773,18 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
                     {/* Checkbox Đồng ý điều khoản sử dụng */}
                     <div className="pt-1">
-                      <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer select-none">
+                      <div className="flex items-start gap-2.5 text-xs text-slate-600 select-none">
                         <input
+                          id="reg-agree-terms"
                           type="checkbox"
                           checked={regAgreeTerms}
                           onChange={(e) => setRegAgreeTerms(e.target.checked)}
-                          className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B]"
+                          className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B] shrink-0"
                         />
                         <span className="leading-relaxed">
-                          Tôi đồng ý với{' '}
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            Tôi đồng ý với
+                          </label>{' '}
                           <button
                             type="button"
                             onClick={() => setShowTermsModal(true)}
@@ -774,7 +792,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           >
                             Điều khoản sử dụng
                           </button>{' '}
-                          và{' '}
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            và
+                          </label>{' '}
                           <button
                             type="button"
                             onClick={() => setShowTermsModal(true)}
@@ -782,9 +802,11 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           >
                             Chính sách bảo mật
                           </button>{' '}
-                          của Thư viện UTH.
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            của Thư viện UTH.
+                          </label>
                         </span>
-                      </label>
+                      </div>
                     </div>
 
                     {/* Nút Tạo tài khoản */}
@@ -1030,7 +1052,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       {/* MODAL 3: ĐIỀU KHOẢN SỬ DỤNG & CHÍNH SÁCH BẢO MẬT         */}
       {/* ======================================================== */}
       {showTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Điều khoản & Quy chế Thư viện UTH"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
             onClick={() => setShowTermsModal(false)}
@@ -1056,7 +1083,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <h4 className="font-bold text-slate-900 text-sm">1. Quy định mượn tài liệu (BR01 - BR05)</h4>
                 <p>
-                  Sinh viên được mượn tối đa 5 cuốn giáo trình trong thời hạn 14 ngày (BR02). Được gia hạn trực tuyến 1 lần thêm 7 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy trong 48h (BR05).
+                  Sinh viên được mượn tối đa 5 cuốn giáo trình trong thời hạn 14 ngày (BR02). Được gia hạn trực tuyến tối đa 2 lần, mỗi lần thêm 7 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy trong 48h (BR05).
                 </p>
               </div>
 

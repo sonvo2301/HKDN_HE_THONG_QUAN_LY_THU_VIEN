@@ -10,6 +10,7 @@ const FineTrackingPage = lazy(() => import('./pages/FineTrackingPage'))
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage'))
 const ScanStationPage = lazy(() => import('./pages/ScanStationPage'))
 const RemoteScannerPage = lazy(() => import('./pages/RemoteScannerPage'))
+const LoginPage = lazy(() => import('./pages/LoginPage'))
 
 /*
   Dinh tuyen chinh cua he thong quan ly thu vien admin.
@@ -20,11 +21,27 @@ export default function App() {
   return (
     <Suspense fallback={<div className="route-loading">Đang tải dữ liệu...</div>}>
       <Routes>
+        {/* Trang dang nhap danh cho Thu thu & Quan tri vien */}
+        <Route path="login" element={<LoginPage />} />
+
         {/* Giao dien doc lap danh cho trinh duyet dien thoai di dong */}
-        <Route path="scanner-remote" element={<RemoteScannerPage />} />
+        <Route
+          path="scanner-remote"
+          element={
+            <RemoteScannerGuard>
+              <RemoteScannerPage />
+            </RemoteScannerGuard>
+          }
+        />
 
         {/* Khung bo cuc quan tri Admin Layout cho thu thu tren may tinh */}
-        <Route element={<AdminLayout />}>
+        <Route
+          element={
+            <AdminRouteGuard>
+              <AdminLayout />
+            </AdminRouteGuard>
+          }
+        >
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardOverviewPage />} />
           <Route path="inventory" element={<InventoryManagementPage />} />

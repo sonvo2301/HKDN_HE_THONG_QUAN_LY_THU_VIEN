@@ -8,11 +8,11 @@ import { Compass, CheckCircle2, X } from 'lucide-react';
 
 /**
  * ActiveLoansPage – Trang quản lý tài liệu đang mượn & Phiếu mượn cho Sinh viên UTH.
- * Responsive bằng useMediaQuery('(min-width: 1024px)') tránh mount trùng lặp 2 view.
+ * Responsive bằng useMediaQuery('(min-width: 768px)') tránh mount trùng lặp 2 view.
  */
 export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
   const navigate = useNavigate();
-  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const isDesktop = useMediaQuery('(min-width: 768px)');
   const [qrModalOrder, setQrModalOrder] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
 

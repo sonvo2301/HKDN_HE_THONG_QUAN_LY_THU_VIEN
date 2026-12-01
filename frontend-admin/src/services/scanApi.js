@@ -1,4 +1,5 @@
 import axiosClient from './axiosClient'
+import socketClient from './socketClient'
 
 /*
   Du lieu mau cho phien ghep doi may quet khi chua co backend.
@@ -116,9 +117,10 @@ const scanApi = {
     Dien thoai di dong goi API de ghep doi voi may tinh tram quay.
   */
   async pairDevice(sessionToken, deviceId, deviceName) {
+    let sessionData
     try {
       const res = await axiosClient.post('/scanner/pair', { sessionToken, deviceId, deviceName })
-      return res?.data || res
+      sessionData = res?.data || res
     } catch (err) {
       console.warn('Ghep doi phien cuc bo:', err.message)
       mockLocalSession = {
@@ -129,23 +131,39 @@ const scanApi = {
         status: 'CONNECTED',
         pairedAt: new Date().toISOString()
       }
-      return mockLocalSession
+      sessionData = mockLocalSession
     }
+
+    const pairPayload = {
+      event: 'DEVICE_PAIRED',
+      sessionToken,
+      deviceId: sessionData?.deviceId || deviceId || 'DEV-MOBILE',
+      deviceName: sessionData?.deviceName || deviceName || 'Điện thoại di động',
+      status: 'CONNECTED',
+      pairedAt: sessionData?.pairedAt || new Date().toISOString()
+    }
+    socketClient.publish('/topic/scan-station', pairPayload)
+    if (sessionToken) {
+      socketClient.publish(`/topic/scanner/${sessionToken}`, pairPayload)
+    }
+
+    return sessionData
   },
 
   /*
     Gui ma vach hoac ma QR tu dien thoai ve may tinh tram quay.
   */
   async sendScanResult(sessionToken, code, scanType = 'UNKNOWN') {
+    let resultPayload
     try {
       const res = await axiosClient.post('/scanner/scan', { sessionToken, code, scanType })
-      return res?.data || res
+      resultPayload = res?.data || res
     } catch (err) {
       console.warn('Gui ma quet cuc bo:', err.message)
       mockLocalSession.totalScannedCount = (mockLocalSession.totalScannedCount || 0) + 1
       mockLocalSession.lastScannedCode = code
       mockLocalSession.lastScanType = scanType
-      return {
+      resultPayload = {
         event: 'SCAN_DATA_RECEIVED',
         sessionToken,
         code,
@@ -153,19 +171,47 @@ const scanApi = {
         timestamp: new Date().toISOString()
       }
     }
+
+    const scanEvent = {
+      event: 'SCAN_DATA_RECEIVED',
+      sessionToken,
+      code,
+      scanType: scanType || 'UNKNOWN',
+      timestamp: new Date().toISOString()
+    }
+    socketClient.publish('/topic/scan-station', scanEvent)
+    if (sessionToken) {
+      socketClient.publish(`/topic/scanner/${sessionToken}`, scanEvent)
+    }
+
+    return resultPayload
   },
 
   /*
     Ngat ket noi dien thoai khoi phien quet.
   */
   async disconnectDevice(sessionToken) {
+    let result
     try {
       const res = await axiosClient.post(`/scanner/disconnect?sessionToken=${sessionToken}`)
-      return res?.data || res
+      result = res?.data || res
     } catch (err) {
       mockLocalSession.status = 'DISCONNECTED'
-      return { status: 'DISCONNECTED', sessionToken }
+      result = { status: 'DISCONNECTED', sessionToken }
     }
+
+    const disconnectPayload = {
+      event: 'DEVICE_DISCONNECTED',
+      sessionToken,
+      status: 'DISCONNECTED',
+      timestamp: new Date().toISOString()
+    }
+    socketClient.publish('/topic/scan-station', disconnectPayload)
+    if (sessionToken) {
+      socketClient.publish(`/topic/scanner/${sessionToken}`, disconnectPayload)
+    }
+
+    return result
   },
 
   /*

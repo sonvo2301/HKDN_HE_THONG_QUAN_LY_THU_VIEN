@@ -210,11 +210,16 @@ export function mapOrderHistoryFromApi(order) {
   const statusMap = {
     CANCELLED: 'CANCELLED',
     RETURNED: firstDetail.status === 'OVERDUE' ? 'LATE' : 'ON_TIME',
+    NEW: 'IN_PROGRESS',
+    PROCESSING: 'IN_PROGRESS',
+    READY_FOR_PICKUP: 'IN_PROGRESS',
+    BORROWED: 'IN_PROGRESS',
   };
   const uiStatus = statusMap[order.status] || 'ON_TIME';
 
   return {
     id: `ORD-${order.id}`,
+    bookId: book.id || firstDetail.bookId || null,
     orderCode: order.orderCode || `OD-${order.id}`,
     receiptCode: uiStatus === 'CANCELLED' ? '—' : `BL-UTH-${order.id}`,
     title:
