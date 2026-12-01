@@ -32,6 +32,10 @@ public class BookService {
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
             "id", "title", "author", "category", "publishYear", "totalQuantity", "availableQuantity", "createdAt"
     );
+    private static final List<String> STANDARD_DOCUMENT_TYPES = List.of(
+            "Giáo trình chính", "Sách tham khảo", "Sách chuyên ngành"
+    );
+    private static final Set<String> ALLOWED_CAMPUSES = Set.of("CS1", "CS2", "CS3");
 
     private final BookRepository bookRepository;
 
@@ -50,11 +54,39 @@ public class BookService {
             String sortBy,
             String sortDir
     ) {
+        return searchBooks(
+                search, keyword, category, shelfLocation,
+                null, null, onlyAvailable, page, size, sortBy, sortDir
+        );
+    }
+
+    /**
+     * Tra cứu sách đa điều kiện kèm lọc hình thức tài liệu và cơ sở lưu trữ
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> searchBooks(
+            String search,
+            String keyword,
+            String category,
+            ShelfLocation shelfLocation,
+            String documentType,
+            String campus,
+            Boolean onlyAvailable,
+            int page,
+            int size,
+            String sortBy,
+            String sortDir
+    ) {
         String effectiveKeyword = (search != null && !search.isBlank()) ? search.trim() :
                                   (keyword != null && !keyword.isBlank()) ? keyword.trim() : null;
         String effectiveCategory = (category != null && !category.isBlank() && !category.equalsIgnoreCase("ALL"))
                 ? category.trim()
                 : null;
+        String effectiveDocumentType = (documentType != null && !documentType.isBlank() && !documentType.equalsIgnoreCase("ALL"))
+                ? documentType.trim()
+                : null;
+        String normalizedCampus = campus != null ? campus.trim().toUpperCase() : "";
+        String effectiveCampus = ALLOWED_CAMPUSES.contains(normalizedCampus) ? normalizedCampus : null;
 
         String requestedSort = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "id";
         String sortField = ALLOWED_SORT_FIELDS.contains(requestedSort) ? requestedSort : "id";
@@ -67,6 +99,8 @@ public class BookService {
                 effectiveKeyword,
                 effectiveCategory,
                 shelfLocation,
+                effectiveDocumentType,
+                effectiveCampus,
                 onlyAvailable,
                 pageable
         );
@@ -113,6 +147,56 @@ public class BookService {
     }
 
     /**
+     * Thống kê tổng hợp phục vụ bộ lọc: chuyên ngành, hình thức tài liệu và 3 cơ sở UTH
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getFilterStats() {
+        List<Map<String, Object>> categoryItems = getCategoryStats();
+        long totalBooks = bookRepository.count();
+
+        Map<String, Long> typeCountMap = new LinkedHashMap<>();
+        for (String standardType : STANDARD_DOCUMENT_TYPES) {
+            typeCountMap.put(standardType, 0L);
+        }
+        for (Object[] row : bookRepository.countBooksByDocumentType()) {
+            String typeName = String.valueOf(row[0]);
+            long cnt = ((Number) row[1]).longValue();
+            typeCountMap.merge(typeName, cnt, Long::sum);
+        }
+
+        List<Map<String, Object>> documentTypes = typeCountMap.entrySet().stream()
+                .map(entry -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("key", entry.getKey());
+                    item.put("label", entry.getKey());
+                    item.put("count", entry.getValue());
+                    return item;
+                })
+                .toList();
+
+        List<Map<String, Object>> campuses = List.of(
+                buildCampusStat("CS1", "Cơ sở 1 (Bình Thạnh)", bookRepository.countByCs1QuantityGreaterThan(0)),
+                buildCampusStat("CS2", "Cơ sở 2 (Thủ Đức)", bookRepository.countByCs2QuantityGreaterThan(0)),
+                buildCampusStat("CS3", "Cơ sở 3 (Quận 12)", bookRepository.countByCs3QuantityGreaterThan(0))
+        );
+
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("totalBooks", totalBooks);
+        stats.put("categories", categoryItems);
+        stats.put("documentTypes", documentTypes);
+        stats.put("campuses", campuses);
+        return stats;
+    }
+
+    private Map<String, Object> buildCampusStat(String code, String label, long count) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("key", code);
+        item.put("label", label);
+        item.put("count", count);
+        return item;
+    }
+
+    /**
      * Lấy danh sách toàn bộ mã kệ sách (ShelfLocation) kèm mô tả vị trí tầng/khu
      */
     public List<Map<String, String>> getAllShelfLocations() {
@@ -148,6 +232,7 @@ public class BookService {
         }
 
         book.setAvailableQuantity(book.getAvailableQuantity() - 1);
+        decrementBestCampus(book);
         return bookRepository.save(book);
     }
 
@@ -161,13 +246,47 @@ public class BookService {
             book.setTotalQuantity(newTotal);
             if (book.getAvailableQuantity() != null && book.getAvailableQuantity() > newTotal) {
                 book.setAvailableQuantity(newTotal);
+                clampCampusTotals(book, newTotal);
             }
         } else {
             int currentAvail = book.getAvailableQuantity() != null ? book.getAvailableQuantity() : 0;
             int total = book.getTotalQuantity() != null ? book.getTotalQuantity() : currentAvail + 1;
-            book.setAvailableQuantity(Math.min(total, currentAvail + 1));
+            int nextAvail = Math.min(total, currentAvail + 1);
+            if (nextAvail > currentAvail) {
+                book.setCs1Quantity((book.getCs1Quantity() != null ? book.getCs1Quantity() : 0) + 1);
+            }
+            book.setAvailableQuantity(nextAvail);
         }
         return bookRepository.save(book);
+    }
+
+    private void decrementBestCampus(Book book) {
+        int c1 = book.getCs1Quantity() != null ? book.getCs1Quantity() : 0;
+        int c2 = book.getCs2Quantity() != null ? book.getCs2Quantity() : 0;
+        int c3 = book.getCs3Quantity() != null ? book.getCs3Quantity() : 0;
+        if (c1 >= c2 && c1 >= c3 && c1 > 0) {
+            book.setCs1Quantity(c1 - 1);
+        } else if (c2 >= c3 && c2 > 0) {
+            book.setCs2Quantity(c2 - 1);
+        } else if (c3 > 0) {
+            book.setCs3Quantity(c3 - 1);
+        }
+    }
+
+    private void clampCampusTotals(Book book, int maxTotal) {
+        int c1 = book.getCs1Quantity() != null ? book.getCs1Quantity() : 0;
+        int c2 = book.getCs2Quantity() != null ? book.getCs2Quantity() : 0;
+        int c3 = book.getCs3Quantity() != null ? book.getCs3Quantity() : 0;
+        int sum = c1 + c2 + c3;
+        while (sum > maxTotal && (c1 > 0 || c2 > 0 || c3 > 0)) {
+            if (c1 >= c2 && c1 >= c3 && c1 > 0) c1--;
+            else if (c2 >= c3 && c2 > 0) c2--;
+            else if (c3 > 0) c3--;
+            sum--;
+        }
+        book.setCs1Quantity(c1);
+        book.setCs2Quantity(c2);
+        book.setCs3Quantity(c3);
     }
 
     /**
@@ -200,7 +319,32 @@ public class BookService {
             bookRequest.setShelfLocation(ShelfLocation.resolve(bookRequest.getDocumentCode(), bookRequest.getCategory()));
         }
 
+        if (bookRequest.getDocumentType() == null || bookRequest.getDocumentType().isBlank()) {
+            bookRequest.setDocumentType("Giáo trình chính");
+        }
+
+        syncCampusQuantities(bookRequest, bookRequest.getAvailableQuantity());
         return bookRepository.save(bookRequest);
+    }
+
+    /**
+     * Đồng bộ số lượng khả dụng về 3 cơ sở CS1/CS2/CS3 nếu chưa được chỉ định riêng
+     */
+    public static void syncCampusQuantities(Book book, int available) {
+        int c1 = book.getCs1Quantity() != null ? book.getCs1Quantity() : 0;
+        int c2 = book.getCs2Quantity() != null ? book.getCs2Quantity() : 0;
+        int c3 = book.getCs3Quantity() != null ? book.getCs3Quantity() : 0;
+        if (c1 == 0 && c2 == 0 && c3 == 0 && available > 0) {
+            int base = available / 3;
+            int rem = available % 3;
+            book.setCs1Quantity(base + (rem >= 1 ? 1 : 0));
+            book.setCs2Quantity(base + (rem >= 2 ? 1 : 0));
+            book.setCs3Quantity(base);
+        } else {
+            book.setCs1Quantity(Math.max(0, c1));
+            book.setCs2Quantity(Math.max(0, c2));
+            book.setCs3Quantity(Math.max(0, c3));
+        }
     }
 
     /**
@@ -234,6 +378,9 @@ public class BookService {
         existingBook.setTitle(bookRequest.getTitle().trim());
         existingBook.setAuthor(bookRequest.getAuthor().trim());
         existingBook.setCategory(bookRequest.getCategory().trim());
+        if (bookRequest.getDocumentType() != null && !bookRequest.getDocumentType().isBlank()) {
+            existingBook.setDocumentType(bookRequest.getDocumentType().trim());
+        }
         if (bookRequest.getShelfLocation() != null) {
             existingBook.setShelfLocation(bookRequest.getShelfLocation());
         }
@@ -243,6 +390,9 @@ public class BookService {
         existingBook.setCoverImage(bookRequest.getCoverImage());
         existingBook.setTotalQuantity(newTotal);
         existingBook.setAvailableQuantity(newAvailable);
+        if (bookRequest.getCs1Quantity() != null) existingBook.setCs1Quantity(Math.max(0, bookRequest.getCs1Quantity()));
+        if (bookRequest.getCs2Quantity() != null) existingBook.setCs2Quantity(Math.max(0, bookRequest.getCs2Quantity()));
+        if (bookRequest.getCs3Quantity() != null) existingBook.setCs3Quantity(Math.max(0, bookRequest.getCs3Quantity()));
 
         return bookRepository.save(existingBook);
     }

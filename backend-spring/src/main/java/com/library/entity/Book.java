@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
     @Index(name = "idx_book_author", columnList = "author"),
     @Index(name = "idx_book_category", columnList = "category"),
     @Index(name = "idx_book_document_code", columnList = "document_code"),
+    @Index(name = "idx_book_document_type", columnList = "document_type"),
     @Index(name = "idx_book_shelf_location", columnList = "shelf_location")
 })
 @Getter
@@ -53,6 +54,11 @@ public class Book {
     @Column(name = "document_code", length = 50)
     private String documentCode;
 
+    @Size(max = 50, message = "Hình thức tài liệu tối đa 50 ký tự")
+    @Column(name = "document_type", columnDefinition = "NVARCHAR(50)")
+    @Builder.Default
+    private String documentType = "Giáo trình chính";
+
     @Enumerated(EnumType.STRING)
     @Column(name = "shelf_location", length = 50)
     private ShelfLocation shelfLocation;
@@ -82,6 +88,21 @@ public class Book {
     @Builder.Default
     private Integer availableQuantity = 0;
 
+    @Min(value = 0, message = "Số lượng cơ sở 1 không được âm")
+    @Column(name = "cs1_quantity")
+    @Builder.Default
+    private Integer cs1Quantity = 0;
+
+    @Min(value = 0, message = "Số lượng cơ sở 2 không được âm")
+    @Column(name = "cs2_quantity")
+    @Builder.Default
+    private Integer cs2Quantity = 0;
+
+    @Min(value = 0, message = "Số lượng cơ sở 3 không được âm")
+    @Column(name = "cs3_quantity")
+    @Builder.Default
+    private Integer cs3Quantity = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -94,6 +115,24 @@ public class Book {
         this.updatedAt = LocalDateTime.now();
         if (this.totalQuantity == null) this.totalQuantity = 0;
         if (this.availableQuantity == null) this.availableQuantity = this.totalQuantity;
+        if (this.documentType == null || this.documentType.isBlank()) {
+            this.documentType = "Giáo trình chính";
+        }
+        int c1 = this.cs1Quantity != null ? this.cs1Quantity : 0;
+        int c2 = this.cs2Quantity != null ? this.cs2Quantity : 0;
+        int c3 = this.cs3Quantity != null ? this.cs3Quantity : 0;
+        if (c1 == 0 && c2 == 0 && c3 == 0 && this.availableQuantity > 0) {
+            int avail = this.availableQuantity;
+            int base = avail / 3;
+            int rem = avail % 3;
+            this.cs1Quantity = base + (rem >= 1 ? 1 : 0);
+            this.cs2Quantity = base + (rem >= 2 ? 1 : 0);
+            this.cs3Quantity = base;
+        } else {
+            this.cs1Quantity = c1;
+            this.cs2Quantity = c2;
+            this.cs3Quantity = c3;
+        }
     }
 
     @PreUpdate

@@ -21,8 +21,10 @@ export default function FilterSidebarPC({
   onSelectCategory,
   onlyAvailable = false,
   onToggleOnlyAvailable,
+  documentTypes: propDocumentTypes,
   selectedType = 'ALL',
   onSelectType,
+  campuses: propCampuses,
   selectedCampus = 'ALL',
   onSelectCampus,
   onResetFilters,
@@ -30,19 +32,23 @@ export default function FilterSidebarPC({
   totalResults = 0,
   className = '',
 }) {
-  const documentTypes = [
-    { key: 'ALL', label: 'Tất cả loại hình' },
-    { key: 'Giáo trình chính', label: 'Giáo trình chính' },
-    { key: 'Sách tham khảo', label: 'Sách tham khảo' },
-    { key: 'Sách chuyên ngành', label: 'Sách chuyên ngành' },
-  ];
+  const documentTypes = propDocumentTypes?.length
+    ? propDocumentTypes
+    : [
+        { key: 'ALL', label: 'Tất cả loại hình' },
+        { key: 'Giáo trình chính', label: 'Giáo trình chính' },
+        { key: 'Sách tham khảo', label: 'Sách tham khảo' },
+        { key: 'Sách chuyên ngành', label: 'Sách chuyên ngành' },
+      ];
 
-  const campusList = [
-    { key: 'ALL', label: 'Tất cả cơ sở UTH' },
-    { key: 'CS1', label: 'Cơ sở 1 (Bình Thạnh)' },
-    { key: 'CS2', label: 'Cơ sở 2 (Thủ Đức)' },
-    { key: 'CS3', label: 'Cơ sở 3 (Quận 12)' },
-  ];
+  const campusList = propCampuses?.length
+    ? propCampuses
+    : [
+        { key: 'ALL', label: 'Tất cả cơ sở UTH' },
+        { key: 'CS1', label: 'Cơ sở 1 (Bình Thạnh)' },
+        { key: 'CS2', label: 'Cơ sở 2 (Thủ Đức)' },
+        { key: 'CS3', label: 'Cơ sở 3 (Quận 12)' },
+      ];
 
   return (
     <aside className={`w-64 lg:w-72 shrink-0 bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-4.5 shadow-xs space-y-4 sticky top-20 max-h-[calc(100vh-5.5rem)] overflow-y-auto overscroll-contain select-none ${className}`}>
@@ -159,8 +165,21 @@ export default function FilterSidebarPC({
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-transparent'
                 }`}
               >
-                <span>{type.label}</span>
-                {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-[#00666B]" />}
+                <span className="truncate pr-2">{type.label}</span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {type.count !== undefined && (
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold ${
+                        isSelected
+                          ? 'bg-[#00666B]/15 text-[#00666B]'
+                          : 'bg-white text-slate-500 border border-slate-200/70'
+                      }`}
+                    >
+                      {type.count}
+                    </span>
+                  )}
+                  {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-[#00666B]" />}
+                </span>
               </button>
             );
           })}
@@ -190,8 +209,21 @@ export default function FilterSidebarPC({
                       : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="truncate">{c.label}</span>
-                  {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-[#00666B]" />}
+                  <span className="truncate pr-2">{c.label}</span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {c.count !== undefined && (
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold ${
+                          isSelected
+                            ? 'bg-[#00666B]/15 text-[#00666B]'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {c.count}
+                      </span>
+                    )}
+                    {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-[#00666B]" />}
+                  </span>
                 </button>
               );
             })}

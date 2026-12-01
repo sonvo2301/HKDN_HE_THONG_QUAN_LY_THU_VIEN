@@ -17,6 +17,43 @@ const DEFAULT_UTH_CATEGORIES = [
   'Lý luận chính trị & Pháp luật',
 ];
 
+const DEFAULT_DOCUMENT_TYPES = [
+  'Giáo trình chính',
+  'Sách tham khảo',
+  'Sách chuyên ngành',
+];
+
+const DEFAULT_CAMPUSES = [
+  { key: 'CS1', label: 'Cơ sở 1 (Bình Thạnh)' },
+  { key: 'CS2', label: 'Cơ sở 2 (Thủ Đức)' },
+  { key: 'CS3', label: 'Cơ sở 3 (Quận 12)' },
+];
+
+// Đồng bộ tồn kho 3 cơ sở (ưu tiên số liệu thật cs1Quantity/cs2Quantity/cs3Quantity từ DB)
+function computeCampusStock(book) {
+  const hasRealCampusData =
+    book.cs1Quantity !== undefined && book.cs1Quantity !== null ||
+    book.cs2Quantity !== undefined && book.cs2Quantity !== null ||
+    book.cs3Quantity !== undefined && book.cs3Quantity !== null;
+
+  if (hasRealCampusData) {
+    return {
+      CS1: Math.max(0, Number(book.cs1Quantity) || 0),
+      CS2: Math.max(0, Number(book.cs2Quantity) || 0),
+      CS3: Math.max(0, Number(book.cs3Quantity) || 0),
+    };
+  }
+
+  const avail = Math.max(0, Number(book.availableQuantity ?? 0));
+  const base = Math.floor(avail / 3);
+  const rem = avail % 3;
+  return {
+    CS1: base + (rem >= 1 ? 1 : 0),
+    CS2: base + (rem >= 2 ? 1 : 0),
+    CS3: base,
+  };
+}
+
 /**
  * Service API Kho Sách & Giáo Trình Học Thuật UTH (TV3 - Desktop & Mobile)
  * Kết nối REST API sang Spring Boot (/api/books):
@@ -35,18 +72,27 @@ export const normalizeBook = (book) => {
     book.campusCode ||
     book.campus ||
     (typeof shelfLoc === 'string' && shelfLoc.startsWith('CS') ? shelfLoc.slice(0, 3) : 'CS1');
+  const resolvedDocType =
+    book.documentType ||
+    (DEFAULT_DOCUMENT_TYPES.includes(book.type) ? book.type : 'Giáo trình chính');
+  const campusStock = computeCampusStock(book);
 
   return {
     id: book.id,
     title: book.title || 'Chưa có tiêu đề',
     author: book.author || 'Chưa rõ tác giả',
     category: book.category || 'TỔNG HỢP',
-    type: book.type || (book.isEbook ? 'EBOOK' : 'PRINT'),
+    documentType: resolvedDocType,
+    type: resolvedDocType,
     code: book.documentCode || book.code || `UTH-BK-${book.id}`,
     documentCode: book.documentCode || book.code || `UTH-BK-${book.id}`,
     totalQuantity: book.totalQuantity ?? book.quantity ?? 1,
     quantity: book.quantity ?? book.totalQuantity ?? 1,
     availableQuantity: book.availableQuantity ?? 1,
+    cs1Quantity: campusStock.CS1,
+    cs2Quantity: campusStock.CS2,
+    cs3Quantity: campusStock.CS3,
+    campusStock,
     coverImage:
       book.coverImage ||
       'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=400',
@@ -76,6 +122,9 @@ export const bookApi = {
       keyword = '',
       category = 'ALL',
       shelfLocation,
+      documentType = 'ALL',
+      type,
+      campus = 'ALL',
       onlyAvailable = false,
       page = 0,
       size = 12,
@@ -102,6 +151,15 @@ export const bookApi = {
 
     if (shelfLocation && shelfLocation !== 'ALL') {
       queryParams.shelfLocation = shelfLocation;
+    }
+
+    const effectiveDocType = documentType !== 'ALL' ? documentType : (type || 'ALL');
+    if (effectiveDocType && effectiveDocType !== 'ALL') {
+      queryParams.documentType = effectiveDocType;
+    }
+
+    if (campus && campus !== 'ALL') {
+      queryParams.campus = campus;
     }
 
     if (onlyAvailable) {
@@ -148,6 +206,14 @@ export const bookApi = {
 
       if (category && category !== 'ALL') {
         filtered = filtered.filter((b) => b.category === category);
+      }
+
+      if (effectiveDocType && effectiveDocType !== 'ALL') {
+        filtered = filtered.filter((b) => (b.documentType || b.type || 'Giáo trình chính') === effectiveDocType);
+      }
+
+      if (campus && campus !== 'ALL') {
+        filtered = filtered.filter((b) => computeCampusStock(b)[campus] > 0);
       }
 
       if (onlyAvailable) {
@@ -258,6 +324,49 @@ export const bookApi = {
       items: DEFAULT_UTH_CATEGORIES.map((category) => ({ category })),
       totalCount: undefined,
       hasCounts: false,
+    };
+  },
+
+  /**
+   * Lấy thống kê tổng hợp bộ lọc (chuyên ngành, hình thức tài liệu, 3 cơ sở UTH)
+   */
+  async getFilterStats() {
+    try {
+      const response = await axiosClient.get('/books/filter-stats');
+      const data = response?.data || response;
+      if (data && Array.isArray(data.categories)) {
+        const categories = data.categories
+          .filter((item) => item && item.category)
+          .map((item) => ({
+            category: item.category,
+            count: Number(item.count) || 0,
+          }));
+        const totalBooks = Number(data.totalBooks) || categories.reduce((s, c) => s + c.count, 0);
+        const documentTypes = Array.isArray(data.documentTypes) && data.documentTypes.length > 0
+          ? data.documentTypes
+          : DEFAULT_DOCUMENT_TYPES.map((t) => ({ key: t, label: t }));
+        const campuses = Array.isArray(data.campuses) && data.campuses.length > 0
+          ? data.campuses
+          : DEFAULT_CAMPUSES;
+        return {
+          totalBooks,
+          categories,
+          hasCategoryCounts: categories.length > 0,
+          documentTypes,
+          campuses,
+        };
+      }
+    } catch (error) {
+      console.warn('[bookApi.getFilterStats] Fallback sang getCategoryStats:', error.message);
+    }
+
+    const catStats = await this.getCategoryStats();
+    return {
+      totalBooks: catStats.totalCount,
+      categories: catStats.items,
+      hasCategoryCounts: catStats.hasCounts,
+      documentTypes: DEFAULT_DOCUMENT_TYPES.map((t) => ({ key: t, label: t })),
+      campuses: DEFAULT_CAMPUSES,
     };
   },
 

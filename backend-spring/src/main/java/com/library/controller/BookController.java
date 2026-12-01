@@ -35,6 +35,8 @@ public class BookController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) ShelfLocation shelfLocation,
+            @RequestParam(required = false) String documentType,
+            @RequestParam(required = false) String campus,
             @RequestParam(defaultValue = "false") Boolean onlyAvailable,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size,
@@ -42,7 +44,7 @@ public class BookController {
             @RequestParam(defaultValue = "asc") String sortDir
     ) {
         Map<String, Object> responseData = bookService.searchBooks(
-                search, keyword, category, shelfLocation, onlyAvailable, page, size, sortBy, sortDir
+                search, keyword, category, shelfLocation, documentType, campus, onlyAvailable, page, size, sortBy, sortDir
         );
         return ResponseEntity.ok(ApiResponse.success("Lấy danh mục sách thành công", responseData));
     }
@@ -72,6 +74,14 @@ public class BookController {
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getCategoryStats() {
         List<Map<String, Object>> stats = bookService.getCategoryStats();
         return ResponseEntity.ok(ApiResponse.success("Thống kê số lượng sách theo chuyên ngành", stats));
+    }
+
+    /**
+     * Thống kê tổng hợp bộ lọc (chuyên ngành, hình thức tài liệu và 3 cơ sở UTH)
+     */
+    @GetMapping("/filter-stats")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getFilterStats() {
+        return ResponseEntity.ok(ApiResponse.success("Thống kê bộ lọc kho sách", bookService.getFilterStats()));
     }
 
     /**

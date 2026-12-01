@@ -35,6 +35,16 @@ const BookCard = ({
         }
     };
 
+    const docTypeLabel = book.documentType || (
+        ['Giáo trình chính', 'Sách tham khảo', 'Sách chuyên ngành'].includes(book.type) ? book.type : null
+    );
+
+    const campusStockEntries = [
+        { code: 'CS1', name: 'Cơ sở 1 (Bình Thạnh)', qty: book.campusStock?.CS1 ?? book.cs1Quantity },
+        { code: 'CS2', name: 'Cơ sở 2 (Thủ Đức)', qty: book.campusStock?.CS2 ?? book.cs2Quantity },
+        { code: 'CS3', name: 'Cơ sở 3 (Quận 12)', qty: book.campusStock?.CS3 ?? book.cs3Quantity },
+    ].filter((c) => c.qty !== undefined && c.qty !== null);
+
     /* ==================== 1. CHẾ ĐỘ XEM DANH SÁCH GỌN (COMPACT LIST VIEW) ==================== */
     if (viewMode === 'compact') {
         return (
@@ -63,6 +73,11 @@ const BookCard = ({
                             <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00666B] bg-[#e0eff0] px-2.5 py-0.5 rounded-full border border-teal-200/60">
                                 {book.category}
                             </span>
+                            {docTypeLabel && (
+                                <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                                    {docTypeLabel}
+                                </span>
+                            )}
                             <span className="text-[11px] font-mono text-slate-400 font-semibold">
                                 {book.code}
                             </span>
@@ -103,6 +118,24 @@ const BookCard = ({
                                 </div>
                             )}
                         </div>
+
+                        {campusStockEntries.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {campusStockEntries.map((c) => (
+                                    <span
+                                        key={c.code}
+                                        title={`${c.name}: ${c.qty} cuốn khả dụng`}
+                                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-md border ${
+                                            c.qty > 0
+                                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
+                                                : 'bg-slate-50 text-slate-400 border-slate-200/70'
+                                        }`}
+                                    >
+                                        {c.code}: {c.qty}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -244,12 +277,36 @@ const BookCard = ({
                         </p>
                     )}
 
-                    {/* Tình trạng khả dụng với huy hiệu xanh ngọc nổi bật */}
-                    <div className="pt-1">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 text-[11px] sm:text-xs font-bold max-w-full">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                            <span className="truncate">{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
+                    {/* Tình trạng khả dụng & phân bổ 3 cơ sở */}
+                    <div className="pt-1 space-y-1.5">
+                        <div className="space-y-1.5">
+                            <div className="w-full h-8 px-3 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                                <span className="truncate">{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
+                            </div>
+                            {docTypeLabel && (
+                                <div className="w-full h-8 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold flex items-center justify-center">
+                                    <span className="truncate">{docTypeLabel}</span>
+                                </div>
+                            )}
                         </div>
+                        {campusStockEntries.length > 0 && (
+                            <div className="grid grid-cols-3 gap-1.5 w-full text-center">
+                                {campusStockEntries.map((c) => (
+                                    <span
+                                        key={c.code}
+                                        title={`${c.name}: ${c.qty} cuốn khả dụng`}
+                                        className={`text-[10px] font-mono font-bold py-1 px-1 rounded-md border tabular-nums ${
+                                            c.qty > 0
+                                                ? 'bg-teal-50/80 text-[#00666B] border-teal-200/70'
+                                                : 'bg-slate-50 text-slate-400 border-slate-200/70'
+                                        }`}
+                                    >
+                                        {c.code}: {c.qty}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
 

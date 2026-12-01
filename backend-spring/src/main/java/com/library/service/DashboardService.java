@@ -152,6 +152,8 @@ public class DashboardService {
                 search,
                 effectiveCategory,
                 null,
+                null,
+                null,
                 onlyAvailable,
                 PageRequest.of(0, 5000, Sort.by("id").ascending())
         ).getContent();
@@ -197,11 +199,16 @@ public class DashboardService {
                 ? request.getCategory().trim()
                 : "Công nghệ thông tin";
 
+        String resolvedDocType = request.getDocumentType() != null && !request.getDocumentType().isBlank()
+                ? request.getDocumentType().trim()
+                : "Giáo trình chính";
+
         Book book = Book.builder()
                 .title(request.getTitle().trim())
                 .author(request.getAuthor() != null && !request.getAuthor().isBlank() ? request.getAuthor().trim() : "Chưa rõ")
                 .category(resolvedCategory)
                 .documentCode(docCode)
+                .documentType(resolvedDocType)
                 .shelfLocation(parseShelfLocation(request.getShelfLocation(), docCode, resolvedCategory))
                 .publisher(request.getPublisher())
                 .publishYear(request.getPublishYear())
@@ -209,8 +216,12 @@ public class DashboardService {
                 .coverImage(request.getCoverImage())
                 .totalQuantity(total)
                 .availableQuantity(available)
+                .cs1Quantity(request.getCs1Quantity() != null ? Math.max(0, request.getCs1Quantity()) : 0)
+                .cs2Quantity(request.getCs2Quantity() != null ? Math.max(0, request.getCs2Quantity()) : 0)
+                .cs3Quantity(request.getCs3Quantity() != null ? Math.max(0, request.getCs3Quantity()) : 0)
                 .build();
 
+        BookService.syncCampusQuantities(book, available);
         Book saved = bookRepository.save(book);
         return toInventoryDto(saved);
     }
@@ -232,6 +243,9 @@ public class DashboardService {
         if (request.getCode() != null || request.getDocumentCode() != null) {
             book.setDocumentCode(request.getCode() != null ? request.getCode().trim() : request.getDocumentCode().trim());
         }
+        if (request.getDocumentType() != null && !request.getDocumentType().isBlank()) {
+            book.setDocumentType(request.getDocumentType().trim());
+        }
         if (request.getShelfLocation() != null) {
             book.setShelfLocation(parseShelfLocation(request.getShelfLocation(), book.getDocumentCode(), book.getCategory()));
         }
@@ -241,6 +255,9 @@ public class DashboardService {
         if (request.getAvailableCopies() != null || request.getAvailableQuantity() != null) {
             book.setAvailableQuantity(request.getAvailableCopies() != null ? request.getAvailableCopies() : request.getAvailableQuantity());
         }
+        if (request.getCs1Quantity() != null) book.setCs1Quantity(Math.max(0, request.getCs1Quantity()));
+        if (request.getCs2Quantity() != null) book.setCs2Quantity(Math.max(0, request.getCs2Quantity()));
+        if (request.getCs3Quantity() != null) book.setCs3Quantity(Math.max(0, request.getCs3Quantity()));
         if (book.getAvailableQuantity() > book.getTotalQuantity()) {
             throw new BadRequestException("Số lượng khả dụng không được vượt quá tổng số lượng trong kho");
         }
@@ -438,6 +455,7 @@ public class DashboardService {
         map.put("id", book.getId());
         map.put("code", book.getDocumentCode() != null ? book.getDocumentCode() : "UTH-" + book.getId());
         map.put("documentCode", book.getDocumentCode());
+        map.put("documentType", book.getDocumentType() != null ? book.getDocumentType() : "Giáo trình chính");
         map.put("isbn", book.getDocumentCode() != null ? book.getDocumentCode() : "N/A");
         map.put("title", book.getTitle());
         map.put("author", book.getAuthor());
@@ -448,6 +466,9 @@ public class DashboardService {
         map.put("totalQuantity", total);
         map.put("availableCopies", available);
         map.put("availableQuantity", available);
+        map.put("cs1Quantity", book.getCs1Quantity() != null ? book.getCs1Quantity() : 0);
+        map.put("cs2Quantity", book.getCs2Quantity() != null ? book.getCs2Quantity() : 0);
+        map.put("cs3Quantity", book.getCs3Quantity() != null ? book.getCs3Quantity() : 0);
         map.put("status", available > 0 ? "AVAILABLE" : "OUT_OF_STOCK");
         return map;
     }
@@ -476,6 +497,7 @@ public class DashboardService {
         private String category;
         private String code;
         private String documentCode;
+        private String documentType;
         private String isbn;
         private String shelfLocation;
         private String publisher;
@@ -486,6 +508,9 @@ public class DashboardService {
         private Integer totalQuantity;
         private Integer availableCopies;
         private Integer availableQuantity;
+        private Integer cs1Quantity;
+        private Integer cs2Quantity;
+        private Integer cs3Quantity;
     }
 
     @Data
