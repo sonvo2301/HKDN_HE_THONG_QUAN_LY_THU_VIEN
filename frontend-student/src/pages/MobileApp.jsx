@@ -123,6 +123,7 @@ export default function MobileApp() {
   const [toastMessage, setToastMessage] = useState('');
   const [fetchedRouteBook, setFetchedRouteBook] = useState(null);
   const [mobileQrOrder, setMobileQrOrder] = useState(null);
+  const [latestPendingOrder, setLatestPendingOrder] = useState(null);
   const [scheduleData, setScheduleData] = useState(null); // { mode: 'pickup' | 'return', items: [] }
 
   // Đồng bộ URL khi chuyển tab trên Mobile <-> Desktop
@@ -211,10 +212,11 @@ export default function MobileApp() {
     Promise.all([
       borrowApi.getMyLoans().catch(() => []),
       typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+      typeof borrowApi.getMyOrders === 'function' ? borrowApi.getMyOrders().catch(() => []) : Promise.resolve([]),
     ])
-      .then(([list, finesList]) => {
-        if (cancelled || !Array.isArray(list)) return;
-        const mapped = list.map(mapLoanFromApi).filter(Boolean);
+      .then(([list, finesList, ordersList]) => {
+        if (cancelled) return;
+        const mapped = Array.isArray(list) ? list.map(mapLoanFromApi).filter(Boolean) : [];
         const dynamicAlerts = mapped
           .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
           .slice(0, 4)
@@ -250,6 +252,35 @@ export default function MobileApp() {
 
         if (dynamicAlerts.length > 0) {
           setNotifications(dynamicAlerts);
+        }
+
+        const pendingList = Array.isArray(ordersList)
+          ? ordersList.filter((o) =>
+              ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status)
+            )
+          : [];
+        if (pendingList.length > 0) {
+          const first = pendingList[0];
+          const details = Array.isArray(first.borrowDetails) ? first.borrowDetails : [];
+          const orderBooks = Array.isArray(first.books)
+            ? first.books
+            : details.map((d) => ({
+                title: d.book?.title || d.title || 'Giáo trình UTH',
+                code: d.book?.documentCode || d.book?.code || 'UTH',
+              }));
+          const code = first.orderCode || first.code || `DH-UTH-${first.id}`;
+          setLatestPendingOrder({
+            mode: 'pickup',
+            orderCode: code,
+            code,
+            campus: first.campus || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+            pickupDate: first.pickupDate
+              ? String(first.pickupDate).slice(0, 10)
+              : 'Trong vòng 48h (BR05)',
+            books: orderBooks,
+            status: first.status,
+            qrCodeBase64: first.qrCodeBase64 || null,
+          });
         }
       })
       .catch(() => {});
@@ -364,6 +395,9 @@ export default function MobileApp() {
     setCartItems([]);
     setIsCartOpen(false);
     setMobileQrOrder(newOrder);
+    if (newOrder) {
+      setLatestPendingOrder({ mode: 'pickup', ...newOrder });
+    }
     showMobileToast(`Đặt mượn thành công! Mã đơn: ${newOrder.code}`);
   };
 
@@ -430,6 +464,7 @@ export default function MobileApp() {
         onConfirm={(order) => {
           if (effectiveScheduleData.mode === 'pickup') {
             setCartItems([]);
+            setLatestPendingOrder({ mode: 'pickup', ...order });
           }
           setScheduleData(null);
           setMobileQrOrder(order);
@@ -811,16 +846,18 @@ export default function MobileApp() {
             type="button"
             onClick={() => {
               setIsMenuSheetOpen(false);
-              setMobileQrOrder({
-                code: 'DH-UTH-2026-089',
-                campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-                pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
-                books: [
-                  { title: 'Nhập môn Trí tuệ nhân tạo & Học máy', code: 'CNTT-AI-005' },
-                  { title: 'Khai phá dữ liệu lớn với Spark', code: 'CNTT-BD-006' },
-                ],
-                status: 'READY_FOR_PICKUP',
-              });
+              setMobileQrOrder(
+                latestPendingOrder || {
+                  code: 'DH-UTH-2026-089',
+                  campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+                  pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
+                  books: [
+                    { title: 'Nhập môn Trí tuệ nhân tạo & Học máy', code: 'CNTT-AI-005' },
+                    { title: 'Khai phá dữ liệu lớn với Spark', code: 'CNTT-BD-006' },
+                  ],
+                  status: 'READY_FOR_PICKUP',
+                }
+              );
             }}
             className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm active:scale-95 transition-all cursor-pointer"
           >
@@ -942,6 +979,25 @@ export default function MobileApp() {
                   <Copy className="w-4 h-4" />
                 </button>
               </div>
+            )}
+
+            {latestPendingOrder && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  setMobileQrOrder({ mode: 'pickup', ...latestPendingOrder });
+                }}
+                className="mt-3 w-full px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-between gap-2 shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <QrCode className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    Mở QR đơn chờ nhận ({latestPendingOrder.orderCode || latestPendingOrder.code})
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </button>
             )}
 
             {/* Chỉ số theo quy tắc nghiệp vụ BR01 & BR04 */}

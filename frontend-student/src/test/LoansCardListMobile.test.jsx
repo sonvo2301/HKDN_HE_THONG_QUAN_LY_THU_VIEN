@@ -82,4 +82,33 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       expect(screen.queryByText('DH-UTH-2026-089')).not.toBeInTheDocument();
     });
   });
+
+  it('displays PROCESSING orders from backend with real orderCode in Pick & Go banner and .ics button', async () => {
+    borrowApi.getMyLoans.mockResolvedValueOnce([]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([
+      {
+        id: 505,
+        orderCode: 'DH-UTH-REAL-505',
+        status: 'PROCESSING',
+        campus: 'Cơ sở 1 - Võ Oanh',
+        pickupDate: '2026-12-02',
+        books: [{ title: 'Mạng máy tính', code: 'CNTT-NET-505' }],
+      },
+    ]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByText('DH-UTH-REAL-505').length).toBeGreaterThanOrEqual(2);
+    });
+
+    expect(screen.getByText(/Đang gom sách/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Lịch$/i })).toBeInTheDocument();
+  });
 });
