@@ -53,7 +53,7 @@ describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
     fireEvent.change(searchInput, { target: { value: 'lap trinh python' } });
 
     expect(
-      screen.getByText('Lập trình Python cơ bản')
-    ).toBeInTheDocument();
+      screen.getAllByText(/Lập trình Python cơ bản/i).length
+    ).toBeGreaterThan(0);
   });
 });

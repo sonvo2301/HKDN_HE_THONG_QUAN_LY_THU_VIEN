@@ -4,7 +4,7 @@ import AuthPageMobile from './AuthPageMobile';
 import useMediaQuery from '../hooks/useMediaQuery';
 
 export default function RegisterPage(props) {
-  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const isDesktop = useMediaQuery('(min-width: 768px)');
   return isDesktop ? (
     <AuthPage initialMode="register" {...props} />
   ) : (

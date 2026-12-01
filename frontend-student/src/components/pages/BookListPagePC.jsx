@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
+  Filter,
   LayoutGrid,
   List,
   RotateCcw,
@@ -25,7 +26,7 @@ function BookCardSkeleton({ viewMode = 'grid' }) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between gap-4 animate-pulse">
         <div className="flex items-center gap-4 flex-1">
-          <div className="w-16 h-22 rounded-r-md rounded-l-xs bg-slate-200 shrink-0" />
+          <div className="w-16 h-[88px] rounded-r-md rounded-l-xs bg-slate-200 shrink-0" />
           <div className="space-y-2 flex-1">
             <div className="h-4 bg-slate-200 rounded-full w-24" />
             <div className="h-5 bg-slate-200 rounded-md w-3/4" />
@@ -91,6 +92,7 @@ export default function BookListPage({
   const [internalSelectedType, setInternalSelectedType] = useState('ALL');
   const [internalCampus, setInternalCampus] = useState('ALL');
   const [internalSortBy, setInternalSortBy] = useState('relevant');
+  const [isTabletFilterOpen, setIsTabletFilterOpen] = useState(false);
 
   const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : internalSearchQuery;
   const setSearchQuery = externalSetSearchQuery || setInternalSearchQuery;
@@ -215,9 +217,10 @@ export default function BookListPage({
   const categories = useMemo(() => {
     const rawCategories = Array.from(new Set(books.map((b) => b.category).filter(Boolean)));
     return [
-      { id: 'ALL', label: 'Tất cả chuyên ngành', count: books.length },
+      { id: 'ALL', key: 'ALL', label: 'Tất cả chuyên ngành', count: books.length },
       ...rawCategories.map((cat) => ({
         id: cat,
+        key: cat,
         label: cat,
         count: books.filter((b) => b.category === cat).length,
       })),
@@ -270,19 +273,39 @@ export default function BookListPage({
       ? aiSuggestion
       : null;
 
+  // Khi Backend trả về dữ liệu thật (liveBooks !== null) và không bật bộ lọc cục bộ Type/Campus,
+  // sử dụng phân trang server; nếu có bộ lọc Type/Campus thì lọc chính xác trên liveBooks.
+  const filteredLiveBooks = useMemo(() => {
+    if (liveBooks === null) return null;
+    return liveBooks.filter((book) => {
+      const matchType = selectedType === 'ALL' || book.type === selectedType;
+      const bookCampus = book.campusCode || book.campus || 'CS1';
+      const matchCampus = selectedCampus === 'ALL' || bookCampus === selectedCampus;
+      return matchType && matchCampus;
+    });
+  }, [liveBooks, selectedType, selectedCampus]);
+
+  const usingClientSubFilterOnLive =
+    filteredLiveBooks !== null && (selectedType !== 'ALL' || selectedCampus !== 'ALL');
+
   // Tính toán chỉ số phân trang
-  const totalResults = liveTotalElements !== null ? liveTotalElements : filteredBooks.length;
+  const totalResults =
+    filteredLiveBooks !== null
+      ? usingClientSubFilterOnLive
+        ? filteredLiveBooks.length
+        : (liveTotalElements ?? filteredLiveBooks.length)
+      : filteredBooks.length;
   const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
   const startIndex = (safeCurrentPage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, totalResults);
   const currentBooks = useMemo(() => {
-    if (liveBooks && liveBooks.length > 0) {
-      return liveBooks;
+    if (filteredLiveBooks !== null) {
+      return filteredLiveBooks;
     }
     return filteredBooks.slice(startIndex, endIndex);
-  }, [liveBooks, filteredBooks, startIndex, endIndex]);
+  }, [filteredLiveBooks, filteredBooks, startIndex, endIndex]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -417,9 +440,10 @@ export default function BookListPage({
       </section>
 
       {/* 2. BỐ CỤC 2 CỘT CHÍNH: BỘ LỌC BÊN TRÁI + NỘI DUNG KHO SÁCH */}
-      <div className="flex items-start gap-5 lg:gap-8">
-        {/* Cột trái: Bộ lọc Desktop cố định */}
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-start gap-5 lg:gap-8">
+        {/* Cột trái: Bộ lọc Desktop cố định (>= 1024px) */}
         <FilterSidebarPC
+          className="hidden lg:block"
           categories={categories}
           selectedCategory={selectedCategory}
           onSelectCategory={(cat) => setSelectedCategory(cat)}
@@ -433,6 +457,27 @@ export default function BookListPage({
           hasActiveFilters={hasActiveFilters}
           totalResults={totalResults}
         />
+
+        {/* Bộ lọc xổ xuống cho Tablet (< 1024px) */}
+        {isTabletFilterOpen && (
+          <div className="lg:hidden">
+            <FilterSidebarPC
+              className="!w-full !static !max-h-none"
+              categories={categories}
+              selectedCategory={selectedCategory}
+              onSelectCategory={(cat) => setSelectedCategory(cat)}
+              onlyAvailable={onlyAvailable}
+              onToggleOnlyAvailable={(val) => setOnlyAvailable(val)}
+              selectedType={selectedType}
+              onSelectType={(type) => setSelectedType(type)}
+              selectedCampus={selectedCampus}
+              onSelectCampus={(camp) => setSelectedCampus(camp)}
+              onResetFilters={handleResetFilters}
+              hasActiveFilters={hasActiveFilters}
+              totalResults={totalResults}
+            />
+          </div>
+        )}
 
         {/* Cột phải: Thanh công cụ, Grid sách & Thanh phân trang */}
         <div className="flex-1 space-y-5 min-w-0">
@@ -594,35 +639,50 @@ export default function BookListPage({
           )}
 
           {/* Thanh điều khiển catalog: Sắp xếp, Số lượng & View Mode */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[#e0eff0] text-[#00666B] flex items-center justify-center font-black text-xs font-mono">
-                {totalResults}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#e0eff0] text-[#00666B] flex items-center justify-center font-black text-xs font-mono shrink-0">
+                  {totalResults}
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-slate-900 block leading-tight">
+                    Kết quả danh mục
+                  </span>
+                  <span className="text-[11px] text-slate-500 block">
+                    {totalResults > 0 ? (
+                      <>
+                        Hiển thị <strong>{startIndex + 1} – {endIndex}</strong> trên tổng số <strong>{totalResults}</strong> giáo trình
+                      </>
+                    ) : (
+                      'Không có giáo trình phù hợp'
+                    )}
+                  </span>
+                </div>
               </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 block leading-tight">
-                  Kết quả danh mục
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  {totalResults > 0 ? (
-                    <>
-                      Hiển thị <strong>{startIndex + 1} – {endIndex}</strong> trên tổng số <strong>{totalResults}</strong> giáo trình
-                    </>
-                  ) : (
-                    'Không có giáo trình phù hợp'
-                  )}
-                </span>
-              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsTabletFilterOpen((prev) => !prev)}
+                className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  isTabletFilterOpen || hasActiveFilters
+                    ? 'bg-[#e0eff0] border-[#00666B] text-[#00666B]'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>{isTabletFilterOpen ? 'Ẩn bộ lọc' : 'Bộ lọc'}</span>
+              </button>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {/* Dropdown Sắp xếp */}
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-500 font-medium hidden sm:inline">Sắp xếp:</span>
+              <div className="flex items-center gap-1.5 text-xs shrink-0">
+                <span className="text-slate-500 font-medium hidden sm:inline whitespace-nowrap">Sắp xếp:</span>
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer"
+                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer whitespace-nowrap"
                 >
                   <option value="relevant">Phù hợp nhất</option>
                   <option value="newest">Mới nhất (Năm xuất bản)</option>
@@ -633,12 +693,12 @@ export default function BookListPage({
               </div>
 
               {/* Tùy chọn số lượng mỗi trang */}
-              <div className="flex items-center gap-1.5 text-xs hidden md:flex">
-                <span className="text-slate-500 font-medium">Hiện:</span>
+              <div className="flex items-center gap-1.5 text-xs hidden md:flex shrink-0">
+                <span className="text-slate-500 font-medium whitespace-nowrap">Hiện:</span>
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer"
+                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer whitespace-nowrap"
                 >
                   <option value={8}>8 / trang</option>
                   <option value={12}>12 / trang</option>
@@ -648,31 +708,31 @@ export default function BookListPage({
               </div>
 
               {/* Chuyển chế độ xem */}
-              <div className="flex items-center border border-slate-200 rounded-xl p-0.5 bg-slate-50 shadow-2xs">
+              <div className="flex items-center border border-slate-200 rounded-xl p-0.5 bg-slate-50 shadow-2xs shrink-0">
                 <button
                   type="button"
                   onClick={() => setViewMode('grid')}
-                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
                     viewMode === 'grid'
                       ? 'bg-white text-[#00666B] shadow-2xs'
                       : 'text-slate-400 hover:text-slate-700'
                   }`}
                   title="Xem dạng lưới 3D"
                 >
-                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden md:inline">Lưới 3D</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('compact')}
-                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
                     viewMode === 'compact'
                       ? 'bg-white text-[#00666B] shadow-2xs'
                       : 'text-slate-400 hover:text-slate-700'
                   }`}
                   title="Xem dạng danh sách gọn"
                 >
-                  <List className="w-3.5 h-3.5" />
+                  <List className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden md:inline">Danh sách</span>
                 </button>
               </div>
@@ -684,7 +744,7 @@ export default function BookListPage({
             <div
               className={
                 viewMode === 'grid'
-                  ? 'grid grid-cols-1 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
+                  ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
                   : 'space-y-3.5'
               }
             >
@@ -696,7 +756,7 @@ export default function BookListPage({
             <div
               className={
                 viewMode === 'grid'
-                  ? 'grid grid-cols-1 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
+                  ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
                   : 'space-y-3.5'
               }
             >

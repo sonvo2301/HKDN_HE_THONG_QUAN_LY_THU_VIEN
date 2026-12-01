@@ -51,9 +51,9 @@ const NavbarPC = ({
   const [showProfile, setShowProfile] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [loanSummary, setLoanSummary] = useState({
-    activeCount: 3,
-    nearestDue: '15/11',
-    totalFine: 0,
+    activeCount: 4,
+    nearestDue: '29/10',
+    totalFine: 30000,
     notifications: DEFAULT_NOTIFICATIONS,
   });
   const navigate = useNavigate();
@@ -71,13 +71,26 @@ const NavbarPC = ({
     if (!token) return;
 
     let cancelled = false;
-    borrowApi
-      .getMyLoans()
-      .then((list) => {
+    Promise.all([
+      borrowApi.getMyLoans().catch(() => []),
+      typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([list, finesList]) => {
         if (cancelled || !Array.isArray(list)) return;
         const mapped = list.map(mapLoanFromApi).filter(Boolean);
         const activeLoans = mapped.filter((l) => l.status !== 'RETURNED');
-        const totalFine = mapped.reduce((sum, l) => sum + (Number(l.fineAmount) || 0), 0);
+        const unpaidFines = Array.isArray(finesList)
+          ? finesList.filter((f) => f.status === 'UNPAID')
+          : [];
+        const unpaidFinesTotal = unpaidFines.reduce(
+          (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+          0
+        );
+        const overdueEstimatedFine = activeLoans.reduce(
+          (sum, l) => sum + (Number(l.fineAmount) || 0),
+          0
+        );
+        const totalFine = unpaidFinesTotal > 0 ? unpaidFinesTotal : overdueEstimatedFine;
 
         const datedLoans = activeLoans
           .map((l) => ({
@@ -108,6 +121,17 @@ const NavbarPC = ({
             time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
             tab: 'loans',
           }));
+
+        if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
+          dynamicAlerts.unshift({
+            id: 'unpaid-fines',
+            type: 'warning',
+            title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${unpaidFinesTotal.toLocaleString('vi-VN')} đ)`,
+            message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách mới (BR01).',
+            time: 'Cần xử lý',
+            tab: 'history',
+          });
+        }
 
         setLoanSummary({
           activeCount: activeLoans.length,
@@ -164,42 +188,42 @@ const NavbarPC = ({
 
   return (
     <header className="sticky top-0 z-40 bg-[#00666B] text-white border-b border-[#005256] shadow-sm select-none">
-      <div className="max-w-[1560px] mx-auto px-3 sm:px-4 md:px-5 lg:px-8 xl:px-10 h-16 flex items-center justify-between gap-2 sm:gap-3 md:gap-3 lg:gap-4">
+      <div className="max-w-[1560px] mx-auto px-2.5 sm:px-3 md:px-4 lg:px-6 2xl:px-10 h-16 flex items-center justify-between gap-1.5 sm:gap-2 lg:gap-3 2xl:gap-4">
 
         {/* CỤM TRÁI: Logo UTH & Main Navigation */}
-        <div className="flex items-center gap-2 sm:gap-3 lg:gap-5 shrink-0 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 2xl:gap-5 shrink-0 min-w-0">
           {/* Logo Thư viện UTH */}
           <div
             onClick={() => setActiveTab && setActiveTab('home')}
-            className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2 cursor-pointer group shrink-0"
             title="Trường Đại học Giao thông Vận tải TP.HCM - Thư viện UTH"
           >
             <div className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-[#00666B] shadow-xs group-hover:scale-105 transition-transform shrink-0">
               <BookOpen className="w-4 h-4 text-[#00666B]" />
             </div>
             <div className="flex flex-col leading-none">
-              <div className="flex items-center gap-1.5">
-                <span className="text-base sm:text-lg font-black text-white tracking-tight font-heading">
+              <div className="flex items-center gap-1">
+                <span className="text-sm sm:text-base lg:text-lg font-black text-white tracking-tight font-heading whitespace-nowrap">
                   Thư viện
                 </span>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/20 text-white uppercase tracking-wider">
                   UTH
                 </span>
               </div>
-              <span className="text-[10px] font-medium text-teal-200 tracking-tight hidden xl:inline mt-0.5">
+              <span className="text-[10px] font-medium text-teal-200 tracking-tight hidden 2xl:inline mt-0.5">
                 Cổng sinh viên trực tuyến
               </span>
             </div>
           </div>
 
           {/* Navigation Links phẳng, sắc nét */}
-          <nav className="hidden md:flex items-center space-x-1 lg:space-x-1.5 shrink-0" aria-label="Điều hướng chính">
+          <nav className="hidden md:flex items-center space-x-0.5 lg:space-x-1 2xl:space-x-1.5 shrink-0" aria-label="Điều hướng chính">
             {/* 1. Trang chủ */}
             <button
               type="button"
               onClick={() => setActiveTab && setActiveTab('home')}
               title="Trang chủ"
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 py-1.5 lg:px-2.5 2xl:px-3 rounded-lg text-[11px] lg:text-xs font-semibold transition-all flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                 activeTab === 'home'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
@@ -214,15 +238,15 @@ const NavbarPC = ({
               type="button"
               onClick={() => setActiveTab && setActiveTab('catalog')}
               title="Kho sách & Giáo trình"
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 py-1.5 lg:px-2.5 2xl:px-3 rounded-lg text-[11px] lg:text-xs font-semibold transition-all flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                 activeTab === 'catalog'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
               }`}
             >
               <Compass className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Kho sách &amp; Giáo trình</span>
-              <span className="hidden lg:inline xl:hidden">Kho sách</span>
+              <span className="hidden 2xl:inline">Kho sách &amp; Giáo trình</span>
+              <span className="inline 2xl:hidden">Kho sách</span>
             </button>
 
             {/* 3. Đang mượn */}
@@ -230,16 +254,16 @@ const NavbarPC = ({
               type="button"
               onClick={() => setActiveTab && setActiveTab('loans')}
               title={`Sách đang mượn (${loanSummary.activeCount} cuốn)`}
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 py-1.5 lg:px-2.5 2xl:px-3 rounded-lg text-[11px] lg:text-xs font-semibold transition-all flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                 activeTab === 'loans'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
               }`}
             >
               <BookMarked className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Sách đang mượn</span>
-              <span className="hidden lg:inline xl:hidden">Đang mượn</span>
-              <span className="bg-amber-400 text-slate-900 text-[10px] font-black px-1.5 py-0.5 rounded tabular-nums">
+              <span className="hidden 2xl:inline">Sách đang mượn</span>
+              <span className="inline 2xl:hidden">Đang mượn</span>
+              <span className="bg-amber-400 text-slate-900 text-[10px] font-black px-1 py-0.5 rounded tabular-nums">
                 {loanSummary.activeCount}
               </span>
             </button>
@@ -249,15 +273,15 @@ const NavbarPC = ({
               type="button"
               onClick={() => setActiveTab && setActiveTab('history')}
               title="Lịch sử mượn trả"
-              className={`px-2.5 py-1.5 lg:px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 py-1.5 lg:px-2.5 2xl:px-3 rounded-lg text-[11px] lg:text-xs font-semibold transition-all flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                 activeTab === 'history'
                   ? 'bg-white/20 text-white shadow-xs'
                   : 'text-teal-100 hover:text-white hover:bg-white/10'
               }`}
             >
               <History className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Lịch sử mượn trả</span>
-              <span className="hidden lg:inline xl:hidden">Lịch sử</span>
+              <span className="hidden 2xl:inline">Lịch sử mượn trả</span>
+              <span className="inline 2xl:hidden">Lịch sử</span>
             </button>
           </nav>
         </div>
@@ -265,7 +289,7 @@ const NavbarPC = ({
         {/* CỤM GIỮA: Thanh tìm kiếm nhanh */}
         <form
           onSubmit={handleSearchSubmit}
-          className="flex-1 min-w-[110px] max-w-xs md:max-w-sm lg:max-w-md relative"
+          className="flex-1 min-w-0 max-w-xs 2xl:max-w-md relative"
         >
           <div className="group/search flex items-center w-full bg-white/15 hover:bg-white/20 focus-within:bg-white focus-within:text-slate-800 rounded-lg border border-white/20 focus-within:border-white focus-within:shadow-sm px-2.5 sm:px-3 py-1.5 transition-all text-white">
             <Search className="w-3.5 h-3.5 text-teal-100 group-focus-within/search:text-slate-500 shrink-0 mr-1.5 sm:mr-2 transition-colors" />
@@ -295,7 +319,7 @@ const NavbarPC = ({
         </form>
 
         {/* CỤM PHẢI: Thông báo, Giỏ mượn & Hồ sơ Sinh viên */}
-        <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 lg:gap-2.5 shrink-0">
 
           {/* 1. Nút Thông báo (Bell) */}
           <div className="relative" ref={notifRef}>
@@ -305,7 +329,7 @@ const NavbarPC = ({
                 setShowNotifications(!showNotifications);
                 setShowProfile(false);
               }}
-              className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors relative border cursor-pointer ${
+              className={`w-8 h-8 lg:w-9 lg:h-9 rounded-lg flex items-center justify-center transition-colors relative border cursor-pointer ${
                 showNotifications
                   ? 'bg-white/25 border-white text-white'
                   : 'border-white/15 text-teal-100 hover:text-white hover:bg-white/10'
@@ -390,7 +414,7 @@ const NavbarPC = ({
           <button
             type="button"
             onClick={onOpenCart}
-            className={`h-9 px-2.5 sm:px-3 lg:px-3.5 rounded-xl flex items-center gap-1.5 sm:gap-2 lg:gap-2.5 transition-all cursor-pointer font-heading select-none ${
+            className={`h-8 lg:h-9 px-2 lg:px-3.5 rounded-xl flex items-center gap-1.5 lg:gap-2.5 transition-all cursor-pointer font-heading select-none ${
               cartCount > 0
                 ? 'bg-gradient-to-r from-amber-400 to-amber-300 text-slate-950 font-black shadow-md hover:shadow-lg hover:from-amber-300 hover:to-amber-200 ring-2 ring-amber-400/40 active:scale-95'
                 : 'border border-white/20 bg-white/10 hover:bg-white/20 text-white'
@@ -429,7 +453,7 @@ const NavbarPC = ({
                 setShowProfile(!showProfile);
                 setShowNotifications(false);
               }}
-              className={`flex items-center gap-1.5 sm:gap-2 lg:gap-2.5 p-1.5 sm:px-2.5 lg:px-3 sm:py-2 rounded-xl transition-all border cursor-pointer select-none ${
+              className={`flex items-center gap-1.5 lg:gap-2.5 p-1 lg:px-2.5 lg:py-1.5 rounded-xl transition-all border cursor-pointer select-none ${
                 showProfile
                   ? 'bg-white/25 border-white text-white shadow-sm'
                   : 'border-white/15 hover:bg-white/10 text-white'

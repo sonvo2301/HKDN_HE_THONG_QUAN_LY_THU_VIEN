@@ -129,9 +129,12 @@ export const borrowApi = {
     const activeBorrowCount = activeLoans.length;
     const remainingQuota = Math.max(0, MAX_BOOKS_PER_STUDENT - activeBorrowCount);
 
-    // Kiểm tra nợ phạt
+    // Kiểm tra nợ phạt (Backend Fine entity dùng trường totalAmount)
     if (unpaidFines.length > 0) {
-      const totalUnpaid = unpaidFines.reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount) || 0), 0);
+      const totalUnpaid = unpaidFines.reduce(
+        (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+        0
+      );
       return {
         eligible: false,
         unpaidFines,
@@ -191,6 +194,23 @@ export const borrowApi = {
       return [];
     } catch (error) {
       console.warn('[borrowApi.getMyOrders] Fallback dữ liệu rỗng:', error.message);
+      return [];
+    }
+  },
+
+  /**
+   * Lấy danh sách biên lai tiền phạt của sinh viên đang đăng nhập
+   */
+  async getMyFines() {
+    try {
+      const response = await axiosClient.get('/operations/fines/my-fines');
+      const list = response?.data || response;
+      if (Array.isArray(list)) {
+        return list;
+      }
+      return [];
+    } catch (error) {
+      console.warn('[borrowApi.getMyFines] Fallback danh sách rỗng:', error.message);
       return [];
     }
   },

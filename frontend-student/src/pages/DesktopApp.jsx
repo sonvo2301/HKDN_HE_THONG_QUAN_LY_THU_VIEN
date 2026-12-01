@@ -99,9 +99,38 @@ export default function DesktopApp() {
     };
   }, []);
 
-  // Cuốn sách đang xem chi tiết (ưu tiên id trên URL /books/:id hoặc state)
+  // Cuốn sách đang xem chi tiết (ưu tiên id trên URL /books/:id hoặc state; tự động tải từ API nếu truy cập trực tiếp link sâu)
+  const matchedBookInList = routeBookId
+    ? books.find((b) => String(b.id) === String(routeBookId))
+    : null;
+  const [deepLinkBook, setDeepLinkBook] = useState(null);
+
+  useEffect(() => {
+    if (!routeBookId || matchedBookInList) {
+      return;
+    }
+    let cancelled = false;
+    bookApi
+      .getBookById(routeBookId)
+      .then((found) => {
+        if (!cancelled && found) {
+          setDeepLinkBook(found);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDeepLinkBook(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [routeBookId, matchedBookInList]);
+
   const viewingBook = routeBookId
-    ? books.find((b) => String(b.id) === String(routeBookId)) || selectedBookDetail
+    ? matchedBookInList ||
+      (selectedBookDetail && String(selectedBookDetail.id) === String(routeBookId)
+        ? selectedBookDetail
+        : null) ||
+      (deepLinkBook && String(deepLinkBook.id) === String(routeBookId) ? deepLinkBook : null)
     : null;
 
   const handleViewBookDetail = (book) => {
@@ -296,9 +325,21 @@ export default function DesktopApp() {
           {activeTab === 'history' && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <LoanHistoryTableViewPC
-                onBorrowAgain={(book) => {
-                  handleAddToCart(book);
-                  showToast(`Đã thêm tài liệu "${book.title}" vào giỏ mượn!`);
+                onBorrowAgain={(record) => {
+                  const matchedCatalogBook =
+                    books.find(
+                      (b) =>
+                        (record.bookId && String(b.id) === String(record.bookId)) ||
+                        (record.code && b.code === record.code) ||
+                        (record.title && b.title.toLowerCase() === record.title.toLowerCase())
+                    ) || null;
+                  if (matchedCatalogBook) {
+                    handleAddToCart(matchedCatalogBook);
+                  } else {
+                    setSearchQuery(record.title || '');
+                    setActiveTab('catalog');
+                    showToast(`Đang tìm "${record.title}" trong kho sách UTH...`);
+                  }
                 }}
                 onShowToast={showToast}
               />
@@ -801,7 +842,7 @@ export default function DesktopApp() {
 
           {/* MỤC 2: ĐỀ XUẤT CHO BẠN TRONG KHUNG PANEL CAO CẤP */}
           <section className="bg-white/80 border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-xs backdrop-blur-xs space-y-6" aria-labelledby="heading-recommended-books">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-3 border-b border-slate-200">
+            <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-3 border-b border-slate-200">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center shrink-0 shadow-2xs mt-0.5">
                   <TrendingUp className="w-5 h-5 text-amber-700" />
@@ -817,7 +858,7 @@ export default function DesktopApp() {
               </div>
 
               {/* Bộ lọc chuyên ngành nhanh cho Đề xuất ngay trên Trang chủ */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <div className="flex items-center flex-wrap gap-1.5 py-0.5">
                 {recommendTabs.map((tab) => (
                   <button
                     key={tab.key}
