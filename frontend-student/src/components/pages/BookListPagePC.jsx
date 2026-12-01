@@ -182,7 +182,7 @@ export default function BookListPage({
               : sortBy === 'title'
                 ? 'title'
                 : 'id',
-        sortDir: sortBy === 'title' ? 'asc' : 'desc',
+        sortDir: sortBy === 'newest' || sortBy === 'available' ? 'desc' : 'asc',
       })
       .then((res) => {
         if (active && res && Array.isArray(res.content) && !res.isFallback) {

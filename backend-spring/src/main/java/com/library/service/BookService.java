@@ -58,9 +58,9 @@ public class BookService {
 
         String requestedSort = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "id";
         String sortField = ALLOWED_SORT_FIELDS.contains(requestedSort) ? requestedSort : "id";
-        Sort sort = "asc".equalsIgnoreCase(sortDir)
-                ? Sort.by(sortField).ascending()
-                : Sort.by(sortField).descending();
+        Sort sort = "desc".equalsIgnoreCase(sortDir)
+                ? Sort.by(sortField).descending()
+                : Sort.by(sortField).ascending();
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), sort);
 
         Page<Book> bookPage = bookRepository.searchBooks(

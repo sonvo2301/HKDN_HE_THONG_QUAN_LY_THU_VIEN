@@ -12,16 +12,16 @@ import java.util.Locale;
 @Getter
 public enum ShelfLocation {
     A1("CNTT", "Công nghệ thông tin", "Kệ A1 - Tầng 1 (Công nghệ thông tin)"),
-    A2("DDT", "Kỹ thuật Điện - Điện tử & Tự động hóa", "Kệ A2 - Tầng 1 (Kỹ thuật Điện - Điện tử & Tự động hóa)"),
-    A3("CK", "Kỹ thuật Cơ khí & Động lực", "Kệ A3 - Tầng 1 (Kỹ thuật Cơ khí & Động lực)"),
+    A2("DDT", "Kỹ thuật điện, Điện tử & Tự động hóa", "Kệ A2 - Tầng 1 (Kỹ thuật điện, Điện tử & Tự động hóa)"),
+    A3("CK", "Kỹ thuật cơ khí & Ô tô - Tàu thủy", "Kệ A3 - Tầng 1 (Kỹ thuật cơ khí & Ô tô - Tàu thủy)"),
     B1("LOG", "Logistics & Quản lý chuỗi cung ứng", "Kệ B1 - Tầng 2 (Logistics & Quản lý chuỗi cung ứng)"),
-    B2("KTVT", "Kinh tế vận tải", "Kệ B2 - Tầng 2 (Kinh tế vận tải)"),
-    B3("HH", "Khoa học Hàng hải", "Kệ B3 - Tầng 2 (Khoa học Hàng hải)"),
-    C1("CT", "Công trình giao thông", "Kệ C1 - Tầng 3 (Công trình giao thông)"),
-    C2("KTXD", "Kỹ thuật xây dựng", "Kệ C2 - Tầng 3 (Kỹ thuật xây dựng)"),
-    C3("MT", "Kỹ thuật Môi trường", "Kệ C3 - Tầng 3 (Kỹ thuật Môi trường)"),
-    D1("KHCB", "Khoa học cơ bản", "Kệ D1 - Tầng 4 (Khoa học cơ bản)"),
-    D2("NN", "Ngoại ngữ", "Kệ D2 - Tầng 4 (Ngoại ngữ)"),
+    B2("KTVT", "Kinh tế vận tải & Khai thác vận tải", "Kệ B2 - Tầng 2 (Kinh tế vận tải & Khai thác vận tải)"),
+    B3("HH", "Hàng hải & Khoa học hàng hải", "Kệ B3 - Tầng 2 (Hàng hải & Khoa học hàng hải)"),
+    C1("CT", "Công trình giao thông & Xây dựng", "Kệ C1 - Tầng 3 (Công trình giao thông & Xây dựng)"),
+    C2("KTXD", "Kinh tế xây dựng & Quản lý dự án", "Kệ C2 - Tầng 3 (Kinh tế xây dựng & Quản lý dự án)"),
+    C3("MT", "Kỹ thuật & Quản lý môi trường", "Kệ C3 - Tầng 3 (Kỹ thuật & Quản lý môi trường)"),
+    D1("KHCB", "Khoa học cơ bản & Tài liệu khác", "Kệ D1 - Tầng 4 (Khoa học cơ bản & Tài liệu khác)"),
+    D2("NN", "Ngoại ngữ & Kỹ năng xã hội", "Kệ D2 - Tầng 4 (Ngoại ngữ & Kỹ năng xã hội)"),
     D3("LLCT", "Lý luận chính trị & Pháp luật", "Kệ D3 - Tầng 4 (Lý luận chính trị & Pháp luật)");
 
     private final String groupCode;
@@ -66,17 +66,18 @@ public enum ShelfLocation {
             }
         }
 
+        if (containsAny(normalized, "kinh te xay dung", "quan ly du an")) return C2;
         if (containsAny(normalized, "hang hai", "dieu khien tau")) return B3;
-        if (containsAny(normalized, "kinh te", "quan tri", "tai chinh", "ke toan")) return B2;
-        if (containsAny(normalized, "xay dung", "kien truc")) return C2;
+        if (containsAny(normalized, "kinh te", "khai thac van tai", "quan tri", "tai chinh", "ke toan")) return B2;
         if (containsAny(normalized, "cong trinh", "cau duong", "giao thong")) return C1;
+        if (containsAny(normalized, "xay dung", "kien truc")) return C2;
         if (containsAny(normalized, "cong nghe thong tin", "cntt", "phan mem", "may tinh", "tri tue nhan tao")) return A1;
         if (containsAny(normalized, "dien", "tu dong hoa", "vien thong")) return A2;
         if (containsAny(normalized, "co khi", "dong luc", "o to", "tau thuy")) return A3;
         if (containsAny(normalized, "logistics", "chuoi cung ung", "cang bien")) return B1;
         if (containsAny(normalized, "moi truong", "an toan")) return C3;
-        if (containsAny(normalized, "khoa hoc co ban", "toan", "vat ly", "hoa hoc")) return D1;
-        if (containsAny(normalized, "ngoai ngu", "tieng anh", "anh van")) return D2;
+        if (containsAny(normalized, "khoa hoc co ban", "tai lieu khac", "toan", "vat ly", "hoa hoc")) return D1;
+        if (containsAny(normalized, "ngoai ngu", "tieng anh", "anh van", "ky nang xa hoi")) return D2;
         if (containsAny(normalized, "ly luan", "chinh tri", "phap luat", "mac", "ho chi minh")) return D3;
 
         return null;

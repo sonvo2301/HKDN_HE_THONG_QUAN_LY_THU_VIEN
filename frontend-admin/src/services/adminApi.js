@@ -3,16 +3,16 @@ import axiosClient from './axiosClient'
 /* Danh sách 12 vị trí kệ chuẩn khớp 1-1 với 12 nhóm tài liệu UTH (ShelfLocation) */
 const DEFAULT_SHELVES = [
   { code: 'A1', groupCode: 'CNTT', categoryName: 'Công nghệ thông tin', description: 'Kệ A1 - Tầng 1 (Công nghệ thông tin)' },
-  { code: 'A2', groupCode: 'DDT', categoryName: 'Kỹ thuật Điện - Điện tử & Tự động hóa', description: 'Kệ A2 - Tầng 1 (Kỹ thuật Điện - Điện tử & Tự động hóa)' },
-  { code: 'A3', groupCode: 'CK', categoryName: 'Kỹ thuật Cơ khí & Động lực', description: 'Kệ A3 - Tầng 1 (Kỹ thuật Cơ khí & Động lực)' },
+  { code: 'A2', groupCode: 'DDT', categoryName: 'Kỹ thuật điện, Điện tử & Tự động hóa', description: 'Kệ A2 - Tầng 1 (Kỹ thuật điện, Điện tử & Tự động hóa)' },
+  { code: 'A3', groupCode: 'CK', categoryName: 'Kỹ thuật cơ khí & Ô tô - Tàu thủy', description: 'Kệ A3 - Tầng 1 (Kỹ thuật cơ khí & Ô tô - Tàu thủy)' },
   { code: 'B1', groupCode: 'LOG', categoryName: 'Logistics & Quản lý chuỗi cung ứng', description: 'Kệ B1 - Tầng 2 (Logistics & Quản lý chuỗi cung ứng)' },
-  { code: 'B2', groupCode: 'KTVT', categoryName: 'Kinh tế vận tải', description: 'Kệ B2 - Tầng 2 (Kinh tế vận tải)' },
-  { code: 'B3', groupCode: 'HH', categoryName: 'Khoa học Hàng hải', description: 'Kệ B3 - Tầng 2 (Khoa học Hàng hải)' },
-  { code: 'C1', groupCode: 'CT', categoryName: 'Công trình giao thông', description: 'Kệ C1 - Tầng 3 (Công trình giao thông)' },
-  { code: 'C2', groupCode: 'KTXD', categoryName: 'Kỹ thuật xây dựng', description: 'Kệ C2 - Tầng 3 (Kỹ thuật xây dựng)' },
-  { code: 'C3', groupCode: 'MT', categoryName: 'Kỹ thuật Môi trường', description: 'Kệ C3 - Tầng 3 (Kỹ thuật Môi trường)' },
-  { code: 'D1', groupCode: 'KHCB', categoryName: 'Khoa học cơ bản', description: 'Kệ D1 - Tầng 4 (Khoa học cơ bản)' },
-  { code: 'D2', groupCode: 'NN', categoryName: 'Ngoại ngữ', description: 'Kệ D2 - Tầng 4 (Ngoại ngữ)' },
+  { code: 'B2', groupCode: 'KTVT', categoryName: 'Kinh tế vận tải & Khai thác vận tải', description: 'Kệ B2 - Tầng 2 (Kinh tế vận tải & Khai thác vận tải)' },
+  { code: 'B3', groupCode: 'HH', categoryName: 'Hàng hải & Khoa học hàng hải', description: 'Kệ B3 - Tầng 2 (Hàng hải & Khoa học hàng hải)' },
+  { code: 'C1', groupCode: 'CT', categoryName: 'Công trình giao thông & Xây dựng', description: 'Kệ C1 - Tầng 3 (Công trình giao thông & Xây dựng)' },
+  { code: 'C2', groupCode: 'KTXD', categoryName: 'Kinh tế xây dựng & Quản lý dự án', description: 'Kệ C2 - Tầng 3 (Kinh tế xây dựng & Quản lý dự án)' },
+  { code: 'C3', groupCode: 'MT', categoryName: 'Kỹ thuật & Quản lý môi trường', description: 'Kệ C3 - Tầng 3 (Kỹ thuật & Quản lý môi trường)' },
+  { code: 'D1', groupCode: 'KHCB', categoryName: 'Khoa học cơ bản & Tài liệu khác', description: 'Kệ D1 - Tầng 4 (Khoa học cơ bản & Tài liệu khác)' },
+  { code: 'D2', groupCode: 'NN', categoryName: 'Ngoại ngữ & Kỹ năng xã hội', description: 'Kệ D2 - Tầng 4 (Ngoại ngữ & Kỹ năng xã hội)' },
   { code: 'D3', groupCode: 'LLCT', categoryName: 'Lý luận chính trị & Pháp luật', description: 'Kệ D3 - Tầng 4 (Lý luận chính trị & Pháp luật)' },
 ]
 
@@ -28,17 +28,18 @@ function normalizeVietnamese(input) {
 }
 
 const SHELF_KEYWORD_RULES = [
+  { code: 'C2', keywords: ['kinh te xay dung', 'quan ly du an'] },
   { code: 'B3', keywords: ['hang hai', 'dieu khien tau'] },
-  { code: 'B2', keywords: ['kinh te', 'quan tri', 'tai chinh', 'ke toan'] },
-  { code: 'C2', keywords: ['xay dung', 'kien truc'] },
+  { code: 'B2', keywords: ['kinh te', 'khai thac van tai', 'quan tri', 'tai chinh', 'ke toan'] },
   { code: 'C1', keywords: ['cong trinh', 'cau duong', 'giao thong'] },
+  { code: 'C2', keywords: ['xay dung', 'kien truc'] },
   { code: 'A1', keywords: ['cong nghe thong tin', 'cntt', 'phan mem', 'may tinh', 'tri tue nhan tao'] },
   { code: 'A2', keywords: ['dien', 'tu dong hoa', 'vien thong'] },
   { code: 'A3', keywords: ['co khi', 'dong luc', 'o to', 'tau thuy'] },
   { code: 'B1', keywords: ['logistics', 'chuoi cung ung', 'cang bien'] },
   { code: 'C3', keywords: ['moi truong', 'an toan'] },
-  { code: 'D1', keywords: ['khoa hoc co ban', 'toan', 'vat ly', 'hoa hoc'] },
-  { code: 'D2', keywords: ['ngoai ngu', 'tieng anh', 'anh van'] },
+  { code: 'D1', keywords: ['khoa hoc co ban', 'tai lieu khac', 'toan', 'vat ly', 'hoa hoc'] },
+  { code: 'D2', keywords: ['ngoai ngu', 'tieng anh', 'anh van', 'ky nang xa hoi'] },
   { code: 'D3', keywords: ['ly luan', 'chinh tri', 'phap luat', 'mac', 'ho chi minh'] },
 ]
 

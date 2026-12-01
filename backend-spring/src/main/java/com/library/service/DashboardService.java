@@ -153,7 +153,7 @@ public class DashboardService {
                 effectiveCategory,
                 null,
                 onlyAvailable,
-                PageRequest.of(0, 500, Sort.by("id").descending())
+                PageRequest.of(0, 5000, Sort.by("id").ascending())
         ).getContent();
 
         if ("OUT_OF_STOCK".equalsIgnoreCase(status)) {

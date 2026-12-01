@@ -39,7 +39,7 @@ public class BookController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size,
             @RequestParam(defaultValue = "id") String sortBy,
-            @RequestParam(defaultValue = "desc") String sortDir
+            @RequestParam(defaultValue = "asc") String sortDir
     ) {
         Map<String, Object> responseData = bookService.searchBooks(
                 search, keyword, category, shelfLocation, onlyAvailable, page, size, sortBy, sortDir

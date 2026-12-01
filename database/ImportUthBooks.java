@@ -42,6 +42,9 @@ public class ImportUthBooks {
     private static final Pattern DOC_CODE_PATTERN = Pattern.compile("^UTH-([A-Z]+)-(\\d+)$");
     private static final Pattern SHEET_PATH_PATTERN = Pattern.compile("^xl/worksheets/sheet(\\d+)\\.xml$");
     private static final Pattern CELL_REF_PATTERN = Pattern.compile("^([A-Z]+)(\\d+)$");
+    private static final Set<String> VALID_SHELVES = Set.of(
+            "A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3"
+    );
     private static final String DEFAULT_OUTPUT_SQL = "database/seed_uth_2000_books.sql";
     private static final int SQL_GO_BATCH_SIZE = 100;
     private static final int JDBC_BATCH_SIZE = 100;
@@ -133,7 +136,7 @@ public class ImportUthBooks {
 
         try (ZipFile zip = new ZipFile(xlsxPath.toFile(), StandardCharsets.UTF_8)) {
             List<String> sharedStrings = readSharedStrings(zip, builder);
-            List<ZipEntry> sheetEntries = zip.stream()
+            List<? extends ZipEntry> sheetEntries = zip.stream()
                     .filter(entry -> !entry.isDirectory() && SHEET_PATH_PATTERN.matcher(entry.getName()).matches())
                     .sorted(Comparator.comparingInt(entry -> extractSheetIndex(entry.getName())))
                     .toList();
@@ -153,14 +156,18 @@ public class ImportUthBooks {
                             continue;
                         }
 
-                        String rawCode = getCell(cells, 0);
-                        Matcher matcher = DOC_CODE_PATTERN.matcher(rawCode);
-                        if (!matcher.matches()) {
+                        String col4Code = getCell(cells, 4);
+                        Matcher newFormatMatcher = DOC_CODE_PATTERN.matcher(col4Code);
+                        if (newFormatMatcher.matches()) {
+                            books.add(normalizeRow(cells, newFormatMatcher.group(1), true));
                             continue;
                         }
 
-                        BookRecord record = normalizeRow(cells, matcher.group(1));
-                        books.add(record);
+                        String col0Code = getCell(cells, 0);
+                        Matcher legacyMatcher = DOC_CODE_PATTERN.matcher(col0Code);
+                        if (legacyMatcher.matches()) {
+                            books.add(normalizeRow(cells, legacyMatcher.group(1), false));
+                        }
                     }
                 }
             }
@@ -292,22 +299,34 @@ public class ImportUthBooks {
         return cells.get(index).trim();
     }
 
-    private static BookRecord normalizeRow(List<String> cells, String prefix) {
-        String documentCode = truncate(getCell(cells, 0), 50);
-        String category = truncate(nonBlankOrDefault(getCell(cells, 1), "Tài liệu UTH"), 100);
-        String cleanTitle = getCell(cells, 2).replaceAll("[\\r\\n]+", " ").replaceAll("\\s{2,}", " ").trim();
+    private static BookRecord normalizeRow(List<String> cells, String prefix, boolean isNew11Column) {
+        String rawDocCode   = isNew11Column ? getCell(cells, 4)  : getCell(cells, 0);
+        String rawCategory  = isNew11Column ? getCell(cells, 3)  : getCell(cells, 1);
+        String rawTitle     = isNew11Column ? getCell(cells, 1)  : getCell(cells, 2);
+        String rawAuthor    = isNew11Column ? getCell(cells, 2)  : getCell(cells, 3);
+        String rawPublisher = isNew11Column ? getCell(cells, 6)  : getCell(cells, 4);
+        String rawYear      = isNew11Column ? getCell(cells, 7)  : getCell(cells, 5);
+        String rawDesc      = isNew11Column ? getCell(cells, 8)  : getCell(cells, 6);
+        String rawQty       = isNew11Column ? getCell(cells, 10) : getCell(cells, 7);
+        String rawCover     = isNew11Column ? getCell(cells, 9)  : getCell(cells, 8);
+        String rawShelf     = isNew11Column ? getCell(cells, 5)  : "";
+
+        String documentCode = truncate(rawDocCode, 50);
+        String category = truncate(nonBlankOrDefault(rawCategory, "Tài liệu UTH"), 100);
+        String cleanTitle = rawTitle.replaceAll("[\\r\\n]+", " ").replaceAll("\\s{2,}", " ").trim();
         String title = truncate(nonBlankOrDefault(cleanTitle, documentCode), 255);
-        String author = truncate(nonBlankOrDefault(getCell(cells, 3), "Nhiều tác giả"), 150);
-        String rawPublisher = getCell(cells, 4);
+        String author = truncate(nonBlankOrDefault(rawAuthor, "Nhiều tác giả"), 150);
         String publisher = ("Chưa cập nhật".equalsIgnoreCase(rawPublisher) || "Chưa rõ".equalsIgnoreCase(rawPublisher))
                 ? null
                 : truncateOrNull(rawPublisher, 150);
-        Integer publishYear = parseYear(getCell(cells, 5));
-        String description = blankToNull(getCell(cells, 6));
-        int totalQty = parseQuantity(getCell(cells, 7));
-        String rawCover = getCell(cells, 8);
+        Integer publishYear = parseYear(rawYear);
+        String description = blankToNull(rawDesc);
+        int totalQty = parseQuantity(rawQty);
         String coverImage = isHttpUrl(rawCover) ? truncateOrNull(rawCover, 500) : null;
-        String shelfLocation = mapShelfLocation(prefix);
+        String normalizedShelf = rawShelf.trim().toUpperCase();
+        String shelfLocation = VALID_SHELVES.contains(normalizedShelf)
+                ? normalizedShelf
+                : mapShelfLocation(prefix);
 
         return new BookRecord(
                 documentCode,
