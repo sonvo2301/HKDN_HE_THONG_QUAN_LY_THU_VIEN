@@ -119,57 +119,53 @@ export default function BookDetailPage({
     }
   };
 
-  // Dữ liệu mẫu danh sách bản sao vật lý trên kệ tại các cơ sở UTH
+  // Tồn kho từng cơ sở UTH đồng bộ từ book.campusStock (CS1, CS2, CS3)
+  const campusStock = book.campusStock || {
+    CS1: book.cs1Quantity ?? Math.ceil((book.availableQuantity ?? 0) / 3),
+    CS2: book.cs2Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
+    CS3: book.cs3Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
+  };
+  const shelfLabel = book.shelfLocation || book.location || 'Kệ chính';
+  const callPrefix = book.code ? book.code.substring(0, 8) : 'UTH';
   const physicalCopies = [
     {
       id: 1,
-      barcode: `${book.code || 'UTH'}-BC-01`,
+      barcode: `${book.code || 'UTH'}-CS1`,
       campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
-      location: book.location || 'Khu CNTT · Kệ A2 · Tầng 2',
-      status: 'AVAILABLE',
-      statusText: 'Sẵn sàng trên kệ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: true,
+      location: `${shelfLabel} · Tầng khu CS1`,
+      qty: Number(campusStock.CS1) || 0,
+      status: (Number(campusStock.CS1) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
+      statusText: (Number(campusStock.CS1) || 0) > 0
+        ? `Còn ${Number(campusStock.CS1) || 0} cuốn sẵn sàng`
+        : 'Tạm hết tại cơ sở này',
+      callNumber: `${callPrefix} · CS1`,
+      allowBorrow: (Number(campusStock.CS1) || 0) > 0,
     },
     {
       id: 2,
-      barcode: `${book.code || 'UTH'}-BC-02`,
-      campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
-      location: book.location || 'Khu CNTT · Kệ A2 · Tầng 2',
-      status: 'AVAILABLE',
-      statusText: 'Sẵn sàng trên kệ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: true,
+      barcode: `${book.code || 'UTH'}-CS2`,
+      campus: 'Cơ sở 2 (Trương Văn Hải, Thủ Đức)',
+      location: `${shelfLabel} · Kho Cơ sở 2`,
+      qty: Number(campusStock.CS2) || 0,
+      status: (Number(campusStock.CS2) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
+      statusText: (Number(campusStock.CS2) || 0) > 0
+        ? `Còn ${Number(campusStock.CS2) || 0} cuốn sẵn sàng`
+        : 'Tạm hết tại cơ sở này',
+      callNumber: `${callPrefix} · CS2`,
+      allowBorrow: (Number(campusStock.CS2) || 0) > 0,
     },
     {
       id: 3,
-      barcode: `${book.code || 'UTH'}-BC-03`,
-      campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
-      location: 'Phòng Đọc Nghiên Cứu · Tầng 1',
-      status: 'REFERENCE_ONLY',
-      statusText: 'Chỉ đọc tại chỗ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024-REF`,
-      allowBorrow: false,
-    },
-    {
-      id: 4,
-      barcode: `${book.code || 'UTH'}-BC-04`,
-      campus: 'Cơ sở 2 (Trương Văn Hải, Thủ Đức)',
-      location: 'Kho sách Cơ sở 2 · Kệ B3 · Tầng 1',
-      status: 'AVAILABLE',
-      statusText: 'Sẵn sàng trên kệ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: true,
-    },
-    {
-      id: 5,
-      barcode: `${book.code || 'UTH'}-BC-05`,
+      barcode: `${book.code || 'UTH'}-CS3`,
       campus: 'Cơ sở 3 (Tô Ký, Quận 12)',
-      location: 'Kho sách Cơ sở 3 · Kệ C1 · Tầng 2',
-      status: 'BORROWED',
-      statusText: 'Đang mượn (Hẹn trả 18/11/2026)',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: false,
+      location: `${shelfLabel} · Kho Cơ sở 3`,
+      qty: Number(campusStock.CS3) || 0,
+      status: (Number(campusStock.CS3) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
+      statusText: (Number(campusStock.CS3) || 0) > 0
+        ? `Còn ${Number(campusStock.CS3) || 0} cuốn sẵn sàng`
+        : 'Tạm hết tại cơ sở này',
+      callNumber: `${callPrefix} · CS3`,
+      allowBorrow: (Number(campusStock.CS3) || 0) > 0,
     },
   ];
 
@@ -903,7 +899,7 @@ export default function BookDetailPage({
                               {copy.status === 'AVAILABLE' ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                  <span>Sẵn sàng mượn</span>
+                                  <span>{copy.statusText}</span>
                                 </span>
                               ) : copy.status === 'REFERENCE_ONLY' ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">

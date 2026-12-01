@@ -53,6 +53,7 @@ CREATE TABLE dbo.books (
     author NVARCHAR(150) NOT NULL,
     category NVARCHAR(100) NOT NULL,
     document_code VARCHAR(50) NULL,
+    document_type NVARCHAR(50) NOT NULL CONSTRAINT df_book_document_type DEFAULT N'Giáo trình chính',
     shelf_location VARCHAR(50) NULL,
     publisher NVARCHAR(150) NULL,
     publish_year INT NULL,
@@ -60,6 +61,9 @@ CREATE TABLE dbo.books (
     cover_image VARCHAR(500) NULL,
     total_quantity INT NOT NULL CONSTRAINT df_book_total_qty DEFAULT 0,
     available_quantity INT NOT NULL CONSTRAINT df_book_avail_qty DEFAULT 0,
+    cs1_quantity INT NOT NULL CONSTRAINT df_book_cs1_qty DEFAULT 0,
+    cs2_quantity INT NOT NULL CONSTRAINT df_book_cs2_qty DEFAULT 0,
+    cs3_quantity INT NOT NULL CONSTRAINT df_book_cs3_qty DEFAULT 0,
 created_at DATETIME NOT NULL CONSTRAINT df_book_created_at DEFAULT GETDATE(),
     updated_at DATETIME NULL
 );
@@ -67,6 +71,7 @@ CREATE NONCLUSTERED INDEX idx_book_title ON dbo.books (title);
 CREATE NONCLUSTERED INDEX idx_book_author ON dbo.books (author);
 CREATE NONCLUSTERED INDEX idx_book_category ON dbo.books (category);
 CREATE NONCLUSTERED INDEX idx_book_document_code ON dbo.books (document_code);
+CREATE NONCLUSTERED INDEX idx_book_document_type ON dbo.books (document_type);
 GO
 
 -- ==============================================================================

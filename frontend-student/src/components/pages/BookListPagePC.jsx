@@ -162,6 +162,43 @@ export default function BookListPage({
   const [liveBooks, setLiveBooks] = useState(null);
   const [liveTotalElements, setLiveTotalElements] = useState(null);
   const [isLoadingApi, setIsLoadingApi] = useState(false);
+  const [categoryStats, setCategoryStats] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const loader =
+      typeof bookApi?.getFilterStats === 'function'
+        ? bookApi.getFilterStats()
+        : typeof bookApi?.getCategoryStats === 'function'
+          ? bookApi.getCategoryStats().then((res) =>
+              res
+                ? {
+                    totalBooks: res.totalCount,
+                    categories: res.items,
+                    hasCategoryCounts: res.hasCounts,
+                  }
+                : null
+            )
+          : null;
+    if (!loader) return;
+
+    loader
+      .then((res) => {
+        if (active && res && Array.isArray(res.categories) && res.categories.length > 0) {
+          setCategoryStats({
+            items: res.categories,
+            totalCount: res.totalBooks,
+            hasCounts: res.hasCategoryCounts,
+            documentTypes: res.documentTypes,
+            campuses: res.campuses,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -173,6 +210,8 @@ export default function BookListPage({
       .getBooks({
         search: searchQuery,
         category: selectedCategory,
+        documentType: selectedType,
+        campus: selectedCampus,
         onlyAvailable,
         page: currentPage - 1,
         size: pageSize,
@@ -211,10 +250,27 @@ export default function BookListPage({
       active = false;
       clearTimeout(loaderTimer);
     };
-  }, [searchQuery, selectedCategory, onlyAvailable, currentPage, pageSize, sortBy]);
+  }, [searchQuery, selectedCategory, selectedType, selectedCampus, onlyAvailable, currentPage, pageSize, sortBy]);
 
-  // Danh mục thống kê từ kho sách
+  // Danh mục thống kê toàn bộ chuyên ngành từ Backend (fallback sang books prop khi offline/test)
   const categories = useMemo(() => {
+    if (categoryStats?.items?.length > 0) {
+      return [
+        {
+          id: 'ALL',
+          key: 'ALL',
+          label: 'Tất cả chuyên ngành',
+          ...(categoryStats.hasCounts ? { count: categoryStats.totalCount } : {}),
+        },
+        ...categoryStats.items.map((item) => ({
+          id: item.category,
+          key: item.category,
+          label: item.category,
+          ...(item.count !== undefined ? { count: item.count } : {}),
+        })),
+      ];
+    }
+
     const rawCategories = Array.from(new Set(books.map((b) => b.category).filter(Boolean)));
     return [
       { id: 'ALL', key: 'ALL', label: 'Tất cả chuyên ngành', count: books.length },
@@ -225,7 +281,29 @@ export default function BookListPage({
         count: books.filter((b) => b.category === cat).length,
       })),
     ];
-  }, [books]);
+  }, [categoryStats, books]);
+
+  const documentTypeOptions = useMemo(() => {
+    const items = Array.isArray(categoryStats?.documentTypes) && categoryStats.documentTypes.length > 0
+      ? categoryStats.documentTypes
+      : [
+          { key: 'Giáo trình chính', label: 'Giáo trình chính' },
+          { key: 'Sách tham khảo', label: 'Sách tham khảo' },
+          { key: 'Sách chuyên ngành', label: 'Sách chuyên ngành' },
+        ];
+    return [{ key: 'ALL', label: 'Tất cả loại hình' }, ...items];
+  }, [categoryStats]);
+
+  const campusOptions = useMemo(() => {
+    const items = Array.isArray(categoryStats?.campuses) && categoryStats.campuses.length > 0
+      ? categoryStats.campuses
+      : [
+          { key: 'CS1', label: 'Cơ sở 1 (Bình Thạnh)' },
+          { key: 'CS2', label: 'Cơ sở 2 (Thủ Đức)' },
+          { key: 'CS3', label: 'Cơ sở 3 (Quận 12)' },
+        ];
+    return [{ key: 'ALL', label: 'Tất cả cơ sở UTH' }, ...items];
+  }, [categoryStats]);
 
   // Bộ lọc danh mục sách kết hợp AI & Fuzzy Matching (Phương án 1)
   const filteredBooks = useMemo(() => {
@@ -242,10 +320,14 @@ export default function BookListPage({
       })
       .filter((book) => {
         const matchCategory = selectedCategory === 'ALL' || book.category === selectedCategory;
-        const matchType = selectedType === 'ALL' || book.type === selectedType;
+        const matchType =
+          selectedType === 'ALL' || (book.documentType || book.type) === selectedType;
         const matchAvailable = !onlyAvailable || (book.availableQuantity || 0) > 0;
-        const bookCampus = book.campusCode || book.campus || 'CS1';
-        const matchCampus = selectedCampus === 'ALL' || bookCampus === selectedCampus;
+        const matchCampus =
+          selectedCampus === 'ALL' ||
+          (book.campusStock
+            ? (book.campusStock[selectedCampus] || 0) > 0
+            : (book.campusCode || book.campus || 'CS1') === selectedCampus);
 
         const matchQuery = !rawQuery || book._isMatched;
 
@@ -273,27 +355,10 @@ export default function BookListPage({
       ? aiSuggestion
       : null;
 
-  // Khi Backend trả về dữ liệu thật (liveBooks !== null) và không bật bộ lọc cục bộ Type/Campus,
-  // sử dụng phân trang server; nếu có bộ lọc Type/Campus thì lọc chính xác trên liveBooks.
-  const filteredLiveBooks = useMemo(() => {
-    if (liveBooks === null) return null;
-    return liveBooks.filter((book) => {
-      const matchType = selectedType === 'ALL' || book.type === selectedType;
-      const bookCampus = book.campusCode || book.campus || 'CS1';
-      const matchCampus = selectedCampus === 'ALL' || bookCampus === selectedCampus;
-      return matchType && matchCampus;
-    });
-  }, [liveBooks, selectedType, selectedCampus]);
-
-  const usingClientSubFilterOnLive =
-    filteredLiveBooks !== null && (selectedType !== 'ALL' || selectedCampus !== 'ALL');
-
-  // Tính toán chỉ số phân trang
+  // Khi Backend trả về dữ liệu thật (liveBooks !== null), toàn bộ điều kiện lọc & phân trang do server xử lý
   const totalResults =
-    filteredLiveBooks !== null
-      ? usingClientSubFilterOnLive
-        ? filteredLiveBooks.length
-        : (liveTotalElements ?? filteredLiveBooks.length)
+    liveBooks !== null
+      ? (liveTotalElements ?? liveBooks.length)
       : filteredBooks.length;
   const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -301,11 +366,11 @@ export default function BookListPage({
   const startIndex = (safeCurrentPage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, totalResults);
   const currentBooks = useMemo(() => {
-    if (filteredLiveBooks !== null) {
-      return filteredLiveBooks;
+    if (liveBooks !== null) {
+      return liveBooks;
     }
     return filteredBooks.slice(startIndex, endIndex);
-  }, [filteredLiveBooks, filteredBooks, startIndex, endIndex]);
+  }, [liveBooks, filteredBooks, startIndex, endIndex]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -403,7 +468,9 @@ export default function BookListPage({
           <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap relative z-10">
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-teal-200/80">Tài liệu</span>
-              <span className="text-sm font-black text-white font-mono">{books.length} đầu sách</span>
+              <span className="text-sm font-black text-white font-mono">
+                {(categoryStats?.totalCount ?? (!hasActiveFilters && liveTotalElements ? liveTotalElements : books.length)).toLocaleString('vi-VN')} đầu sách
+              </span>
             </div>
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-teal-200/80">Mạng lưới</span>
@@ -449,8 +516,10 @@ export default function BookListPage({
           onSelectCategory={(cat) => setSelectedCategory(cat)}
           onlyAvailable={onlyAvailable}
           onToggleOnlyAvailable={(val) => setOnlyAvailable(val)}
+          documentTypes={documentTypeOptions}
           selectedType={selectedType}
           onSelectType={(type) => setSelectedType(type)}
+          campuses={campusOptions}
           selectedCampus={selectedCampus}
           onSelectCampus={(camp) => setSelectedCampus(camp)}
           onResetFilters={handleResetFilters}
@@ -468,8 +537,10 @@ export default function BookListPage({
               onSelectCategory={(cat) => setSelectedCategory(cat)}
               onlyAvailable={onlyAvailable}
               onToggleOnlyAvailable={(val) => setOnlyAvailable(val)}
+              documentTypes={documentTypeOptions}
               selectedType={selectedType}
               onSelectType={(type) => setSelectedType(type)}
+              campuses={campusOptions}
               selectedCampus={selectedCampus}
               onSelectCampus={(camp) => setSelectedCampus(camp)}
               onResetFilters={handleResetFilters}
