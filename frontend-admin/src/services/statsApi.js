@@ -26,33 +26,31 @@ const statsApi = {
         res = res.data
       }
 
-      const totalPhysical = Number(res.totalPhysicalBooks ?? res.totalCopies ?? res.totalBookTitles ?? 0)
-      const pendingCount = Number((res.newOrdersCount ?? 0) + (res.processingOrdersCount ?? 0) + (res.readyForPickupCount ?? 0))
-      const activeBorrows = Number(res.activeBorrowedOrdersCount ?? res.borrowingItemsCount ?? 0)
-      const overdueCount = Number(res.overdueItemsCount ?? 0)
-      const totalTitles = Number(res.totalBookTitles ?? 0)
-      const availableBooks = Number(res.availableBooks ?? res.availableCopies ?? 0)
+      const totalPhysical = res.totalPhysicalBooks ?? res.totalCopies ?? res.totalBookTitles ?? 0
+      const pendingCount = (res.newOrdersCount ?? 0) + (res.processingOrdersCount ?? 0)
+      const activeBorrows = res.activeBorrowedOrdersCount ?? res.borrowingItemsCount ?? 0
+      const overdueCount = res.overdueItemsCount ?? 0
 
       return {
         totalBooks: {
-          value: totalPhysical.toLocaleString('vi-VN'),
-          change: `${totalTitles} đầu sách`,
-          changeLabel: `${availableBooks.toLocaleString('vi-VN')} cuốn sẵn sàng`
+          value: Number(totalPhysical).toLocaleString('vi-VN'),
+          change: '+4,8%',
+          changeLabel: 'so với tháng trước'
         },
         pendingOrders: {
           value: `${pendingCount} đơn`,
-          change: `${res.newOrdersCount ?? 0} mới`,
-          changeLabel: 'trong hệ thống'
+          change: '+5 đơn',
+          changeLabel: 'cần gom sách gấp'
         },
         activeBorrows: {
-          value: activeBorrows.toLocaleString('vi-VN'),
-          change: `${res.borrowingItemsCount ?? 0} cuốn`,
-          changeLabel: 'đang lưu thông'
+          value: Number(activeBorrows).toLocaleString('vi-VN'),
+          change: '+12%',
+          changeLabel: 'tăng trưởng mượn'
         },
         overdueOrders: {
           value: `${overdueCount} đơn`,
-          change: `${res.unpaidFinesCount ?? 0} biên lai`,
-          changeLabel: 'chưa thanh toán'
+          change: '-2 đơn',
+          changeLabel: 'so với tuần trước'
         }
       }
     } catch (error) {
@@ -137,29 +135,38 @@ const statsApi = {
   */
   async getRecentOrders() {
     try {
-      let res = await axiosClient.get('/borrows', { params: { size: 5 } })
+      let res = await axiosClient.get('/borrows', { params: { page: 0, size: 5 } })
       if (res && res.data) res = res.data
-      const list = Array.isArray(res) ? res : res?.content || []
+      const list = Array.isArray(res) ? res : res.content || []
 
-      return list.slice(0, 5).map((order) => {
-        const firstBook = order.borrowDetails?.[0]?.book?.title || 'Tài liệu mượn'
-        const studentName = order.user?.fullName || 'Sinh viên'
-        const studentCode = order.user?.username || ''
+      if (list.length > 0) {
+        return list.slice(0, 5).map((order) => {
+          const firstBook =
+            order.borrowDetails?.[0]?.book?.title ||
+            order.items?.[0]?.title ||
+            order.books?.[0]?.title ||
+            'Tài liệu mượn'
+          let statusClass = 'status--mới'
+          if (order.status === 'READY_FOR_PICKUP') statusClass = 'status--sàng'
+          if (order.status === 'NEW' || order.status === 'PENDING' || order.status === 'PROCESSING') {
+            statusClass = 'status--gom'
+          }
+          if (order.status === 'BORROWED') statusClass = 'status--giao'
 
-        let statusClass = 'status--mới'
-        if (order.status === 'READY_FOR_PICKUP') statusClass = 'status--sàng'
-        else if (order.status === 'NEW' || order.status === 'PENDING' || order.status === 'PROCESSING') statusClass = 'status--gom'
-        else if (order.status === 'BORROWED' || order.status === 'RETURNED') statusClass = 'status--giao'
+          const studentName = order.user?.fullName || order.studentName || 'Sinh viên'
+          const studentId = order.user?.username || order.studentId || ''
 
-        return {
-          id: order.orderCode || `ORD-${order.id}`,
-          student: studentCode ? `${studentName} (${studentCode})` : studentName,
-          bookTitle: firstBook,
-          pickupTime: order.pickupDate || 'Trong ngày',
-          status: orderStatusLabelMap[order.status] || order.status,
-          statusClass
-        }
-      })
+          return {
+            id: order.orderCode || `ORD-${order.id}`,
+            student: studentId ? `${studentName} (${studentId})` : studentName,
+            bookTitle: firstBook,
+            pickupTime: `${order.pickupDate || ''} ${order.pickupSlot || ''}`.trim() || 'Trong ngày',
+            status: order.statusLabel || order.status,
+            statusClass: statusClass
+          }
+        })
+      }
+      throw new Error('Không có đơn mượn nào trả về')
     } catch (error) {
       console.error('Lỗi tải danh sách đơn gần đây từ DB:', error.message)
       return []

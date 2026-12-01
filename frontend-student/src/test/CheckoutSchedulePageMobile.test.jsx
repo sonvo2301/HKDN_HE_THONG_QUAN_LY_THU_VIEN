@@ -1,0 +1,113 @@
+import React from 'react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import CheckoutSchedulePageMobile from '../pages/CheckoutSchedulePageMobile';
+import { borrowApi } from '../services/borrowApi';
+
+vi.mock('../services/borrowApi', () => ({
+  borrowApi: {
+    checkStudentBorrowEligibility: vi.fn().mockResolvedValue({ eligible: true }),
+    createBorrowOrder: vi.fn().mockResolvedValue({
+      orderCode: 'DH-UTH-2026-777',
+      status: 'READY_FOR_PICKUP',
+      qrCodeBase64: null,
+    }),
+  },
+}));
+
+vi.mock('../services/returnApi', () => ({
+  returnApi: {
+    createReturnTicket: vi.fn().mockResolvedValue({
+      ticketCode: 'PT-UTH-2026-778',
+      status: 'PENDING_RETURN',
+      qrCodeBase64: null,
+    }),
+  },
+}));
+
+describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
+  const sampleItems = [
+    {
+      id: 1,
+      title: 'Lập trình Python từ cơ bản đến nâng cao',
+      author: 'TS. Nguyễn Văn A',
+      code: 'CNTT-PY-001',
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.scrollTo = vi.fn();
+  });
+
+  it('renders pickup schedule flow with 3 UTH campuses without crashing', () => {
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={sampleItems}
+        mode="pickup"
+        onBack={vi.fn()}
+        onConfirm={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Cơ sở 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cơ sở 2/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cơ sở 3/i)).toBeInTheDocument();
+    expect(
+      screen.getByText('Lập trình Python từ cơ bản đến nâng cao')
+    ).toBeInTheDocument();
+  });
+
+  it('locks return schedule max date to earliest dueDate under BR06', () => {
+    const returnItems = [
+      { id: 1, title: 'Sách A', code: 'A-1', dueDate: '2099-12-20' },
+      { id: 2, title: 'Sách B', code: 'B-2', dueDate: '2099-12-10' },
+    ];
+
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={returnItems}
+        mode="return"
+        onBack={vi.fn()}
+        onConfirm={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Đặt lịch hẹn trả sách/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tối đa 10\/12\/2099 \(BR06\)/i)).toBeInTheDocument();
+    const dateInput = screen.getByLabelText(/Ngày hẹn/i);
+    expect(dateInput).toHaveAttribute('max', '2099-12-10');
+  });
+
+  it('shows counter QR frame and .ics calendar export button after confirming pickup order', async () => {
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={sampleItems}
+        mode="pickup"
+        onBack={vi.fn()}
+        onConfirm={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    const submitBtn = screen.getByRole('button', {
+      name: /XÁC NHẬN HẸN LẤY & TẠO MÃ QR/i,
+    });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(borrowApi.createBorrowOrder).toHaveBeenCalled();
+      expect(screen.getByText('Đơn mượn đã được xác nhận!')).toBeInTheDocument();
+    });
+
+    expect(screen.getByLabelText('Mã QR DH-UTH-2026-777')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Phóng to mã QR quét quầy/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Lưu lịch \(\.ics\)/i })
+    ).toBeInTheDocument();
+  });
+});

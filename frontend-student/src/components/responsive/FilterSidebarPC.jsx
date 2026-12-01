@@ -3,12 +3,9 @@ import {
   Filter,
   RotateCcw,
   Check,
-  BookOpen,
   Layers,
-  Sparkles,
   CheckCircle2,
   MapPin,
-  Calendar,
   ShieldCheck,
 } from 'lucide-react';
 
@@ -31,11 +28,13 @@ export default function FilterSidebarPC({
   onResetFilters,
   hasActiveFilters = false,
   totalResults = 0,
+  className = '',
 }) {
   const documentTypes = [
     { key: 'ALL', label: 'Tất cả loại hình' },
-    { key: 'PRINT', label: 'Sách in tại quầy' },
-    { key: 'EBOOK', label: 'E-Book / Giáo trình số' },
+    { key: 'Giáo trình chính', label: 'Giáo trình chính' },
+    { key: 'Sách tham khảo', label: 'Sách tham khảo' },
+    { key: 'Sách chuyên ngành', label: 'Sách chuyên ngành' },
   ];
 
   const campusList = [
@@ -46,7 +45,7 @@ export default function FilterSidebarPC({
   ];
 
   return (
-    <aside className="w-64 lg:w-72 shrink-0 bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-4.5 shadow-xs space-y-4 sticky top-20 max-h-[calc(100vh-5.5rem)] overflow-y-auto overscroll-contain select-none">
+    <aside className={`w-64 lg:w-72 shrink-0 bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-4.5 shadow-xs space-y-4 sticky top-20 max-h-[calc(100vh-5.5rem)] overflow-y-auto overscroll-contain select-none ${className}`}>
       {/* Tiêu đề & Nút đặt lại */}
       <div className="flex items-center justify-between pb-3 border-b border-slate-100">
         <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
@@ -109,12 +108,13 @@ export default function FilterSidebarPC({
 
         <div className="space-y-1">
           {categories.map((cat) => {
-            const isSelected = selectedCategory === cat.key;
+            const catKey = cat.key ?? cat.id;
+            const isSelected = selectedCategory === catKey;
             return (
               <button
-                key={cat.key}
+                key={catKey}
                 type="button"
-                onClick={() => onSelectCategory && onSelectCategory(cat.key)}
+                onClick={() => onSelectCategory && onSelectCategory(catKey)}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-[#00666B] text-white font-bold shadow-xs'

@@ -50,7 +50,7 @@ public class Fine {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "return_ticket_id")
-    @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+    @JsonIgnoreProperties({"hibernateLazyInitializer", "handler", "user", "returnDetails"})
     private ReturnTicket returnTicket;
 
     @Column(name = "overdue_days")

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -17,19 +17,24 @@ import {
   Check,
   MapPin
 } from 'lucide-react';
-import returnApi from '../../services/returnApi';
+import borrowApi from '../../services/borrowApi';
+import returnApi, { MAX_RENEWALS_ALLOWED } from '../../services/returnApi';
+import { mapLoanFromApi } from '../../utils/studentSession';
+import useMediaQuery from '../../hooks/useMediaQuery';
+import ReturnScheduleModal from './ReturnScheduleModal';
 
 /**
  * LoansTableViewPC - Bảng quản lý hồ sơ tài liệu đang mượn & Chi tiết tài liệu mượn (Desktop Web - TV3)
  * Tuân thủ đầy đủ các quy tắc nghiệp vụ BR01 - BR08:
  * - BR01: Tối đa 5 tài liệu/sinh viên. Chặn mượn nếu có tiền phạt chưa thanh toán.
  * - BR02: Thời gian mượn mặc định 14 ngày.
- * - BR03: Tối đa 1 lần gia hạn trực tuyến (+7 ngày), chỉ cho phép khi chưa quá hạn.
+ * - BR03: Tối đa 2 lần gia hạn trực tuyến (+7 ngày/lần), chỉ cho phép khi chưa quá hạn.
  * - BR04: Phạt trễ hạn 5.000 VNĐ / ngày / cuốn.
  * - BR05: Đơn giữ quầy tối đa 48h.
- * - BR06: Lịch hẹn trả phải <= hạn trả sớm nhất của các tài liệu được chọn.
+ * - BR06: Lịch hẹn trả phải <= hạn trả lớn nhất của các tài liệu được chọn.
  */
 export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
+  const isDesktopTable = useMediaQuery('(min-width: 1024px)');
   // Dữ liệu mẫu danh sách tài liệu đang mượn phong phú đại diện đầy đủ các trạng thái
   const [loans, setLoans] = useState([
     {
@@ -135,6 +140,24 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     },
   ]);
 
+  // Kết nối API động lấy danh sách sách đang mượn (fallback dữ liệu mẫu khi offline)
+  useEffect(() => {
+    let cancelled = false;
+    borrowApi
+      .getMyLoans()
+      .then((data) => {
+        if (cancelled) return;
+        const mapped = Array.isArray(data) ? data.map(mapLoanFromApi).filter(Boolean) : [];
+        if (mapped.length > 0) {
+          setLoans(mapped);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Bộ lọc trạng thái & tìm kiếm
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | NORMAL | WARNING | OVERDUE
   const [searchQuery, setSearchQuery] = useState('');
@@ -151,12 +174,12 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
   const [appointmentCampus, setAppointmentCampus] = useState('Cơ sở 1 - Võ Oanh (Bình Thạnh)');
   const [appointmentNote, setAppointmentNote] = useState('');
 
-  // Hạn trả tối đa được phép hẹn theo quy tắc BR06 (<= hạn trả lớn nhất của sách đã chọn)
+  // Hạn trả tối đa được phép hẹn theo quy tắc BR06 (<= hạn trả nhỏ nhất trong các sách đã chọn)
   const maxAllowedDueDate = useMemo(() => {
     const selected = loans.filter((l) => selectedBookIds.includes(l.id));
     const timestamps = selected.map((l) => l.dueTimestamp).filter(Boolean);
     if (timestamps.length === 0) return null;
-    return new Date(Math.max(...timestamps));
+    return new Date(Math.min(...timestamps));
   }, [loans, selectedBookIds]);
 
   // Tính toán số liệu thống kê nhanh
@@ -188,34 +211,55 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     });
   }, [loans, statusFilter, searchQuery]);
 
-  // Xử lý gia hạn trực tuyến (+7 ngày, tối đa 1 lần theo BR03)
+  // Xử lý gia hạn trực tuyến (+7 ngày, tối đa 2 lần theo BR03)
   const handleRenew = async (loanId) => {
+    const target = loans.find((item) => item.id === loanId);
+    if (!target) return;
+
+    if (target.status === 'OVERDUE') {
+      if (onShowToast) onShowToast('Không thể gia hạn: Tài liệu đã quá hạn trả theo quy định BR03!');
+      return;
+    }
+    if (target.renewCount >= MAX_RENEWALS_ALLOWED) {
+      if (onShowToast) onShowToast(`Cuốn sách này đã sử dụng hết ${MAX_RENEWALS_ALLOWED} lần gia hạn trực tuyến!`);
+      return;
+    }
+
+    let apiRes = null;
     try {
-      await returnApi.renewBook(loanId);
+      apiRes = await returnApi.renewBook(target.borrowDetailId || loanId);
     } catch (err) {
+      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+        if (onShowToast) onShowToast(err.message);
+        return;
+      }
       console.warn('[handleRenew] Backend renew fallback:', err);
     }
 
     setLoans((prev) =>
       prev.map((item) => {
         if (item.id === loanId) {
-          if (item.status === 'OVERDUE') {
-            if (onShowToast) onShowToast('Không thể gia hạn: Tài liệu đã quá hạn trả theo quy định BR03!');
-            return item;
-          }
-          if (item.renewCount >= 1) {
-            if (onShowToast) onShowToast('Cuốn sách này đã sử dụng hết 1 lần gia hạn trực tuyến!');
-            return item;
-          }
           if (onShowToast) {
             onShowToast(`Gia hạn thành công cuốn "${item.title}" thêm 7 ngày!`);
           }
+          const nextRenewCount = apiRes?.renewalCount ?? (item.renewCount || 0) + 1;
+          const nextDueTs = apiRes?.newDueDate
+            ? new Date(apiRes.newDueDate).getTime()
+            : (item.dueTimestamp || Date.now()) + 7 * 86400000;
+          const nextDueDate = apiRes?.newDueDate
+            ? String(apiRes.newDueDate).split('-').reverse().join('/')
+            : new Date(nextDueTs).toLocaleDateString('vi-VN', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              });
+
           const updatedItem = {
             ...item,
-            renewCount: 1,
+            renewCount: nextRenewCount,
             daysLeft: item.daysLeft + 7,
-            dueDate: '18/11/2026',
-            dueTimestamp: new Date('2026-11-18').getTime(),
+            dueDate: nextDueDate,
+            dueTimestamp: nextDueTs,
             totalDurationDays: item.totalDurationDays + 7,
             status: item.daysLeft + 7 <= 3 ? 'WARNING' : 'NORMAL',
           };
@@ -230,10 +274,10 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
   };
 
   // Gia hạn hàng loạt cho tất cả các sách đang được chọn và đủ điều kiện
-  const handleBatchRenew = () => {
+  const handleBatchRenew = async () => {
     const eligibleIds = selectedBookIds.filter((id) => {
       const target = loans.find((l) => l.id === id);
-      return target && target.renewCount === 0 && target.status !== 'OVERDUE';
+      return target && target.renewCount < MAX_RENEWALS_ALLOWED && target.status !== 'OVERDUE';
     });
 
     if (eligibleIds.length === 0) {
@@ -241,15 +285,47 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       return;
     }
 
+    const resultsById = {};
+    const succeededIds = [];
+    for (const id of eligibleIds) {
+      const target = loans.find((l) => l.id === id);
+      try {
+        const res = await returnApi.renewBook(target?.borrowDetailId || id);
+        resultsById[id] = res;
+        succeededIds.push(id);
+      } catch (err) {
+        if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+          if (onShowToast) onShowToast(err.message);
+        } else {
+          succeededIds.push(id);
+        }
+      }
+    }
+
+    if (succeededIds.length === 0) {
+      return;
+    }
+
     setLoans((prev) =>
       prev.map((item) => {
-        if (eligibleIds.includes(item.id)) {
+        if (succeededIds.includes(item.id)) {
+          const apiRes = resultsById[item.id];
+          const nextDueTs = apiRes?.newDueDate
+            ? new Date(apiRes.newDueDate).getTime()
+            : (item.dueTimestamp || Date.now()) + 7 * 86400000;
+          const nextDueDate = apiRes?.newDueDate
+            ? String(apiRes.newDueDate).split('-').reverse().join('/')
+            : new Date(nextDueTs).toLocaleDateString('vi-VN', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              });
           return {
             ...item,
-            renewCount: 1,
+            renewCount: apiRes?.renewalCount ?? (item.renewCount || 0) + 1,
             daysLeft: item.daysLeft + 7,
-            dueDate: '18/11/2026',
-            dueTimestamp: new Date('2026-11-18').getTime(),
+            dueDate: nextDueDate,
+            dueTimestamp: nextDueTs,
             totalDurationDays: item.totalDurationDays + 7,
             status: item.daysLeft + 7 <= 3 ? 'WARNING' : 'NORMAL',
           };
@@ -259,25 +335,49 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     );
 
     if (onShowToast) {
-      onShowToast(`Đã gia hạn thành công ${eligibleIds.length} cuốn sách (+7 ngày)!`);
+      onShowToast(`Đã gia hạn thành công ${succeededIds.length} cuốn sách (+7 ngày)!`);
     }
     setSelectedBookIds([]);
   };
 
-  // Mở mã QR nhận sách tại quầy Pick & Go
-  const handleOpenPickupQr = () => {
-    if (onOpenQrModal) {
-      onOpenQrModal({
-        code: 'DH-UTH-2026-089',
-        campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-        pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
-        books: [
-          { title: 'Nhập môn Trí tuệ nhân tạo & Học máy', code: 'CNTT-AI-005' },
-          { title: 'Khai phá dữ liệu lớn với Spark', code: 'CNTT-BD-006' },
-        ],
-        status: 'READY_FOR_PICKUP',
-      });
+  // Mở mã QR nhận sách tại quầy Pick & Go (ưu tiên đơn thật từ Backend nếu có)
+  const handleOpenPickupQr = async () => {
+    if (!onOpenQrModal) return;
+    try {
+      const orders = await borrowApi.getMyOrders();
+      const pendingOrder = Array.isArray(orders)
+        ? orders.find((o) => ['NEW', 'PROCESSING', 'READY_FOR_PICKUP'].includes(o.status))
+        : null;
+      if (pendingOrder) {
+        onOpenQrModal({
+          code: pendingOrder.orderCode,
+          orderCode: pendingOrder.orderCode,
+          orderId: pendingOrder.id,
+          campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+          pickupDate: pendingOrder.pickupDate || 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
+          books: Array.isArray(pendingOrder.borrowDetails)
+            ? pendingOrder.borrowDetails.map((d) => ({
+                title: d.book?.title || 'Giáo trình UTH',
+                code: d.book?.documentCode || `BK-${d.id}`,
+              }))
+            : [],
+          status: pendingOrder.status,
+        });
+        return;
+      }
+    } catch {
+      // Fallback sang dữ liệu mẫu khi offline
     }
+    onOpenQrModal({
+      code: 'DH-UTH-2026-089',
+      campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+      pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
+      books: [
+        { title: 'Nhập môn Trí tuệ nhân tạo & Học máy', code: 'CNTT-AI-005' },
+        { title: 'Khai phá dữ liệu lớn với Spark', code: 'CNTT-BD-006' },
+      ],
+      status: 'READY_FOR_PICKUP',
+    });
   };
 
   // Xử lý chọn/bỏ chọn checkbox từng dòng
@@ -350,6 +450,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
     if (onOpenQrModal) {
       onOpenQrModal({
+        mode: 'return',
         code: returnTicketCode,
         campus: appointmentCampus,
         pickupDate: `Hẹn trả: ${appointmentDate} (${appointmentTimeSlot})`,
@@ -394,7 +495,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-500">Hạn mức quy định:</span>
             <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-              Còn được mượn {5 - stats.totalBorrowed} cuốn
+              Còn được mượn {Math.max(0, 5 - stats.totalBorrowed)} cuốn
             </span>
           </div>
         </div>
@@ -695,12 +796,163 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           </div>
         )}
 
-        {/* Table Content */}
+        {/* Table / Tablet Card Content */}
+        {!isDesktopTable ? (
+          filteredLoans.length === 0 ? (
+            <div className="py-12 px-4 text-center text-slate-500">
+              <div className="max-w-xs mx-auto space-y-2">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                  <BookOpen className="w-6 h-6" />
+                </div>
+                <p className="font-bold text-slate-800 text-sm">Không tìm thấy tài liệu</p>
+                <p className="text-xs text-slate-500">
+                  Không có cuốn sách nào khớp với điều kiện lọc hiện tại.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('ALL');
+                    setSearchQuery('');
+                  }}
+                  className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-lg text-xs transition-colors cursor-pointer"
+                >
+                  Xóa bộ lọc
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
+              {filteredLoans.map((loan) => {
+                const isSelected = selectedBookIds.includes(loan.id);
+                const isOverdue = loan.status === 'OVERDUE';
+                const isWarning = loan.status === 'WARNING';
+
+                return (
+                  <article
+                    key={loan.id}
+                    className={`rounded-2xl border p-4 space-y-3 transition-all ${
+                      isSelected
+                        ? 'bg-teal-50/40 border-[#00666B] ring-2 ring-[#00666B]/15'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectBook(loan.id)}
+                          className="rounded text-[#00666B] focus:ring-[#00666B] cursor-pointer"
+                        />
+                        <span className="font-mono text-[11px] text-slate-500">{loan.copyBarcode}</span>
+                      </label>
+
+                      {isOverdue ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200 whitespace-nowrap">
+                          <AlertCircle className="w-3 h-3 text-rose-600" />
+                          <span>Quá hạn {Math.abs(loan.daysLeft)} ngày</span>
+                        </span>
+                      ) : isWarning ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200 whitespace-nowrap">
+                          <Clock className="w-3 h-3 text-amber-600" />
+                          <span>Còn {loan.daysLeft} ngày (Gấp)</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          <span>Còn {loan.daysLeft} ngày</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-start gap-3">
+                      <div
+                        onClick={() => setSelectedDetailLoan(loan)}
+                        style={{ backgroundColor: loan.coverBg }}
+                        className="w-11 h-16 rounded-md shadow-2xs flex flex-col justify-between p-1 text-white shrink-0 relative overflow-hidden cursor-pointer"
+                      >
+                        <span className="text-[6px] font-bold text-center">UTH</span>
+                        <span className="text-[7px] font-black text-center line-clamp-2 leading-tight">{loan.title}</span>
+                        <span className="text-[5px] text-center font-mono opacity-80">2026</span>
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <span className="text-[10px] font-bold text-[#00666B] uppercase block">{loan.category}</span>
+                        <h3
+                          onClick={() => setSelectedDetailLoan(loan)}
+                          className="font-bold text-slate-900 text-sm leading-snug hover:text-[#00666B] cursor-pointer"
+                        >
+                          {loan.title}
+                        </h3>
+                        <p className="text-[11px] text-slate-500">
+                          {loan.author} · {loan.shelfLocation}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Ngày mượn</span>
+                        <strong className="font-mono text-slate-700">{loan.borrowDate}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Hạn trả</span>
+                        <strong className={`font-mono ${isOverdue ? 'text-rose-600' : isWarning ? 'text-amber-700' : 'text-slate-800'}`}>
+                          {loan.dueDate}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Gia hạn</span>
+                        <strong className="font-mono text-[#00666B]">{loan.renewCount}/{MAX_RENEWALS_ALLOWED} lần</strong>
+                      </div>
+                    </div>
+
+                    {isOverdue && (
+                      <div className="text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200/70">
+                        Phạt ước tính: {(loan.fineAmount || 0).toLocaleString('vi-VN')} đ (BR04)
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={loan.renewCount >= MAX_RENEWALS_ALLOWED || isOverdue}
+                        onClick={() => handleRenew(loan.id)}
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          loan.renewCount >= MAX_RENEWALS_ALLOWED || isOverdue
+                            ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                            : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-2xs'
+                        }`}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>
+                          {isOverdue
+                            ? 'Quá hạn'
+                            : loan.renewCount >= MAX_RENEWALS_ALLOWED
+                            ? 'Đã gia hạn'
+                            : 'Gia hạn (+7d)'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDetailLoan(loan)}
+                        className="px-3 py-2 text-slate-600 hover:text-[#00666B] hover:bg-teal-50 border border-slate-200 hover:border-teal-300 rounded-xl font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <span>Chi tiết</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )
+        ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs min-w-[760px]">
+          <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[10px] tracking-wider">
-                <th className="p-3.5 w-10 text-center">
+                <th className="p-2.5 xl:p-3.5 w-10 text-center">
                   <input
                     type="checkbox"
                     checked={
@@ -712,12 +964,12 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                     title="Chọn tất cả"
                   />
                 </th>
-                <th className="p-3.5">Thông tin tài liệu</th>
-                <th className="p-3.5">Ngày mượn</th>
-                <th className="p-3.5">Hạn trả</th>
-                <th className="p-3.5">Thời hạn còn lại</th>
-                <th className="p-3.5 text-center">Lượt gia hạn</th>
-                <th className="p-3.5 text-right">Thao tác</th>
+                <th className="p-2.5 xl:p-3.5">Thông tin tài liệu</th>
+                <th className="p-2.5 xl:p-3.5 whitespace-nowrap">Ngày mượn</th>
+                <th className="p-2.5 xl:p-3.5 whitespace-nowrap">Hạn trả</th>
+                <th className="p-2.5 xl:p-3.5 whitespace-nowrap">Thời hạn còn lại</th>
+                <th className="p-2.5 xl:p-3.5 text-center whitespace-nowrap">Lượt gia hạn</th>
+                <th className="p-2.5 xl:p-3.5 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -759,7 +1011,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                       }`}
                     >
                       {/* Checkbox */}
-                      <td className="p-3.5 text-center">
+                      <td className="p-2.5 xl:p-3.5 text-center">
                         <input
                           type="checkbox"
                           checked={isSelected}
@@ -769,7 +1021,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                       </td>
 
                       {/* Thông tin tài liệu */}
-                      <td className="p-3.5">
+                      <td className="p-2.5 xl:p-3.5">
                         <div className="flex items-center gap-3">
                           <div
                             onClick={() => setSelectedDetailLoan(loan)}
@@ -809,23 +1061,23 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                       </td>
 
                       {/* Ngày mượn */}
-                      <td className="p-3.5 text-slate-600 font-medium tabular-nums font-mono">
+                      <td className="p-2.5 xl:p-3.5 text-slate-600 font-medium tabular-nums font-mono whitespace-nowrap">
                         {loan.borrowDate}
                       </td>
 
                       {/* Hạn trả */}
-                      <td className="p-3.5 font-bold tabular-nums font-mono">
+                      <td className="p-2.5 xl:p-3.5 font-bold tabular-nums font-mono whitespace-nowrap">
                         <span className={isOverdue ? 'text-rose-600' : isWarning ? 'text-amber-700' : 'text-slate-800'}>
                           {loan.dueDate}
                         </span>
                       </td>
 
                       {/* Thời hạn còn lại & Trạng thái */}
-                      <td className="p-3.5">
+                      <td className="p-2.5 xl:p-3.5 whitespace-nowrap">
                         {isOverdue ? (
                           <div className="inline-flex flex-col gap-0.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                              <AlertCircle className="w-3 h-3 text-rose-600" />
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200 whitespace-nowrap">
+                              <AlertCircle className="w-3 h-3 text-rose-600 shrink-0" />
                               <span>Quá hạn {Math.abs(loan.daysLeft)} ngày</span>
                             </span>
                             <span className="text-[10px] text-rose-700 font-bold pl-1 tabular-nums">
@@ -833,69 +1085,71 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                             </span>
                           </div>
                         ) : isWarning ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                            <Clock className="w-3 h-3 text-amber-600 animate-pulse" />
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200 whitespace-nowrap">
+                            <Clock className="w-3 h-3 text-amber-600 animate-pulse shrink-0" />
                             <span>Còn {loan.daysLeft} ngày (Gấp)</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
                             <span>Còn {loan.daysLeft} ngày</span>
                           </span>
                         )}
                       </td>
 
                       {/* Lượt gia hạn */}
-                      <td className="p-3.5 text-center">
+                      <td className="p-2.5 xl:p-3.5 text-center whitespace-nowrap">
                         <span
-                          className={`text-[11px] font-mono px-2 py-0.5 rounded-full font-bold tabular-nums ${
-                            loan.renewCount >= 1
+                          className={`inline-block text-[11px] font-mono px-2 py-0.5 rounded-full font-bold tabular-nums whitespace-nowrap ${
+                            loan.renewCount >= MAX_RENEWALS_ALLOWED
                               ? 'bg-slate-100 text-slate-500'
                               : 'bg-teal-50 text-[#00666B] border border-teal-200/80'
                           }`}
                         >
-                          {loan.renewCount}/1 lần
+                          {loan.renewCount}/{MAX_RENEWALS_ALLOWED} lần
                         </span>
                       </td>
 
                       {/* Thao tác */}
-                      <td className="p-3.5 text-right space-x-2">
-                        <button
-                          type="button"
-                          disabled={loan.renewCount >= 1 || isOverdue}
-                          onClick={() => handleRenew(loan.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                            loan.renewCount >= 1 || isOverdue
-                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                              : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-2xs'
-                          }`}
-                          title={
-                            isOverdue
-                              ? 'Không thể gia hạn khi đã quá hạn'
-                              : loan.renewCount >= 1
-                              ? 'Đã hết lượt gia hạn trực tuyến (+7 ngày)'
-                              : 'Gia hạn trực tuyến thêm 7 ngày'
-                          }
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>
-                            {isOverdue
-                              ? 'Quá hạn'
-                              : loan.renewCount >= 1
-                              ? 'Đã gia hạn'
-                              : 'Gia hạn (+7d)'}
-                          </span>
-                        </button>
+                      <td className="p-2.5 xl:p-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={loan.renewCount >= MAX_RENEWALS_ALLOWED || isOverdue}
+                            onClick={() => handleRenew(loan.id)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                              loan.renewCount >= MAX_RENEWALS_ALLOWED || isOverdue
+                                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-2xs'
+                            }`}
+                            title={
+                              isOverdue
+                                ? 'Không thể gia hạn khi đã quá hạn'
+                                : loan.renewCount >= MAX_RENEWALS_ALLOWED
+                                ? 'Đã hết lượt gia hạn trực tuyến (+7 ngày)'
+                                : 'Gia hạn trực tuyến thêm 7 ngày'
+                            }
+                          >
+                            <RotateCcw className="w-3 h-3 shrink-0" />
+                            <span>
+                              {isOverdue
+                                ? 'Quá hạn'
+                                : loan.renewCount >= MAX_RENEWALS_ALLOWED
+                                ? 'Đã gia hạn'
+                                : 'Gia hạn (+7d)'}
+                            </span>
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setSelectedDetailLoan(loan)}
-                          className="px-2.5 py-1.5 text-slate-600 hover:text-[#00666B] hover:bg-teal-50 border border-slate-200 hover:border-teal-300 rounded-lg font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
-                          title="Xem chi tiết hồ sơ tài liệu mượn"
-                        >
-                          <span>Chi tiết</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDetailLoan(loan)}
+                            className="px-2.5 py-1.5 text-slate-600 hover:text-[#00666B] hover:bg-teal-50 border border-slate-200 hover:border-teal-300 rounded-lg font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+                            title="Xem chi tiết hồ sơ tài liệu mượn"
+                          >
+                            <span>Chi tiết</span>
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -904,13 +1158,14 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
             </tbody>
           </table>
         </div>
+        )}
 
         {/* Thông tin chính sách thư viện UTH */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-start gap-2.5 text-xs text-slate-600">
           <Info className="w-4 h-4 text-[#00666B] shrink-0 mt-0.5" />
           <div className="space-y-1 leading-relaxed">
             <p>
-              • <strong>Chính sách gia hạn (BR03):</strong> Mỗi tài liệu được gia hạn tối đa <strong>1 lần (+7 ngày)</strong> qua cổng trực tuyến khi sách chưa quá hạn và kho sách còn bản sao khả dụng.
+              • <strong>Chính sách gia hạn (BR03):</strong> Mỗi tài liệu được gia hạn tối đa <strong>{MAX_RENEWALS_ALLOWED} lần (+7 ngày/lần)</strong> qua cổng trực tuyến khi sách chưa quá hạn và kho sách còn bản sao khả dụng.
             </p>
             <p>
               • <strong>Phạt trễ hạn (BR04):</strong> Mức phạt là <strong>5.000 VNĐ / ngày / cuốn</strong> tính tự động từ ngày quá hạn. Khi có nợ phạt, bạn không thể tạo yêu cầu mượn sách mới (BR01).
@@ -1098,7 +1353,9 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                   <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block text-[10px]">Tình trạng gia hạn</span>
                     <strong className="text-[#00666B] font-bold block mt-0.5">
-                      {selectedDetailLoan.renewCount >= 1 ? 'Đã gia hạn (+7d)' : 'Chưa gia hạn (0/1)'}
+                      {selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
+                        ? `Đã hết lượt (${selectedDetailLoan.renewCount}/${MAX_RENEWALS_ALLOWED})`
+                        : `Còn lượt (${selectedDetailLoan.renewCount}/${MAX_RENEWALS_ALLOWED})`}
                     </strong>
                   </div>
                 </div>
@@ -1171,13 +1428,13 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
               <div className="flex items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
-                  disabled={selectedDetailLoan.renewCount >= 1 || selectedDetailLoan.status === 'OVERDUE'}
+                  disabled={selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED || selectedDetailLoan.status === 'OVERDUE'}
                   onClick={() => handleRenew(selectedDetailLoan.id)}
                   className="flex-1 sm:flex-initial px-4 py-2 bg-[#00666B] hover:bg-[#005458] disabled:opacity-40 text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 text-xs cursor-pointer"
                   title={
                     selectedDetailLoan.status === 'OVERDUE'
                       ? 'Không thể gia hạn khi đã quá hạn'
-                      : selectedDetailLoan.renewCount >= 1
+                      : selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
                       ? 'Đã hết lượt gia hạn trực tuyến'
                       : 'Gia hạn thêm 7 ngày'
                   }
@@ -1186,7 +1443,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                   <span>
                     {selectedDetailLoan.status === 'OVERDUE'
                       ? 'Quá hạn'
-                      : selectedDetailLoan.renewCount >= 1
+                      : selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
                       ? 'Đã hết lượt'
                       : 'Gia hạn (+7d)'}
                   </span>
@@ -1219,157 +1476,23 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       )}
 
       {/* ======================================================== */}
-      {/* MODAL ĐẶT LỊCH HẸN TRẢ SÁCH (BR06) */}
+      {/* MODAL ĐẶT LỊCH HẸN TRẢ SÁCH (BR06) - Đã tách component riêng */}
       {/* ======================================================== */}
-      {isScheduleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
-            onClick={() => setIsScheduleModalOpen(false)}
-          />
-
-          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden z-10 border border-slate-100 animate-in zoom-in-95 duration-150">
-            {/* Header modal */}
-            <div className="bg-[#00666B] p-5 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center">
-                  <Calendar className="w-4 h-4 text-teal-200" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold">Đặt Lịch Hẹn Trả Sách Trực Tuyến</h3>
-                  <p className="text-[11px] text-teal-100/80">Quầy trả sách nhanh Thư viện UTH</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsScheduleModalOpen(false)}
-                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Nội dung form hẹn lịch */}
-            <form onSubmit={handleConfirmScheduleReturn} className="p-6 space-y-4">
-              <div>
-                <span className="text-xs font-semibold text-slate-700 block mb-2">
-                  Danh sách tài liệu đã chọn ({selectedBookIds.length} cuốn):
-                </span>
-                <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200">
-                  {loans
-                    .filter((l) => selectedBookIds.includes(l.id))
-                    .map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between text-xs p-1.5 bg-white rounded-lg border border-slate-100"
-                      >
-                        <span className="font-bold text-slate-800 truncate max-w-[280px]">
-                          {item.title}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-500">
-                          Hạn: {item.dueDate}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-              </div>
-
-              {/* Chọn điểm quầy tiếp nhận */}
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Địa điểm trả sách:
-                </label>
-                <select
-                  value={appointmentCampus}
-                  onChange={(e) => setAppointmentCampus(e.target.value)}
-                  className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#00666B]/30 focus:border-[#00666B] outline-none"
-                >
-                  <option value="Cơ sở 1 - Võ Oanh (Bình Thạnh)">
-                    Cơ sở 1 - Số 2 Võ Oanh, Phường 25, Bình Thạnh
-                  </option>
-                  <option value="Cơ sở 2 - Trương Văn Hải (Thủ Đức)">
-                    Cơ sở 2 - Trương Văn Hải, Tăng Nhơn Phú B, TP. Thủ Đức
-                  </option>
-                  <option value="Cơ sở 3 - Tô Ký (Quận 12)">
-                    Cơ sở 3 - Đường Tô Ký, Phường Tân Chánh Hiệp, Quận 12
-                  </option>
-                </select>
-              </div>
-
-              {/* Chọn ngày hẹn và khung giờ */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Ngày hẹn trả:
-                  </label>
-                  <input
-                    type="date"
-                    value={appointmentDate}
-                    min={new Date().toISOString().split('T')[0]}
-                    max={maxAllowedDueDate ? maxAllowedDueDate.toISOString().split('T')[0] : undefined}
-                    onChange={(e) => setAppointmentDate(e.target.value)}
-                    className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#00666B]/30 focus:border-[#00666B] outline-none"
-                    required
-                  />
-                  {maxAllowedDueDate && (
-                    <span className="text-[10px] text-amber-700 block mt-1 font-medium">
-                      • BR06: Tối đa đến {maxAllowedDueDate.toLocaleDateString('vi-VN')}
-                    </span>
-                  )}
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Khung giờ tiếp nhận:
-                  </label>
-                  <select
-                    value={appointmentTimeSlot}
-                    onChange={(e) => setAppointmentTimeSlot(e.target.value)}
-                    className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#00666B]/30 focus:border-[#00666B] outline-none"
-                  >
-                    <option value="08:00 - 10:30">Buổi sáng: 08:00 - 10:30</option>
-                    <option value="10:30 - 12:00">Trưa: 10:30 - 12:00</option>
-                    <option value="14:00 - 16:30">Buổi chiều: 14:00 - 16:30</option>
-                    <option value="17:00 - 19:30">Buổi tối: 17:00 - 19:30</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Ghi chú */}
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Ghi chú cho thủ thư (nếu có tình trạng rách/hỏng):
-                </label>
-                <input
-                  type="text"
-                  value={appointmentNote}
-                  onChange={(e) => setAppointmentNote(e.target.value)}
-                  placeholder="Ví dụ: Bìa sách hơi sờn, sách còn nguyên trang..."
-                  className="w-full text-xs p-2 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#00666B]/30 focus:border-[#00666B] outline-none"
-                />
-              </div>
-
-              {/* Buttons */}
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsScheduleModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>Xác nhận & Nhận mã QR</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ReturnScheduleModal
+        isOpen={isScheduleModalOpen}
+        onClose={() => setIsScheduleModalOpen(false)}
+        selectedLoans={loans.filter((l) => selectedBookIds.includes(l.id))}
+        appointmentCampus={appointmentCampus}
+        setAppointmentCampus={setAppointmentCampus}
+        appointmentDate={appointmentDate}
+        setAppointmentDate={setAppointmentDate}
+        maxAllowedDueDate={maxAllowedDueDate}
+        appointmentTimeSlot={appointmentTimeSlot}
+        setAppointmentTimeSlot={setAppointmentTimeSlot}
+        appointmentNote={appointmentNote}
+        setAppointmentNote={setAppointmentNote}
+        onConfirm={handleConfirmScheduleReturn}
+      />
     </div>
   );
 }

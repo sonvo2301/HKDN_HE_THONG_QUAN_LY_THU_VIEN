@@ -1,9 +1,13 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft,
+  ArrowUp,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  Expand,
   MapPin,
   BookOpen,
   AlertCircle,
@@ -15,6 +19,7 @@ import {
 } from 'lucide-react';
 import { borrowApi } from '../services/borrowApi';
 import { returnApi } from '../services/returnApi';
+import ReturnQrModal from '../components/common/ReturnQrModal';
 
 /**
  * CheckoutSchedulePage – Trang lên lịch hẹn nhận / trả sách (TV2 · Mobile Web)
@@ -63,17 +68,22 @@ const TIME_SLOTS = [
   { id: 'evening', label: 'Buổi Tối', time: '17:30 – 20:00', desc: 'Chỉ áp dụng CS1' },
 ];
 
-/* Lấy ngày tối thiểu hợp lệ (ngày mai) dạng yyyy-mm-dd */
+/* Lấy ngày hôm nay dạng yyyy-mm-dd */
+function getToday() {
+  return new Date().toISOString().split('T')[0];
+}
+
+/* Lấy ngày mặc định hợp lệ (ngày mai) dạng yyyy-mm-dd */
 function getTomorrow() {
   const d = new Date();
   d.setDate(d.getDate() + 1);
   return d.toISOString().split('T')[0];
 }
 
-/* Lấy ngày tối đa hợp lệ (ngày mai + 1 ngày = trong 48h = BR05) */
+/* Lấy ngày tối đa hợp lệ (+7 ngày, đồng bộ PC & BorrowService.java) */
 function getMaxDate() {
   const d = new Date();
-  d.setDate(d.getDate() + 2);
+  d.setDate(d.getDate() + 7);
   return d.toISOString().split('T')[0];
 }
 
@@ -82,6 +92,50 @@ function formatDate(iso) {
   if (!iso) return '';
   const [y, m, day] = iso.split('-');
   return `${day}/${m}/${y}`;
+}
+
+/* Chuyển đổi DD/MM/YYYY hoặc YYYY-MM-DD sang YYYY-MM-DD */
+function parseDateToIso(dateStr) {
+  if (!dateStr) return '';
+  const str = String(dateStr).trim();
+  const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  const viMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!viMatch) return '';
+  const [, dd, mm, yyyy] = viMatch;
+  return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
+}
+
+/* Tải tệp lịch hẹn (.ics) vào lịch điện thoại */
+function downloadScheduleIcs({ code, summary, description, location, isoDate }) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+  const safeIso = parseDateToIso(isoDate) || new Date().toISOString().slice(0, 10);
+  const compactDate = safeIso.replace(/-/g, '');
+  const nowStamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  const icsLines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//UTH Digital Library//TV2 Mobile//VI',
+    'BEGIN:VEVENT',
+    `UID:${code}@uth-library.edu.vn`,
+    `DTSTAMP:${nowStamp}`,
+    `DTSTART:${compactDate}T083000`,
+    `DTEND:${compactDate}T093000`,
+    `SUMMARY:${summary}`,
+    `DESCRIPTION:${description}`,
+    `LOCATION:${location || 'Thu vien Dai hoc GTVT TP.HCM (UTH)'}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+  const blob = new Blob([icsLines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${code || 'uth-schedule'}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 /* ─── Component chính ───────────────────────────────────────── */
@@ -93,12 +147,40 @@ export default function CheckoutSchedulePageMobile({
   onShowToast,
 }) {
   /* ── State lịch hẹn ── */
+  const [todayIso] = useState(() => getToday());
+  const [maxPickupIso] = useState(() => getMaxDate());
   const [selectedCampus, setSelectedCampus] = useState('CS1');
-  const [pickupDate, setPickupDate] = useState(getTomorrow());
+  const [pickupDate, setPickupDate] = useState(() => getTomorrow());
   const [selectedSlot, setSelectedSlot] = useState(TIME_SLOTS[0].id);
   const [note, setNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [isQrExpanded, setIsQrExpanded] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+  }, [confirmedOrder]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 240);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  const handleSelectCampus = (campusId) => {
+    setSelectedCampus(campusId);
+    if (campusId !== 'CS1' && selectedSlot === 'evening') {
+      setSelectedSlot('morning');
+    }
+  };
 
   const campusObj = useMemo(
     () => CAMPUSES.find((c) => c.id === selectedCampus) || CAMPUSES[0],
@@ -113,8 +195,39 @@ export default function CheckoutSchedulePageMobile({
   const pageTitle = isReturn ? 'Đặt lịch hẹn trả sách' : 'Lên lịch hẹn nhận sách';
   const ctaLabel = isReturn ? 'XÁC NHẬN HẸN TRẢ & TẠO MÃ QR' : 'XÁC NHẬN HẸN LẤY & TẠO MÃ QR';
 
+  // BR06: Ngày hẹn trả không được vượt quá hạn trả (min dueDate trong các cuốn đã chọn)
+  const maxReturnDateInfo = useMemo(() => {
+    if (!isReturn) return { iso: '', vi: '' };
+    let earliestValidIso = '';
+    let earliestValidVi = '';
+    let earliestAnyIso = '';
+    let earliestAnyVi = '';
+    cartItems.forEach((b) => {
+      const iso = parseDateToIso(b.dueDate);
+      if (!iso) return;
+      const vi = b.dueDate.includes('/') ? b.dueDate : formatDate(iso);
+      if (!earliestAnyIso || iso < earliestAnyIso) {
+        earliestAnyIso = iso;
+        earliestAnyVi = vi;
+      }
+      if (iso >= todayIso && (!earliestValidIso || iso < earliestValidIso)) {
+        earliestValidIso = iso;
+        earliestValidVi = vi;
+      }
+    });
+    if (earliestValidIso) {
+      return { iso: earliestValidIso, vi: earliestValidVi };
+    }
+    return { iso: earliestAnyIso, vi: earliestAnyVi };
+  }, [cartItems, isReturn, todayIso]);
+
+  const effectivePickupDate =
+    isReturn && maxReturnDateInfo.iso && pickupDate > maxReturnDateInfo.iso && maxReturnDateInfo.iso >= todayIso
+      ? maxReturnDateInfo.iso
+      : pickupDate;
+
   const bookCount = cartItems.length;
-  const isValid = bookCount > 0 && pickupDate;
+  const isValid = bookCount > 0 && effectivePickupDate;
 
   /* ── Xử lý xác nhận ── */
   const handleConfirm = async () => {
@@ -122,7 +235,14 @@ export default function CheckoutSchedulePageMobile({
       if (onShowToast) onShowToast('Vui lòng chọn ngày và khung giờ hợp lệ!');
       return;
     }
+    if (isReturn && maxReturnDateInfo.iso && effectivePickupDate > maxReturnDateInfo.iso) {
+      const msg = `Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`;
+      setErrorMessage(msg);
+      if (onShowToast) onShowToast(msg);
+      return;
+    }
     setIsSubmitting(true);
+    setErrorMessage('');
 
     let generatedCode = '';
     let qrCodeBase64 = null;
@@ -131,39 +251,49 @@ export default function CheckoutSchedulePageMobile({
 
     try {
       if (isReturn) {
-        // Gọi API tạo phiếu hẹn trả sang Backend Spring Boot (TV4)
-        try {
-          const res = await returnApi.createReturnTicket({
-            borrowDetailIds: cartItems.map((b) => Number(b.id || b.borrowDetailId || b.bookId || 1)),
-            scheduledReturnDate: pickupDate,
-          });
-          generatedCode = res?.ticketCode || res?.code || fallbackCode;
-          qrCodeBase64 = res?.qrCodeBase64 || null;
-        } catch {
-          generatedCode = fallbackCode;
-        }
+        const res = await returnApi.createReturnTicket({
+          borrowDetailIds: cartItems.map((b) => Number(b.borrowDetailId || b.id || b.bookId || 1)),
+          scheduledReturnDate: effectivePickupDate,
+        });
+        generatedCode = res?.ticketCode || res?.code || fallbackCode;
+        qrCodeBase64 = res?.qrCodeBase64 || null;
       } else {
-        // Gọi API tạo đơn đặt mượn Pick & Go sang Backend Spring Boot (TV4)
-        try {
-          const res = await borrowApi.createBorrowOrder({
-            bookIds: cartItems.map((b) => Number(b.id || b.bookId || 1)),
-            pickupDate,
-            note: `${campusObj.name} (${slotObj.time}) - ${note.trim()}`,
-          });
-          generatedCode = res?.orderCode || res?.code || fallbackCode;
-          qrCodeBase64 = res?.qrCodeBase64 || null;
-        } catch {
-          generatedCode = fallbackCode;
+        // Kiểm tra quy định BR01 (nợ phạt UNPAID hoặc vượt hạn mức 5 cuốn)
+        const eligibility = await borrowApi.checkStudentBorrowEligibility({
+          addingCount: cartItems.length,
+        });
+        if (!eligibility.eligible && eligibility.reason) {
+          setErrorMessage(eligibility.reason);
+          setIsSubmitting(false);
+          if (onShowToast) onShowToast(eligibility.reason);
+          return;
         }
+
+        const res = await borrowApi.createBorrowOrder({
+          bookIds: cartItems.map((b) => Number(b.id || b.bookId || 1)),
+          pickupDate: effectivePickupDate,
+          note: `${campusObj.name} (${slotObj.time})${note.trim() ? ' - ' + note.trim() : ''}`,
+        });
+        generatedCode = res?.orderCode || res?.code || fallbackCode;
+        qrCodeBase64 = res?.qrCodeBase64 || null;
       }
-    } catch {
+    } catch (err) {
+      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+        setErrorMessage(err.message);
+        setIsSubmitting(false);
+        if (onShowToast) onShowToast(err.message);
+        return;
+      }
       generatedCode = fallbackCode;
     }
 
     const order = {
+      mode: isReturn ? 'return' : 'pickup',
       code: generatedCode || fallbackCode,
+      orderCode: !isReturn ? generatedCode || fallbackCode : undefined,
       campus: `${campusObj.name} – ${campusObj.address}`,
-      pickupDate: `${formatDate(pickupDate)} (${slotObj.time})`,
+      isoDate: effectivePickupDate,
+      pickupDate: `${formatDate(effectivePickupDate)} (${slotObj.time})`,
       dueDate: isReturn ? '' : '14 ngày kể từ khi nhận sách tại quầy',
       books: cartItems,
       status: isReturn ? 'PENDING_VERIFICATION' : 'READY_FOR_PICKUP',
@@ -181,6 +311,13 @@ export default function CheckoutSchedulePageMobile({
 
   /* ── Màn hình xác nhận thành công ── */
   if (confirmedOrder) {
+    const handleCopyConfirmedCode = () => {
+      navigator.clipboard?.writeText(confirmedOrder.code);
+      setCopiedCode(true);
+      if (onShowToast) onShowToast(`Đã sao chép mã: ${confirmedOrder.code}`);
+      setTimeout(() => setCopiedCode(false), 2000);
+    };
+
     return (
       <div className="min-h-screen bg-[#f4f8f7] flex flex-col select-none">
         {/* Header */}
@@ -195,14 +332,14 @@ export default function CheckoutSchedulePageMobile({
           </button>
           <div>
             <h1 className="text-sm font-bold leading-tight">Đặt lịch thành công!</h1>
-            <p className="text-[10px] text-teal-100/80">Thư viện UTH · Pick & Go</p>
+            <p className="text-[10px] text-teal-100/80">Thư viện UTH · Pick &amp; Go</p>
           </div>
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center p-5 space-y-5">
           {/* Badge thành công */}
-          <div className="w-20 h-20 rounded-3xl bg-emerald-100 border-2 border-emerald-300 flex items-center justify-center shadow-lg">
-            <CheckCircle2 className="w-10 h-10 text-emerald-600" />
+          <div className="w-16 h-16 rounded-3xl bg-emerald-100 border-2 border-emerald-300 flex items-center justify-center shadow-lg">
+            <CheckCircle2 className="w-9 h-9 text-emerald-600" />
           </div>
 
           <div className="text-center space-y-1">
@@ -216,14 +353,86 @@ export default function CheckoutSchedulePageMobile({
             </p>
           </div>
 
-          {/* Card thông tin đơn */}
+          {/* Card thông tin đơn & Mã QR quét trực tiếp tại quầy */}
           <div className="w-full max-w-sm bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
             {/* Header card */}
-            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-4 py-3 flex items-center gap-2.5">
-              <QrCode className="w-5 h-5 text-teal-200 shrink-0" />
-              <div>
-                <p className="text-[10px] text-teal-100">Mã đơn</p>
-                <p className="text-sm font-black font-mono">{confirmedOrder.code}</p>
+            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-4 py-3 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <QrCode className="w-5 h-5 text-teal-200 shrink-0" />
+                <div>
+                  <p className="text-[10px] text-teal-100">{isReturn ? 'Mã phiếu trả' : 'Mã đơn'}</p>
+                  <p className="text-sm font-black font-mono">{confirmedOrder.code}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyConfirmedCode}
+                className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                aria-label="Sao chép mã giao dịch"
+              >
+                {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedCode ? 'Đã chép' : 'Sao chép'}</span>
+              </button>
+            </div>
+
+            {/* Khung Mã QR chống lóa hiển thị sẵn */}
+            <div className="bg-slate-50 px-4 py-4 border-b border-slate-100 flex flex-col items-center gap-2.5 text-center">
+              <div
+                aria-label={`Mã QR ${confirmedOrder.code}`}
+                className="w-36 h-36 bg-white p-2 rounded-2xl border-2 border-slate-900 shadow-xs flex items-center justify-center relative"
+              >
+                {confirmedOrder.qrCodeBase64 ? (
+                  <img
+                    src={
+                      confirmedOrder.qrCodeBase64.startsWith('data:')
+                        ? confirmedOrder.qrCodeBase64
+                        : `data:image/png;base64,${confirmedOrder.qrCodeBase64}`
+                    }
+                    alt={`Mã QR ${confirmedOrder.code}`}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <svg className="w-full h-full text-slate-900" viewBox="0 0 100 100" fill="currentColor">
+                    <rect x="5" y="5" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="6" rx="3" />
+                    <rect x="12" y="12" width="14" height="14" />
+                    <rect x="67" y="5" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="6" rx="3" />
+                    <rect x="74" y="12" width="14" height="14" />
+                    <rect x="5" y="67" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="6" rx="3" />
+                    <rect x="12" y="74" width="14" height="14" />
+                    <rect x="42" y="42" width="16" height="16" fill={isReturn ? '#1d4ed8' : '#00666B'} />
+                    <rect x="38" y="12" width="8" height="8" />
+                    <rect x="65" y="40" width="8" height="8" />
+                    <rect x="40" y="68" width="8" height="8" />
+                    <rect x="70" y="66" width="10" height="8" />
+                  </svg>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsQrExpanded(true)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Expand className="w-3.5 h-3.5" />
+                  <span>Phóng to mã QR quét quầy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadScheduleIcs({
+                      code: confirmedOrder.code,
+                      summary: `${isReturn ? 'Tra sach' : 'Nhan sach'} Thu vien UTH (${confirmedOrder.code})`,
+                      description: `Ma: ${confirmedOrder.code} - ${confirmedOrder.books.length} tai lieu`,
+                      location: confirmedOrder.campus,
+                      isoDate: confirmedOrder.isoDate,
+                    });
+                    if (onShowToast) onShowToast(`Đã tải lịch hẹn ${confirmedOrder.code} (.ics)!`);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-teal-50 text-[#00666b] border border-teal-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Lưu lịch (.ics)</span>
+                </button>
               </div>
             </div>
 
@@ -279,6 +488,12 @@ export default function CheckoutSchedulePageMobile({
             Quay lại danh sách
           </button>
         </main>
+
+        <ReturnQrModal
+          isOpen={isQrExpanded}
+          onClose={() => setIsQrExpanded(false)}
+          order={confirmedOrder}
+        />
       </div>
     );
   }
@@ -309,7 +524,7 @@ export default function CheckoutSchedulePageMobile({
       </header>
 
       {/* Nội dung cuộn */}
-      <main className="flex-1 overflow-y-auto p-4 pb-32 space-y-4 max-w-lg mx-auto w-full">
+      <main className="flex-1 p-4 pb-32 space-y-4 max-w-lg mx-auto w-full">
 
         {/* ── 1. Giỏ sách / sách trả ── */}
         <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -380,7 +595,7 @@ export default function CheckoutSchedulePageMobile({
                 <button
                   key={campus.id}
                   type="button"
-                  onClick={() => setSelectedCampus(campus.id)}
+                  onClick={() => handleSelectCampus(campus.id)}
                   className={`w-full text-left p-3.5 rounded-2xl border flex items-center gap-3 transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-teal-50 border-[#00666b] ring-2 ring-[#00666b]/15 shadow-xs'
@@ -430,39 +645,58 @@ export default function CheckoutSchedulePageMobile({
 
         {/* ── 3. Chọn ngày hẹn ── */}
         <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#00666b]" />
               Ngày hẹn {isReturn ? 'trả' : 'nhận'} sách
             </h2>
-            {!isReturn && (
+            {!isReturn ? (
               <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
                 Tối đa 48h (BR05)
               </span>
-            )}
+            ) : maxReturnDateInfo.vi ? (
+              <span className="text-[10px] text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                Tối đa {maxReturnDateInfo.vi} (BR06)
+              </span>
+            ) : null}
           </div>
 
           {/* Datepicker ngày */}
           <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+            <label
+              htmlFor="checkout-schedule-date"
+              className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5"
+            >
               <Calendar className="w-3.5 h-3.5 text-[#00666b]" />
               Ngày hẹn:
             </label>
             <input
+              id="checkout-schedule-date"
               type="date"
-              value={pickupDate}
-              min={getTomorrow()}
-              max={!isReturn ? getMaxDate() : undefined}
+              value={effectivePickupDate}
+              min={todayIso}
+              max={
+                isReturn
+                  ? maxReturnDateInfo.iso && maxReturnDateInfo.iso >= todayIso
+                    ? maxReturnDateInfo.iso
+                    : undefined
+                  : maxPickupIso
+              }
               onChange={(e) => setPickupDate(e.target.value)}
               required
               className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#00666b] focus:ring-2 focus:ring-[#00666b]/20 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-semibold cursor-pointer transition-all"
             />
-            {!isReturn && (
+            {!isReturn ? (
               <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
                 <Info className="w-3 h-3 shrink-0" />
-                Chỉ hẹn được trong vòng 48h (BR05). Hủy tự động nếu không đến lấy.
+                Đặt lịch trong vòng 7 ngày tới; đơn giữ quầy 48h kể từ giờ hẹn (BR05).
               </p>
-            )}
+            ) : maxReturnDateInfo.vi ? (
+              <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1 mt-0.5">
+                <Info className="w-3 h-3 shrink-0" />
+                Theo quy định BR06, ngày hẹn trả sớm không được vượt quá hạn trả {maxReturnDateInfo.vi}.
+              </p>
+            ) : null}
           </div>
 
           {/* Chọn khung giờ tiếp nhận */}
@@ -547,7 +781,7 @@ export default function CheckoutSchedulePageMobile({
                   • <strong>Bảo lưu đơn (BR05):</strong> Hủy tự động & phục hồi kho sau 48h không đến lấy.
                 </li>
                 <li>
-                  • <strong>Gia hạn (BR03):</strong> Tối đa 1 lần (+7 ngày) trực tuyến trên hệ thống.
+                  • <strong>Gia hạn (BR03):</strong> Tối đa 2 lần (+7 ngày/lần) trực tuyến trên hệ thống.
                 </li>
               </>
             ) : (
@@ -567,6 +801,19 @@ export default function CheckoutSchedulePageMobile({
         </section>
       </main>
 
+      {/* Nút Lên đầu trang (Back-to-Top) */}
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="fixed bottom-32 right-4 z-30 w-10 h-10 rounded-full bg-[#00666b]/95 hover:bg-[#005155] text-white shadow-lg border border-white/30 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+          aria-label="Lên đầu trang"
+          title="Lên đầu trang"
+        >
+          <ArrowUp className="w-4 h-4" />
+        </button>
+      )}
+
       {/* ── Sticky Bottom CTA ── */}
       <div
         className="fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(0,0,0,0.08)] px-4 py-3 max-w-lg mx-auto"
@@ -576,12 +823,20 @@ export default function CheckoutSchedulePageMobile({
         {bookCount > 0 && (
           <div className="flex items-center justify-between text-[11px] text-slate-500 mb-2.5 px-0.5">
             <span>
-              <strong className="text-slate-800">{campusObj.code}</strong> · {formatDate(pickupDate)} · {slotObj.time}
+              <strong className="text-slate-800">{campusObj.code}</strong> · {formatDate(effectivePickupDate)} · {slotObj.time}
             </span>
             <span>
               <strong className="text-[#00666b]">{bookCount}</strong> tài liệu
             </span>
           </div>
+        )}
+
+        {/* Cảnh báo lỗi nghiệp vụ nếu có */}
+        {errorMessage && (
+          <p className="text-[11px] text-center text-rose-600 font-semibold mb-2 flex items-center justify-center gap-1">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{errorMessage}</span>
+          </p>
         )}
 
         {/* Nút CTA chính */}

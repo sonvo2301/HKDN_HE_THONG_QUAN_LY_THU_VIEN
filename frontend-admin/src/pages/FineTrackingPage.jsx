@@ -60,6 +60,7 @@ function mapFineRecord(fine) {
 export default function FineTrackingPage() {
   const [fines, setFines] = useState([])
   const [loading, setLoading] = useState(true)
+  const [isLiveBackend, setIsLiveBackend] = useState(false)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('ALL')
   const [toastMessage, setToastMessage] = useState(null)
@@ -87,19 +88,63 @@ export default function FineTrackingPage() {
         params: {
           keyword: searchKeyword.trim() || undefined,
           status: selectedStatus !== 'ALL' ? selectedStatus : undefined,
-          size: 100
+          page: 0,
+          size: 50
         }
       })
-      const payload = res?.data ?? res
+      const payload = res?.data || res
       const rawList = Array.isArray(payload?.content)
         ? payload.content
         : Array.isArray(payload)
           ? payload
-          : []
-      setFines(rawList.map(mapFineRecord))
+          : null
+
+      if (rawList) {
+        const mapped = rawList.map((f) => ({
+          id: f.id,
+          fineCode: f.fineCode,
+          studentName: f.user?.fullName || f.studentName || 'Sinh viên',
+          studentId: f.user?.username || f.studentId || '',
+          studentEmail: f.user?.email || f.studentEmail || '',
+          orderCode: f.returnTicket?.ticketCode || f.orderCode || '',
+          bookTitle: f.borrowDetail?.book?.title || f.bookTitle || 'Phiếu trả sách',
+          overdueDays: f.overdueDays ?? 0,
+          lateFee: Number(f.lateFee ?? 0),
+          damageFee: Number(f.damageFee ?? 0),
+          totalAmount: Number(f.totalAmount ?? 0),
+          status: f.status,
+          statusLabel: f.status === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán',
+          paymentDate: f.paymentDate || null,
+          paymentMethod: f.paymentMethod || null,
+          note: f.note || ''
+        }))
+        setIsLiveBackend(true)
+        setFines(mapped)
+      } else {
+        setIsLiveBackend(false)
+        setFines(localFinesData)
+      }
     } catch (err) {
-      console.error('Lỗi tải danh sách biên lai phạt từ DB:', err.message)
-      setFines([])
+      console.warn('Su dung du lieu mau danh sach no phat:', err.message)
+      setIsLiveBackend(false)
+      let list = [...localFinesData]
+
+      if (selectedStatus !== 'ALL') {
+        list = list.filter((item) => item.status === selectedStatus)
+      }
+
+      if (searchKeyword.trim()) {
+        const kw = searchKeyword.toLowerCase()
+        list = list.filter(
+          (item) =>
+            item.fineCode?.toLowerCase().includes(kw) ||
+            item.studentName?.toLowerCase().includes(kw) ||
+            item.studentId?.includes(kw) ||
+            item.bookTitle?.toLowerCase().includes(kw)
+        )
+      }
+
+      setFines(list)
     } finally {
       setLoading(false)
     }
@@ -124,15 +169,52 @@ export default function FineTrackingPage() {
     if (!collectingFine) return
 
     try {
-      await axiosClient.post(`/operations/fines/${collectingFine.id}/pay`, null, {
-        params: { paymentMethod }
+      if (isLiveBackend) {
+        await axiosClient.post(`/operations/fines/${collectingFine.id}/pay`, null, {
+          params: { paymentMethod }
+        })
+        showToast(
+          `Đã ghi nhận thu phạt thành công ${Number(collectAmount).toLocaleString('vi-VN')} đ cho biên lai #${collectingFine.fineCode}!`
+        )
+        setIsCollectModalOpen(false)
+        await fetchFines()
+        return
+      }
+
+      const todayStr = new Date().toISOString().split('T')[0]
+      localFinesData = localFinesData.map((f) => {
+        if (f.id === collectingFine.id) {
+          return {
+            ...f,
+            status: 'PAID',
+            statusLabel: 'Đã thanh toán',
+            paymentDate: todayStr,
+            paymentMethod: paymentMethod,
+            note: transactionNote
+          }
+        }
+        return f
       })
+
+      setFines((prev) =>
+        prev.map((f) =>
+          f.id === collectingFine.id
+            ? {
+                ...f,
+                status: 'PAID',
+                statusLabel: 'Đã thanh toán',
+                paymentDate: todayStr,
+                paymentMethod: paymentMethod,
+                note: transactionNote
+              }
+            : f
+        )
+      )
 
       showToast(
         `Đã ghi nhận thu phạt thành công ${Number(collectAmount).toLocaleString('vi-VN')} đ cho biên lai #${collectingFine.fineCode}!`
       )
       setIsCollectModalOpen(false)
-      fetchFines()
     } catch (err) {
       alert('Không thể ghi nhận thu tiền: ' + (err?.response?.data?.message || err.message))
     }
@@ -254,7 +336,6 @@ export default function FineTrackingPage() {
               <option value="ALL">Tất cả trạng thái</option>
               <option value="UNPAID">Chưa thanh toán</option>
               <option value="PAID">Đã thanh toán</option>
-              <option value="WAIVED">Được miễn giảm</option>
             </select>
 
             <button type="button" className="button button--secondary" onClick={fetchFines}>

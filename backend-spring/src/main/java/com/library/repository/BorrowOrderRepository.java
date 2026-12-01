@@ -28,7 +28,7 @@ public interface BorrowOrderRepository extends JpaRepository<BorrowOrder, Long> 
 
     boolean existsByOrderCode(String orderCode);
 
-    @EntityGraph(attributePaths = {"borrowDetails", "borrowDetails.book"})
+    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book"})
     List<BorrowOrder> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     Page<BorrowOrder> findByUserId(Long userId, Pageable pageable);
