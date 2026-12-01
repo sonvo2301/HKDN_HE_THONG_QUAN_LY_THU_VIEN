@@ -76,6 +76,23 @@ export default function BookListPage({
   // State nội bộ làm fallback khi không truyền prop từ ngoài
   const [books, setBooks] = useState(propBooks || mockPCBooks);
   const [isLoading, setIsLoading] = useState(!propBooks);
+  const [categoryStats, setCategoryStats] = useState(null);
+
+  useEffect(() => {
+    if (typeof bookApi?.getCategoryStats !== 'function') return;
+    let cancelled = false;
+    bookApi
+      .getCategoryStats()
+      .then((res) => {
+        if (!cancelled && res && Array.isArray(res.items) && res.items.length > 0) {
+          setCategoryStats(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Kết nối API động bookApi.getBooks() + Fallback mượt mà
   useEffect(() => {
@@ -194,6 +211,21 @@ export default function BookListPage({
 
   // Danh mục chuyên ngành UTH kèm số lượng sách tương ứng
   const categories = useMemo(() => {
+    if (categoryStats?.items?.length > 0) {
+      return [
+        {
+          id: 'ALL',
+          label: 'Tất cả',
+          ...(categoryStats.hasCounts ? { count: categoryStats.totalCount } : {}),
+        },
+        ...categoryStats.items.map((item) => ({
+          id: item.category,
+          label: item.category,
+          ...(item.count !== undefined ? { count: item.count } : {}),
+        })),
+      ];
+    }
+
     return [
       { id: 'ALL', label: 'Tất cả', count: books.length },
       {
@@ -217,7 +249,7 @@ export default function BookListPage({
         count: books.filter((b) => b.category === 'NGOẠI NGỮ').length,
       },
     ];
-  }, [books]);
+  }, [categoryStats, books]);
 
   // Đếm số tiêu chí lọc nâng cao đang bật
   const activeFilterCount = useMemo(() => {

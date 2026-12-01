@@ -114,6 +114,7 @@ export default function FilterSidebarPC({
               <button
                 key={catKey}
                 type="button"
+                title={cat.label}
                 onClick={() => onSelectCategory && onSelectCategory(catKey)}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                   isSelected

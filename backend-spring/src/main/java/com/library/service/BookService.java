@@ -98,6 +98,21 @@ public class BookService {
     }
 
     /**
+     * Thống kê số lượng đầu sách theo từng chuyên ngành trong kho
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getCategoryStats() {
+        return bookRepository.countBooksByCategory().stream()
+                .map(row -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("category", String.valueOf(row[0]));
+                    item.put("count", ((Number) row[1]).longValue());
+                    return item;
+                })
+                .toList();
+    }
+
+    /**
      * Lấy danh sách toàn bộ mã kệ sách (ShelfLocation) kèm mô tả vị trí tầng/khu
      */
     public List<Map<String, String>> getAllShelfLocations() {

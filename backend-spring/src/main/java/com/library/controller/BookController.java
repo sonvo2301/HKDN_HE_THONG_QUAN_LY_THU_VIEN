@@ -66,6 +66,15 @@ public class BookController {
     }
 
     /**
+     * Thống kê số lượng đầu sách theo từng chuyên ngành trong thư viện
+     */
+    @GetMapping("/categories/stats")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getCategoryStats() {
+        List<Map<String, Object>> stats = bookService.getCategoryStats();
+        return ResponseEntity.ok(ApiResponse.success("Thống kê số lượng sách theo chuyên ngành", stats));
+    }
+
+    /**
      * Lấy danh sách toàn bộ mã kệ sách (ShelfLocation) kèm mô tả vị trí tầng/khu
      */
     @GetMapping("/shelves")

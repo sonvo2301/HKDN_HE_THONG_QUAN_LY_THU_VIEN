@@ -62,6 +62,9 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     @Query("SELECT DISTINCT b.category FROM Book b WHERE b.category IS NOT NULL ORDER BY b.category ASC")
     List<String> findAllCategories();
 
+    @Query("SELECT b.category, COUNT(b) FROM Book b WHERE b.category IS NOT NULL AND TRIM(b.category) <> '' GROUP BY b.category ORDER BY b.category ASC")
+    List<Object[]> countBooksByCategory();
+
     @Query("SELECT COALESCE(SUM(b.totalQuantity), 0) FROM Book b")
     long sumTotalQuantity();
 

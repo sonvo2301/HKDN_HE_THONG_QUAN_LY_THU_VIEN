@@ -162,6 +162,23 @@ export default function BookListPage({
   const [liveBooks, setLiveBooks] = useState(null);
   const [liveTotalElements, setLiveTotalElements] = useState(null);
   const [isLoadingApi, setIsLoadingApi] = useState(false);
+  const [categoryStats, setCategoryStats] = useState(null);
+
+  useEffect(() => {
+    if (typeof bookApi?.getCategoryStats !== 'function') return;
+    let active = true;
+    bookApi
+      .getCategoryStats()
+      .then((res) => {
+        if (active && res && Array.isArray(res.items) && res.items.length > 0) {
+          setCategoryStats(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -213,8 +230,25 @@ export default function BookListPage({
     };
   }, [searchQuery, selectedCategory, onlyAvailable, currentPage, pageSize, sortBy]);
 
-  // Danh mục thống kê từ kho sách
+  // Danh mục thống kê toàn bộ chuyên ngành từ Backend (fallback sang books prop khi offline/test)
   const categories = useMemo(() => {
+    if (categoryStats?.items?.length > 0) {
+      return [
+        {
+          id: 'ALL',
+          key: 'ALL',
+          label: 'Tất cả chuyên ngành',
+          ...(categoryStats.hasCounts ? { count: categoryStats.totalCount } : {}),
+        },
+        ...categoryStats.items.map((item) => ({
+          id: item.category,
+          key: item.category,
+          label: item.category,
+          ...(item.count !== undefined ? { count: item.count } : {}),
+        })),
+      ];
+    }
+
     const rawCategories = Array.from(new Set(books.map((b) => b.category).filter(Boolean)));
     return [
       { id: 'ALL', key: 'ALL', label: 'Tất cả chuyên ngành', count: books.length },
@@ -225,7 +259,7 @@ export default function BookListPage({
         count: books.filter((b) => b.category === cat).length,
       })),
     ];
-  }, [books]);
+  }, [categoryStats, books]);
 
   // Bộ lọc danh mục sách kết hợp AI & Fuzzy Matching (Phương án 1)
   const filteredBooks = useMemo(() => {
@@ -403,7 +437,9 @@ export default function BookListPage({
           <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap relative z-10">
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-teal-200/80">Tài liệu</span>
-              <span className="text-sm font-black text-white font-mono">{books.length} đầu sách</span>
+              <span className="text-sm font-black text-white font-mono">
+                {(categoryStats?.totalCount ?? (!hasActiveFilters && liveTotalElements ? liveTotalElements : books.length)).toLocaleString('vi-VN')} đầu sách
+              </span>
             </div>
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-teal-200/80">Mạng lưới</span>

@@ -2,6 +2,21 @@ import axiosClient from './axiosClient';
 import mockPCBooks from '../mockPCBooks.json';
 import { matchBookSmart } from './aiSearchService';
 
+const DEFAULT_UTH_CATEGORIES = [
+  'Công nghệ thông tin',
+  'Kỹ thuật điện, Điện tử & Tự động hóa',
+  'Kỹ thuật cơ khí & Ô tô - Tàu thủy',
+  'Logistics & Quản lý chuỗi cung ứng',
+  'Kinh tế vận tải & Khai thác vận tải',
+  'Hàng hải & Khoa học hàng hải',
+  'Công trình giao thông & Xây dựng',
+  'Kinh tế xây dựng & Quản lý dự án',
+  'Kỹ thuật & Quản lý môi trường',
+  'Khoa học cơ bản & Tài liệu khác',
+  'Ngoại ngữ & Kỹ năng xã hội',
+  'Lý luận chính trị & Pháp luật',
+];
+
 /**
  * Service API Kho Sách & Giáo Trình Học Thuật UTH (TV3 - Desktop & Mobile)
  * Kết nối REST API sang Spring Boot (/api/books):
@@ -197,10 +212,53 @@ export const bookApi = {
     } catch (error) {
       console.warn('[bookApi.getCategories] Dùng mock categories:', error.message);
       const uniqueCats = Array.from(new Set(mockPCBooks.map((b) => b.category).filter(Boolean)));
-      return uniqueCats.length > 0
-        ? uniqueCats
-        : ['CÔNG NGHỆ THÔNG TIN', 'KINH TẾ', 'LOGISTICS & VẬN TẢI', 'NGOẠI NGỮ'];
+      return uniqueCats.length > 0 ? uniqueCats : DEFAULT_UTH_CATEGORIES;
     }
+  },
+
+  /**
+   * Lấy thống kê số lượng sách theo toàn bộ chuyên ngành từ Backend (/api/books/categories/stats)
+   * Fallback lần lượt sang /api/books/categories rồi danh sách 12 chuyên ngành chuẩn UTH
+   */
+  async getCategoryStats() {
+    try {
+      const response = await axiosClient.get('/books/categories/stats');
+      const items = response?.data || response;
+      if (Array.isArray(items) && items.length > 0) {
+        const normalized = items
+          .filter((item) => item && item.category)
+          .map((item) => ({
+            category: item.category,
+            count: Number(item.count) || 0,
+          }));
+        if (normalized.length > 0) {
+          const totalCount = normalized.reduce((sum, item) => sum + item.count, 0);
+          return { items: normalized, totalCount, hasCounts: true };
+        }
+      }
+    } catch (error) {
+      console.warn('[bookApi.getCategoryStats] Không lấy được stats, chuyển sang /books/categories:', error.message);
+    }
+
+    try {
+      const response = await axiosClient.get('/books/categories');
+      const list = response?.data || response;
+      if (Array.isArray(list) && list.length > 0) {
+        return {
+          items: list.filter(Boolean).map((category) => ({ category })),
+          totalCount: undefined,
+          hasCounts: false,
+        };
+      }
+    } catch (error) {
+      console.warn('[bookApi.getCategoryStats] Dùng danh sách chuyên ngành chuẩn UTH:', error.message);
+    }
+
+    return {
+      items: DEFAULT_UTH_CATEGORIES.map((category) => ({ category })),
+      totalCount: undefined,
+      hasCounts: false,
+    };
   },
 
   /**
