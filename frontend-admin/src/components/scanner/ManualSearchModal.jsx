@@ -103,7 +103,12 @@ export default function ManualSearchModal({
         await onConfirmOrder(order, manualReason)
       } else {
         // Neu khong truyen onConfirmOrder thi tu dong cap nhat theo trang thai hien tai
-        if (order.status === 'READY_FOR_PICKUP' || order.status === 'PENDING') {
+        if (
+          order.status === 'READY_FOR_PICKUP' ||
+          order.status === 'PENDING' ||
+          order.status === 'NEW' ||
+          order.status === 'PROCESSING'
+        ) {
           await orderApi.handoverBooks(order.id, `Xác thực thủ công: ${manualReason}`)
         } else if (order.status === 'BORROWED' || order.status === 'OVERDUE') {
           await orderApi.returnBooks(order.id, `Xác thực thủ công: ${manualReason}`)
@@ -282,7 +287,8 @@ export default function ManualSearchModal({
               { id: 'ALL', label: 'Tất cả trạng thái' },
               { id: 'READY_FOR_PICKUP', label: 'Sẵn sàng lấy sách' },
               { id: 'BORROWED', label: 'Đang mượn (Trả sách)' },
-              { id: 'PENDING', label: 'Chờ soạn sách' },
+              { id: 'NEW', label: 'Chờ soạn sách' },
+              { id: 'PROCESSING', label: 'Đang gom sách' },
               { id: 'OVERDUE', label: 'Quá hạn' }
             ].map((tab) => (
               <button
@@ -594,16 +600,25 @@ export default function ManualSearchModal({
                 style={{
                   fontSize: '12px',
                   background:
-                    selectedOrder.status === 'READY_FOR_PICKUP' || selectedOrder.status === 'PENDING'
+                    selectedOrder.status === 'READY_FOR_PICKUP' ||
+                    selectedOrder.status === 'PENDING' ||
+                    selectedOrder.status === 'NEW' ||
+                    selectedOrder.status === 'PROCESSING'
                       ? '#16a34a'
                       : '#2563eb',
                   borderColor:
-                    selectedOrder.status === 'READY_FOR_PICKUP' || selectedOrder.status === 'PENDING'
+                    selectedOrder.status === 'READY_FOR_PICKUP' ||
+                    selectedOrder.status === 'PENDING' ||
+                    selectedOrder.status === 'NEW' ||
+                    selectedOrder.status === 'PROCESSING'
                       ? '#16a34a'
                       : '#2563eb'
                 }}
               >
-                {selectedOrder.status === 'READY_FOR_PICKUP' || selectedOrder.status === 'PENDING'
+                {selectedOrder.status === 'READY_FOR_PICKUP' ||
+                selectedOrder.status === 'PENDING' ||
+                selectedOrder.status === 'NEW' ||
+                selectedOrder.status === 'PROCESSING'
                   ? 'Xác nhận bàn giao sách'
                   : 'Xác nhận nhận trả sách'}
               </button>

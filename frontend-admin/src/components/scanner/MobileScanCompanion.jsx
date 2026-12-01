@@ -1,21 +1,12 @@
-import { useEffect, useRef, useState, useId } from 'react'
+import { useRef, useState, useId } from 'react'
 import {
-  AlertCircle,
-  Barcode,
-  Camera,
-  Check,
-  CheckCircle2,
-  Clock,
-  Flashlight,
   History,
-  QrCode,
-  RotateCw,
   Send,
   Volume2,
-  VolumeX,
-  X
+  VolumeX
 } from 'lucide-react'
 import scanApi from '../../services/scanApi'
+import Html5QrScanner from './Html5QrScanner'
 
 /*
   Component MobileScanCompanion
@@ -24,19 +15,14 @@ import scanApi from '../../services/scanApi'
   tu dong gui ket qua quet ve phien lam viec tren laptop qua scanApi va WebSocket.
 */
 export default function MobileScanCompanion({ sessionToken, onScanSuccess, stationInfo }) {
-  const [scanning, setScanning] = useState(true)
   const [manualCode, setManualCode] = useState('')
   const [scanHistory, setScanHistory] = useState([])
   const [soundEnabled, setSoundEnabled] = useState(true)
-  const [torchOn, setTorchOn] = useState(false)
-  const [facingMode, setFacingMode] = useState('environment') /* 'environment' (cam sau) hoac 'user' (cam truoc) */
   const [lastScanned, setLastScanned] = useState(null)
   const [sending, setSending] = useState(false)
   const [toastMessage, setToastMessage] = useState(null)
   const manualInputId = useId()
-
-  const videoRef = useRef(null)
-  const streamRef = useRef(null)
+  const lastTransmittedRef = useRef({ code: '', time: 0 })
 
   /* Phat am thanh bip ngan khi quet thanh cong */
   function playBeep() {
@@ -76,9 +62,18 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
   }
 
   /* Gui ma quet toi may tinh tram quay */
-  async function transmitCode(codeToTransmit) {
+  async function transmitCode(codeToTransmit, { bypassCooldown = false } = {}) {
     if (!codeToTransmit || !codeToTransmit.trim()) return
     const cleanCode = codeToTransmit.trim()
+    const now = Date.now()
+    if (
+      !bypassCooldown &&
+      lastTransmittedRef.current.code === cleanCode &&
+      now - lastTransmittedRef.current.time < 2500
+    ) {
+      return
+    }
+    lastTransmittedRef.current = { code: cleanCode, time: now }
 
     setSending(true)
     playBeep()
@@ -86,9 +81,13 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
 
     let detectedType = 'UNKNOWN'
     const upper = cleanCode.toUpperCase()
-    if (upper.startsWith('OD-') || upper.startsWith('ORD-')) detectedType = 'BORROW_ORDER'
-    else if (upper.startsWith('RT-') || upper.startsWith('RET-')) detectedType = 'RETURN_TICKET'
-    else if (upper.startsWith('UTH-') || upper.startsWith('BK-')) detectedType = 'BOOK_BARCODE'
+    if (upper.startsWith('OD-') || upper.startsWith('ORD-') || upper.includes('BORROW|')) {
+      detectedType = 'BORROW_ORDER'
+    } else if (upper.startsWith('RT-') || upper.startsWith('RET-') || upper.includes('RETURN')) {
+      detectedType = 'RETURN_TICKET'
+    } else if (upper.startsWith('UTH-') || upper.startsWith('BK-')) {
+      detectedType = 'BOOK_BARCODE'
+    }
 
     const scanRecord = {
       id: Date.now(),
@@ -117,7 +116,7 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
   function handleManualSubmit(e) {
     e?.preventDefault()
     if (!manualCode.trim()) return
-    transmitCode(manualCode)
+    transmitCode(manualCode, { bypassCooldown: true })
     setManualCode('')
   }
 
@@ -152,140 +151,43 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
         </div>
       )}
 
-      {/* Khung ngam camera quet ma tren dien thoai */}
-      <div
-        className="card"
-        style={{
-          padding: '0',
-          overflow: 'hidden',
-          background: '#0f172a',
-          borderRadius: '16px',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.25)'
-        }}
-      >
+      {/* Khung quet camera thuc te va am thanh phan hoi */}
+      <div className="card" style={{ padding: '12px' }}>
         <div
           style={{
-            position: 'relative',
-            width: '100%',
-            height: '240px',
-            background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden'
+            justifyContent: 'space-between',
+            marginBottom: '10px'
           }}
         >
-          {/* Hieu ung khung ngam ngam laser do tim ma */}
-          <div
-            style={{
-              position: 'relative',
-              width: '180px',
-              height: '180px',
-              border: '2px solid rgba(59, 130, 246, 0.5)',
-              borderRadius: '16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
+          <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>
+            Camera tay quét không dây
+          </span>
+          <button
+            type="button"
+            className="button button--secondary"
+            style={{ fontSize: '11px', padding: '4px 10px' }}
+            onClick={() => setSoundEnabled((v) => !v)}
           >
-            {/* 4 goc khung ngam */}
-            <span style={{ position: 'absolute', top: '-2px', left: '-2px', width: '20px', height: '20px', borderTop: '3px solid #38bdf8', borderLeft: '3px solid #38bdf8', borderTopLeftRadius: '12px' }} />
-            <span style={{ position: 'absolute', top: '-2px', right: '-2px', width: '20px', height: '20px', borderTop: '3px solid #38bdf8', borderRight: '3px solid #38bdf8', borderTopRightRadius: '12px' }} />
-            <span style={{ position: 'absolute', bottom: '-2px', left: '-2px', width: '20px', height: '20px', borderBottom: '3px solid #38bdf8', borderLeft: '3px solid #38bdf8', borderBottomLeftRadius: '12px' }} />
-            <span style={{ position: 'absolute', bottom: '-2px', right: '-2px', width: '20px', height: '20px', borderBottom: '3px solid #38bdf8', borderRight: '3px solid #38bdf8', borderBottomRightRadius: '12px' }} />
-
-            {/* Tia laser quet chay len xuong */}
-            <div
-              style={{
-                position: 'absolute',
-                left: '6px',
-                right: '6px',
-                height: '2px',
-                background: '#38bdf8',
-                boxShadow: '0 0 10px #38bdf8, 0 0 20px #38bdf8',
-                animation: 'scanLaser 2.2s infinite ease-in-out'
-              }}
-            />
-
-            <Camera size={38} color="rgba(255,255,255,0.25)" />
-          </div>
-
-          {/* Thanh cong cu dieu khien camera tren dau */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '12px',
-              left: '12px',
-              right: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              zIndex: 10
-            }}
-          >
-            <div
-              style={{
-                padding: '4px 10px',
-                background: 'rgba(0,0,0,0.6)',
-                borderRadius: '12px',
-                color: '#38bdf8',
-                fontSize: '11px',
-                fontWeight: 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#22c55e' }} />
-              Camera đang hoạt động
-            </div>
-
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <button
-                type="button"
-                className="icon-button"
-                style={{ background: 'rgba(0,0,0,0.6)', color: 'white', width: '32px', height: '32px' }}
-                onClick={() => setSoundEnabled((v) => !v)}
-                title={soundEnabled ? 'Tắt tiếng bip' : 'Bật tiếng bip'}
-              >
-                {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-              </button>
-
-              <button
-                type="button"
-                className="icon-button"
-                style={{
-                  background: torchOn ? '#f59e0b' : 'rgba(0,0,0,0.6)',
-                  color: 'white',
-                  width: '32px',
-                  height: '32px'
-                }}
-                onClick={() => setTorchOn((v) => !v)}
-                title="Bật/Tắt đèn pin"
-              >
-                <Flashlight size={16} />
-              </button>
-
-              <button
-                type="button"
-                className="icon-button"
-                style={{ background: 'rgba(0,0,0,0.6)', color: 'white', width: '32px', height: '32px' }}
-                onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-                title="Đổi camera trước/sau"
-              >
-                <RotateCw size={16} />
-              </button>
-            </div>
-          </div>
+            {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            {soundEnabled ? 'Bật tiếng bip' : 'Tắt tiếng bip'}
+          </button>
         </div>
+
+        <Html5QrScanner
+          onScanSuccess={(decodedText) => transmitCode(decodedText)}
+          qrbox={200}
+        />
 
         {/* Ma vua quet gan nhat */}
         {lastScanned && (
           <div
             style={{
-              padding: '12px 16px',
+              marginTop: '12px',
+              padding: '10px 14px',
               background: '#1e293b',
-              borderTop: '1px solid #334155',
+              borderRadius: '10px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between'
@@ -354,7 +256,7 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
                 type="button"
                 className="button button--secondary"
                 style={{ fontSize: '10px', padding: '4px 8px' }}
-                onClick={() => transmitCode(item.code)}
+                onClick={() => transmitCode(item.code, { bypassCooldown: true })}
                 disabled={sending}
               >
                 + {item.label}
@@ -416,7 +318,7 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
                     type="button"
                     className="icon-button"
                     style={{ width: '22px', height: '22px' }}
-                    onClick={() => transmitCode(item.code)}
+                    onClick={() => transmitCode(item.code, { bypassCooldown: true })}
                     title="Gửi lại mã này"
                   >
                     <Send size={11} />

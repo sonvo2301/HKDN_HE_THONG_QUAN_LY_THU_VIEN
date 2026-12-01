@@ -194,32 +194,40 @@ export default function ScanStationPage() {
     if (detectedType === 'BORROW_ORDER') {
       let matchedOrder = null
       try {
-        const list = await orderApi.getAll({ search: code })
-        if (Array.isArray(list) && list.length > 0) {
-          matchedOrder = list.find((o) => o.orderCode?.toUpperCase() === upper) || list[0]
+        if (legacyBorrowMatch && !borrowMatch) {
+          const targetId = legacyBorrowMatch[1]
+          const list = await orderApi.getAll()
+          if (Array.isArray(list) && list.length > 0) {
+            matchedOrder = list.find((o) => String(o.id) === String(targetId)) || null
+          }
+        } else {
+          const list = await orderApi.getAll({ search: code })
+          if (Array.isArray(list) && list.length > 0) {
+            matchedOrder = list.find((o) => o.orderCode?.toUpperCase() === upper) || list[0]
+          }
         }
-      } catch {
-        /* Fallback du lieu mau neu offline */
+      } catch (err) {
+        showToast(`Lỗi tra cứu đơn mượn: ${err.message}`, 'error')
+        return
+      }
+
+      if (!matchedOrder) {
+        showToast(`Không tìm thấy đơn mượn khớp với mã: ${code}`, 'error')
+        return
       }
 
       setPendingHandoverOrder({
-        orderCode: matchedOrder?.orderCode || code,
-        studentName: matchedOrder?.studentName || 'Nguyễn Văn An',
-        studentId: matchedOrder?.studentId || '2251120145',
-        phone: matchedOrder?.studentPhone || '0912345678',
-        books:
-          matchedOrder?.books?.length > 0
-            ? matchedOrder.books
-            : [
-                { title: 'Kỹ thuật lập trình Java nâng cao', shelfLocation: 'Kệ A-01-01' },
-                { title: 'Cơ sở dữ liệu và MySQL', shelfLocation: 'Kệ B-02-03' }
-              ],
-        pickupSlot: matchedOrder?.pickupDate || '09:00 - 10:30'
+        orderCode: matchedOrder.orderCode || code,
+        studentName: matchedOrder.studentName || 'Sinh viên',
+        studentId: matchedOrder.studentId || '',
+        phone: matchedOrder.studentPhone || 'Chưa cập nhật',
+        books: matchedOrder.books?.length > 0 ? matchedOrder.books : matchedOrder.items || [],
+        pickupSlot: matchedOrder.pickupDate || matchedOrder.pickupSlot || ''
       })
       setVerificationData(null)
       setHandoverSuccess(null)
-      showToast(`Đã quét đơn mượn: ${code}`, 'success')
-      recordLog(code, 'BORROW_ORDER', 'Quét đơn mượn tại quầy')
+      showToast(`Đã quét đơn mượn: ${matchedOrder.orderCode || code}`, 'success')
+      recordLog(matchedOrder.orderCode || code, 'BORROW_ORDER', 'Quét đơn mượn tại quầy')
       return
     }
 
@@ -585,13 +593,9 @@ export default function ScanStationPage() {
       <ManualSearchModal
         isOpen={isManualModalOpen}
         onClose={() => setIsManualModalOpen(false)}
-        onSelectOrder={(selected) => {
-          setIsManualModalOpen(false)
-          handleProcessScannedCode(selected.orderCode || selected.studentId || selected.id)
-        }}
         onConfirmOrder={(selected) => {
           setIsManualModalOpen(false)
-          handleProcessScannedCode(selected.orderCode || selected.studentId || selected.id)
+          handleProcessScannedCode(selected.orderCode || selected.studentId || String(selected.id))
         }}
       />
     </div>
