@@ -172,12 +172,12 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
   const [appointmentCampus, setAppointmentCampus] = useState('Cơ sở 1 - Võ Oanh (Bình Thạnh)');
   const [appointmentNote, setAppointmentNote] = useState('');
 
-  // Hạn trả tối đa được phép hẹn theo quy tắc BR06 (<= hạn trả lớn nhất của sách đã chọn)
+  // Hạn trả tối đa được phép hẹn theo quy tắc BR06 (<= hạn trả nhỏ nhất trong các sách đã chọn)
   const maxAllowedDueDate = useMemo(() => {
     const selected = loans.filter((l) => selectedBookIds.includes(l.id));
     const timestamps = selected.map((l) => l.dueTimestamp).filter(Boolean);
     if (timestamps.length === 0) return null;
-    return new Date(Math.max(...timestamps));
+    return new Date(Math.min(...timestamps));
   }, [loans, selectedBookIds]);
 
   // Tính toán số liệu thống kê nhanh
@@ -396,6 +396,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
     if (onOpenQrModal) {
       onOpenQrModal({
+        mode: 'return',
         code: returnTicketCode,
         campus: appointmentCampus,
         pickupDate: `Hẹn trả: ${appointmentDate} (${appointmentTimeSlot})`,
