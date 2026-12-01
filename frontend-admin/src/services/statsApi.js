@@ -20,29 +20,29 @@ const statsApi = {
         res = res.data
       }
 
-      const totalPhysical = res.totalPhysicalBooks ?? res.totalCopies ?? res.totalBookTitles
+      const totalPhysical = res.totalPhysicalBooks ?? res.totalCopies ?? res.totalBookTitles ?? 0
       const pendingCount = (res.newOrdersCount ?? 0) + (res.processingOrdersCount ?? 0)
-      const activeBorrows = res.activeBorrowedOrdersCount ?? res.borrowingItemsCount
+      const activeBorrows = res.activeBorrowedOrdersCount ?? res.borrowingItemsCount ?? 0
       const overdueCount = res.overdueItemsCount ?? 0
 
       return {
         totalBooks: {
-          value: totalPhysical ? Number(totalPhysical).toLocaleString('vi-VN') : '12.480',
+          value: Number(totalPhysical).toLocaleString('vi-VN'),
           change: '+4,8%',
           changeLabel: 'so với tháng trước'
         },
         pendingOrders: {
-          value: `${pendingCount || 18} đơn`,
+          value: `${pendingCount} đơn`,
           change: '+5 đơn',
           changeLabel: 'cần gom sách gấp'
         },
         activeBorrows: {
-          value: activeBorrows ? Number(activeBorrows).toLocaleString('vi-VN') : '1.240',
+          value: Number(activeBorrows).toLocaleString('vi-VN'),
           change: '+12%',
           changeLabel: 'tăng trưởng mượn'
         },
         overdueOrders: {
-          value: `${overdueCount || 6} đơn`,
+          value: `${overdueCount} đơn`,
           change: '-2 đơn',
           changeLabel: 'so với tuần trước'
         }
@@ -108,21 +108,30 @@ const statsApi = {
   */
   async getRecentOrders() {
     try {
-      let res = await axiosClient.get('/orders', { params: { limit: 5 } })
+      let res = await axiosClient.get('/borrows', { params: { page: 0, size: 5 } })
       if (res && res.data) res = res.data
       const list = Array.isArray(res) ? res : res.content || []
 
       if (list.length > 0) {
         return list.slice(0, 5).map((order) => {
-          const firstBook = order.items?.[0]?.title || 'Tài liệu mượn'
+          const firstBook =
+            order.borrowDetails?.[0]?.book?.title ||
+            order.items?.[0]?.title ||
+            order.books?.[0]?.title ||
+            'Tài liệu mượn'
           let statusClass = 'status--mới'
           if (order.status === 'READY_FOR_PICKUP') statusClass = 'status--sàng'
-          if (order.status === 'PENDING') statusClass = 'status--gom'
+          if (order.status === 'NEW' || order.status === 'PENDING' || order.status === 'PROCESSING') {
+            statusClass = 'status--gom'
+          }
           if (order.status === 'BORROWED') statusClass = 'status--giao'
+
+          const studentName = order.user?.fullName || order.studentName || 'Sinh viên'
+          const studentId = order.user?.username || order.studentId || ''
 
           return {
             id: order.orderCode || `ORD-${order.id}`,
-            student: `${order.studentName} (${order.studentId})`,
+            student: studentId ? `${studentName} (${studentId})` : studentName,
             bookTitle: firstBook,
             pickupTime: `${order.pickupDate || ''} ${order.pickupSlot || ''}`.trim() || 'Trong ngày',
             status: order.statusLabel || order.status,

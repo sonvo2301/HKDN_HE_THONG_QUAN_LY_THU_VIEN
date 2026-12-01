@@ -6,6 +6,7 @@ let localOrders = [...mockOrders]
 
 /* Bang anh xa nhan trang thai don muon sach */
 const statusLabels = {
+  NEW: 'Đơn mới (Chờ soạn)',
   PENDING: 'Chờ soạn sách',
   PROCESSING: 'Đang gom sách',
   READY_FOR_PICKUP: 'Sẵn sàng lấy sách',
@@ -37,21 +38,32 @@ const orderApi = {
         : Array.isArray(pageData)
           ? pageData
           : []
-      return list.map((o) => ({
-        id: o.id,
-        orderCode: o.orderCode,
-        studentName: o.user?.fullName || 'Sinh viên',
-        studentId: o.user?.username || '',
-        studentPhone: o.user?.phone || '',
-        pickupDate: o.pickupDate,
-        status: o.status,
-        statusLabel: statusLabels[o.status] || o.status,
-        books: (o.borrowDetails || []).map((d) => ({
+      return list.map((o) => {
+        const mappedItems = (o.borrowDetails || []).map((d) => ({
           id: d.book?.id,
+          bookId: d.book?.id,
           title: d.book?.title || 'Sách thư viện',
-          shelfLocation: d.book?.shelfLocation || ''
+          author: d.book?.author || '',
+          code: d.book?.documentCode || '',
+          shelfLocation: d.book?.shelfLocation || '',
+          quantity: 1
         }))
-      }))
+        return {
+          id: o.id,
+          orderCode: o.orderCode,
+          studentName: o.user?.fullName || 'Sinh viên',
+          studentId: o.user?.username || '',
+          studentEmail: o.user?.email || '',
+          studentPhone: o.user?.phone || '',
+          pickupDate: o.pickupDate,
+          dueDate: o.borrowDetails?.[0]?.dueDate || '',
+          notes: o.note || '',
+          status: o.status,
+          statusLabel: statusLabels[o.status] || o.status,
+          items: mappedItems,
+          books: mappedItems
+        }
+      })
     } catch (error) {
       console.warn('Sử dụng dữ liệu mẫu cho danh sách đơn:', error.message)
       let list = [...localOrders]
@@ -100,7 +112,10 @@ const orderApi = {
   */
   async updateStatus(id, status, notes = '') {
     try {
-      return await axiosClient.patch(`/orders/${id}/status`, { status, notes })
+      const res = await axiosClient.put(`/borrows/${id}/status`, null, {
+        params: { status }
+      })
+      return res?.data || res
     } catch (error) {
       console.warn(`Mô phỏng cập nhật trạng thái đơn #${id}:`, error.message)
       localOrders = localOrders.map((order) => {
@@ -133,7 +148,10 @@ const orderApi = {
   */
   async verifyPickupQr(orderId, studentId) {
     try {
-      return await axiosClient.post('/orders/verify-pickup', { orderId, studentId })
+      const res = await axiosClient.post('/operations/handover', null, {
+        params: { orderCode: orderId }
+      })
+      return res?.data || res
     } catch (error) {
       console.warn('Mô phỏng xác thực QR nhận sách:', error.message)
       localOrders = localOrders.map((order) => {

@@ -193,12 +193,16 @@ public class DashboardService {
                 ? request.getCode().trim()
                 : request.getDocumentCode();
 
+        String resolvedCategory = request.getCategory() != null && !request.getCategory().isBlank()
+                ? request.getCategory().trim()
+                : "Công nghệ thông tin";
+
         Book book = Book.builder()
                 .title(request.getTitle().trim())
                 .author(request.getAuthor() != null && !request.getAuthor().isBlank() ? request.getAuthor().trim() : "Chưa rõ")
-                .category(request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory().trim() : "Công nghệ thông tin")
+                .category(resolvedCategory)
                 .documentCode(docCode)
-                .shelfLocation(parseShelfLocation(request.getShelfLocation()))
+                .shelfLocation(parseShelfLocation(request.getShelfLocation(), docCode, resolvedCategory))
                 .publisher(request.getPublisher())
                 .publishYear(request.getPublishYear())
                 .description(request.getDescription())
@@ -229,7 +233,7 @@ public class DashboardService {
             book.setDocumentCode(request.getCode() != null ? request.getCode().trim() : request.getDocumentCode().trim());
         }
         if (request.getShelfLocation() != null) {
-            book.setShelfLocation(parseShelfLocation(request.getShelfLocation()));
+            book.setShelfLocation(parseShelfLocation(request.getShelfLocation(), book.getDocumentCode(), book.getCategory()));
         }
         if (request.getTotalCopies() != null || request.getTotalQuantity() != null) {
             book.setTotalQuantity(request.getTotalCopies() != null ? request.getTotalCopies() : request.getTotalQuantity());
@@ -448,17 +452,21 @@ public class DashboardService {
         return map;
     }
 
-    private ShelfLocation parseShelfLocation(String rawShelf) {
-        if (rawShelf == null || rawShelf.isBlank()) {
-            return ShelfLocation.A1;
-        }
-        String normalized = rawShelf.trim().toUpperCase();
-        for (ShelfLocation loc : ShelfLocation.values()) {
-            if (normalized.equals(loc.name()) || normalized.contains(loc.name())) {
-                return loc;
+    private ShelfLocation parseShelfLocation(String rawShelf, String documentCode, String category) {
+        if (rawShelf != null && !rawShelf.isBlank()) {
+            String normalized = rawShelf.trim().toUpperCase();
+            for (ShelfLocation loc : ShelfLocation.values()) {
+                if (normalized.equals(loc.name()) || normalized.equals(loc.getGroupCode())) {
+                    return loc;
+                }
+            }
+            for (ShelfLocation loc : ShelfLocation.values()) {
+                if (normalized.contains(loc.name())) {
+                    return loc;
+                }
             }
         }
-        return ShelfLocation.A1;
+        return ShelfLocation.resolve(documentCode, category);
     }
 
     @Data

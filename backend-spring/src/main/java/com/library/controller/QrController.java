@@ -213,6 +213,21 @@ public class QrController {
     }
 
     /*
+     * API tải file ảnh PNG mã QR từ nội dung chuỗi bất kỳ (dùng cho QR ghép đôi trạm quét).
+     */
+    @GetMapping("/image")
+    public ResponseEntity<byte[]> getQrImageFromContent(@RequestParam String content) {
+        byte[] image = qrService.generateQrFromContent(content.trim());
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.IMAGE_PNG);
+        headers.setContentLength(image.length);
+        headers.setContentDispositionFormData("inline", "qr-code.png");
+
+        return new ResponseEntity<>(image, headers, HttpStatus.OK);
+    }
+
+    /*
      * Tách chuỗi sách phân cách bằng dấu phẩy thành danh sách chuỗi.
      */
     private List<String> parseBooks(String booksParam) {

@@ -15,7 +15,7 @@ import { matchBookSmart } from './aiSearchService';
 // Hàm chuẩn hóa dữ liệu đầu sách từ Backend sang giao diện UI
 export const normalizeBook = (book) => {
   if (!book) return null;
-  const shelfLoc = book.shelfLocation || 'CS1_A1_01';
+  const shelfLoc = book.shelfLocation || 'A1';
   const inferredCampus =
     book.campusCode ||
     book.campus ||
@@ -213,10 +213,18 @@ export const bookApi = {
     } catch (error) {
       console.warn('[bookApi.getShelves] Dùng mock shelves:', error.message);
       return [
-        { code: 'CS1_A1_01', description: 'Cơ sở 1 - Tầng 1 - Kệ A1 (CNTT & Phần mềm)' },
-        { code: 'CS1_B2_03', description: 'Cơ sở 1 - Tầng 2 - Kệ B2 (Kinh tế & Quản trị)' },
-        { code: 'CS2_C1_05', description: 'Cơ sở 2 - Tầng 1 - Kệ C1 (Kỹ thuật & Cơ khí)' },
-        { code: 'CS3_D2_02', description: 'Cơ sở 3 - Tầng 2 - Kệ D2 (Logistics & Đa phương tiện)' },
+        { code: 'A1', groupCode: 'CNTT', categoryName: 'Công nghệ thông tin', description: 'Kệ A1 - Tầng 1 (Công nghệ thông tin)' },
+        { code: 'A2', groupCode: 'DDT', categoryName: 'Kỹ thuật Điện - Điện tử & Tự động hóa', description: 'Kệ A2 - Tầng 1 (Kỹ thuật Điện - Điện tử & Tự động hóa)' },
+        { code: 'A3', groupCode: 'CK', categoryName: 'Kỹ thuật Cơ khí & Động lực', description: 'Kệ A3 - Tầng 1 (Kỹ thuật Cơ khí & Động lực)' },
+        { code: 'B1', groupCode: 'LOG', categoryName: 'Logistics & Quản lý chuỗi cung ứng', description: 'Kệ B1 - Tầng 2 (Logistics & Quản lý chuỗi cung ứng)' },
+        { code: 'B2', groupCode: 'KTVT', categoryName: 'Kinh tế vận tải', description: 'Kệ B2 - Tầng 2 (Kinh tế vận tải)' },
+        { code: 'B3', groupCode: 'HH', categoryName: 'Khoa học Hàng hải', description: 'Kệ B3 - Tầng 2 (Khoa học Hàng hải)' },
+        { code: 'C1', groupCode: 'CT', categoryName: 'Công trình giao thông', description: 'Kệ C1 - Tầng 3 (Công trình giao thông)' },
+        { code: 'C2', groupCode: 'KTXD', categoryName: 'Kỹ thuật xây dựng', description: 'Kệ C2 - Tầng 3 (Kỹ thuật xây dựng)' },
+        { code: 'C3', groupCode: 'MT', categoryName: 'Kỹ thuật Môi trường', description: 'Kệ C3 - Tầng 3 (Kỹ thuật Môi trường)' },
+        { code: 'D1', groupCode: 'KHCB', categoryName: 'Khoa học cơ bản', description: 'Kệ D1 - Tầng 4 (Khoa học cơ bản)' },
+        { code: 'D2', groupCode: 'NN', categoryName: 'Ngoại ngữ', description: 'Kệ D2 - Tầng 4 (Ngoại ngữ)' },
+        { code: 'D3', groupCode: 'LLCT', categoryName: 'Lý luận chính trị & Pháp luật', description: 'Kệ D3 - Tầng 4 (Lý luận chính trị & Pháp luật)' },
       ];
     }
   },

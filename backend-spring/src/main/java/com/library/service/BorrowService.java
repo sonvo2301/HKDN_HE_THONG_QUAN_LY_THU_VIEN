@@ -143,7 +143,7 @@ public class BorrowService {
 
         // 6. Sinh mã QR Base64 cho đơn mượn và phát thông báo WebSocket thời gian thực
         String qrBase64 = "data:image/png;base64," +
-                qrService.generateBorrowQrBase64(savedOrder.getId(), currentUser.getUsername(), bookTitles);
+                qrService.generateBorrowQrBase64(savedOrder.getOrderCode(), currentUser.getUsername(), bookTitles);
 
         Map<String, Object> responseData = new LinkedHashMap<>();
         responseData.put("orderId", savedOrder.getId());

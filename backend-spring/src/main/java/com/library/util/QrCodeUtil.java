@@ -107,6 +107,18 @@ public final class QrCodeUtil {
     }
 
     /*
+     * Tạo chuỗi nội dung mã QR cho đơn mượn theo orderCode (VD: OD-20261201-1234).
+     */
+    public static String buildBorrowContent(String orderCode, String studentId, List<String> bookList, long timestamp) {
+        if (orderCode == null || orderCode.isBlank()) {
+            throw new IllegalArgumentException("orderCode không được để trống");
+        }
+        String sId = (studentId != null && !studentId.isBlank()) ? studentId.trim() : "UNKNOWN";
+        String booksStr = (bookList != null && !bookList.isEmpty()) ? String.join(";", bookList) : "NONE";
+        return String.format("BORROW|orderCode:%s|student:%s|books:%s|time:%d", orderCode.trim(), sId, booksStr, timestamp);
+    }
+
+    /*
      * Tạo chuỗi nội dung mã QR cho đơn mượn chỉ với mã đơn và sinh viên.
      */
     public static String buildBorrowContent(Long orderId, String studentId, long timestamp) {

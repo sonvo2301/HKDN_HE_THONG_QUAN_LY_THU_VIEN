@@ -195,8 +195,8 @@ VALUES
 INSERT INTO dbo.books (title, author, category, document_code, shelf_location, publisher, publish_year, total_quantity, available_quantity)
 VALUES 
 (N'Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật', N'Nguyễn Văn A', N'Công nghệ thông tin', 'IT-001', 'A1', N'ĐHQG TP.HCM', 2023, 10, 9),
-(N'Lập Trình Web với Spring Boot & React', N'Trần Thị B', N'Công nghệ thông tin', 'IT-002', 'A2', N'Bách Khoa', 2024, 8, 7),
-(N'Kỹ Thuật Giao Thông Đô Thị Hiện Đại', N'Lê Văn C', N'Kỹ thuật giao thông', 'GT-001', 'B1', N'GTVT', 2022, 5, 5);
+(N'Lập Trình Web với Spring Boot & React', N'Trần Thị B', N'Công nghệ thông tin', 'IT-002', 'A1', N'Bách Khoa', 2024, 8, 7),
+(N'Kỹ Thuật Giao Thông Đô Thị Hiện Đại', N'Lê Văn C', N'Kỹ thuật giao thông', 'GT-001', 'C1', N'GTVT', 2022, 5, 5);
 
 -- Đơn mượn sách mẫu (mã quét ORD-2026-1001, gán cho sinh viên sv2026 id=3)
 INSERT INTO dbo.borrow_orders (order_code, user_id, pickup_date, actual_pickup_date, status, note, created_at)

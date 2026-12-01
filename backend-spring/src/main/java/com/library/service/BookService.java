@@ -104,6 +104,8 @@ public class BookService {
         return Arrays.stream(ShelfLocation.values())
                 .map(shelf -> Map.of(
                         "code", shelf.name(),
+                        "groupCode", shelf.getGroupCode(),
+                        "categoryName", shelf.getCategoryName(),
                         "description", shelf.getDescription()
                 ))
                 .toList();
@@ -180,7 +182,7 @@ public class BookService {
         }
 
         if (bookRequest.getShelfLocation() == null) {
-            bookRequest.setShelfLocation(ShelfLocation.A1);
+            bookRequest.setShelfLocation(ShelfLocation.resolve(bookRequest.getDocumentCode(), bookRequest.getCategory()));
         }
 
         return bookRepository.save(bookRequest);
