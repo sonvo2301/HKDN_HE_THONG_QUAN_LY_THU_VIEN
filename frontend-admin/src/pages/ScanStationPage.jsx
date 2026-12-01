@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
@@ -44,6 +44,8 @@ export default function ScanStationPage() {
   const [isManualModalOpen, setIsManualModalOpen] = useState(false)
   const [pairedDevice, setPairedDevice] = useState(null)
   const [toastMessage, setToastMessage] = useState(null)
+  const lastSyncedScanCountRef = useRef(0)
+  const processCodeRef = useRef(null)
 
   /* Du lieu doi soat hoan tra sach */
   const [verificationData, setVerificationData] = useState(null)
@@ -111,6 +113,36 @@ export default function ScanStationPage() {
     return () => window.removeEventListener('online', handleOnline)
   }, [])
 
+  /* Dong bo du lieu quet tu xa qua API phien quet khi ghep doi khac trinh duyet/thiet bi */
+  useEffect(() => {
+    const token = pairedDevice?.sessionToken
+    if (!token) {
+      lastSyncedScanCountRef.current = 0
+      return
+    }
+
+    const pollInterval = setInterval(async () => {
+      try {
+        const session = await scanApi.getSession(token)
+        if (session?.status === 'DISCONNECTED' || session?.status === 'EXPIRED') {
+          setPairedDevice(null)
+          return
+        }
+        const count = Number(session?.totalScannedCount || 0)
+        if (count > lastSyncedScanCountRef.current && session?.lastScannedCode) {
+          lastSyncedScanCountRef.current = count
+          if (processCodeRef.current) {
+            processCodeRef.current(session.lastScannedCode, session.lastScanType)
+          }
+        }
+      } catch {
+        /* Bo qua loi polling tam thoi */
+      }
+    }, 1500)
+
+    return () => clearInterval(pollInterval)
+  }, [pairedDevice?.sessionToken])
+
   /* Xu ly ma sau khi quet qua camera hoac nhap thu cong */
   async function handleProcessScannedCode(scannedCode, suggestedType) {
     if (!scannedCode || !scannedCode.trim()) return
@@ -121,12 +153,16 @@ export default function ScanStationPage() {
     let detectedType = suggestedType || 'UNKNOWN'
     const returnMatch = rawCode.match(/(?:RT|RET|TK)-[A-Z0-9-]+/i)
     const borrowMatch = rawCode.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
+    const legacyBorrowMatch = rawCode.match(/BORROW\|orderId:(\d+)/i)
 
     if (returnMatch) {
       code = returnMatch[0].toUpperCase()
       detectedType = 'RETURN_TICKET'
     } else if (borrowMatch) {
       code = borrowMatch[0].toUpperCase()
+      detectedType = 'BORROW_ORDER'
+    } else if (legacyBorrowMatch) {
+      code = rawCode
       detectedType = 'BORROW_ORDER'
     }
     const upper = code.toUpperCase()
@@ -191,6 +227,8 @@ export default function ScanStationPage() {
     showToast(`Đã nhận diện mã: ${code}`, 'info')
     recordLog(code, 'UNKNOWN', 'Nhận diện mã vạch')
   }
+
+  processCodeRef.current = handleProcessScannedCode
 
   /* Ghi lai nhat ky quet tai quay */
   function recordLog(code, type, label) {
@@ -547,7 +585,11 @@ export default function ScanStationPage() {
       <ManualSearchModal
         isOpen={isManualModalOpen}
         onClose={() => setIsManualModalOpen(false)}
-        onSelect={(selected) => {
+        onSelectOrder={(selected) => {
+          setIsManualModalOpen(false)
+          handleProcessScannedCode(selected.orderCode || selected.studentId || selected.id)
+        }}
+        onConfirmOrder={(selected) => {
           setIsManualModalOpen(false)
           handleProcessScannedCode(selected.orderCode || selected.studentId || selected.id)
         }}

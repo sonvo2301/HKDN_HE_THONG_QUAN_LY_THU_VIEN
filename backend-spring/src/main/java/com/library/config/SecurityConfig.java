@@ -79,7 +79,7 @@ public class SecurityConfig {
             )
             .authorizeHttpRequests(auth -> auth
                 // 1. Các Endpoint công khai (Đăng nhập, Đăng ký, WebSocket STOMP, QR, Xem danh mục sách)
-                .requestMatchers("/api/auth/**").permitAll()
+                .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
                 .requestMatchers("/api/qr/**", "/api/scanner/**").permitAll()
                 .requestMatchers("/ws/**", "/ws-qr/**").permitAll()
                 .requestMatchers("/swagger.json", "/v3/api-docs/**", "/swagger-ui/**").permitAll()

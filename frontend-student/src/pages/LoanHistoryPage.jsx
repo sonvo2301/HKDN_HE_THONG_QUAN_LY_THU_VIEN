@@ -216,7 +216,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
   const handleBorrowAgain = (item) => {
     if (onBorrowAgain) {
       onBorrowAgain({
-        id: item.code,
+        id: item.bookId || item.code,
         title: item.title,
         author: item.author,
         category: item.category,

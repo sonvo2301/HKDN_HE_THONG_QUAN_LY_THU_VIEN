@@ -452,9 +452,9 @@ export default function ManualSearchModal({
                       }}
                     >
                       <div style={{ color: '#64748b', fontWeight: 600, marginBottom: '4px' }}>
-                        Tài liệu yêu cầu ({order.items?.length || 0}):
+                        Tài liệu yêu cầu ({(order.items || order.books)?.length || 0}):
                       </div>
-                      {order.items?.map((item, idx) => (
+                      {(order.items || order.books)?.map((item, idx) => (
                         <div
                           key={idx}
                           style={{

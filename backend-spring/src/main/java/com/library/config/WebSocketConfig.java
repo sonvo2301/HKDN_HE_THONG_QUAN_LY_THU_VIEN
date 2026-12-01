@@ -28,8 +28,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        // Hỗ trợ cả kết nối WebSocket thuần và SockJS fallback
-        registry.addEndpoint("/ws", "/ws-qr")
+        // Hỗ trợ cả kết nối WebSocket thuần (/ws-raw) và SockJS fallback (/ws, /ws-qr)
+        registry.addEndpoint("/ws-raw")
                 .setAllowedOriginPatterns("*");
 
         registry.addEndpoint("/ws", "/ws-qr")

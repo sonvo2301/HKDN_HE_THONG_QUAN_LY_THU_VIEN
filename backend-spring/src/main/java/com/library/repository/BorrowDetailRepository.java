@@ -77,8 +77,10 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
     /**
      * Thống kê Top các đầu sách được mượn nhiều nhất cho Dashboard Admin/Thủ thư
      */
-    @Query("SELECT bd.book, COUNT(bd) AS borrowCount FROM BorrowDetail bd " +
-           "GROUP BY bd.book ORDER BY borrowCount DESC")
+    @Query("SELECT b.id, b.documentCode, b.title, b.author, b.category, COUNT(bd.id) AS borrowCount " +
+           "FROM BorrowDetail bd JOIN bd.book b " +
+           "GROUP BY b.id, b.documentCode, b.title, b.author, b.category " +
+           "ORDER BY COUNT(bd.id) DESC")
     List<Object[]> findTopBorrowedBooks(Pageable pageable);
 }
 

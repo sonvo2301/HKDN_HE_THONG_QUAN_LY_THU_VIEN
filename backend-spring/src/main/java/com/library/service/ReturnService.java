@@ -88,12 +88,23 @@ public class ReturnService {
                 throw new BadRequestException("Cuốn sách '" + borrowDetail.getBook().getTitle() + "' đã được trả hoặc đã báo mất trước đó");
             }
 
-            // 3. Validate quy tắc nghiệp vụ: Ngày hẹn trả sớm phải <= hạn trả (dueDate)
-            if (borrowDetail.getDueDate() != null && scheduledReturnDate.isAfter(borrowDetail.getDueDate())) {
-                throw new BadRequestException(String.format(
-                        "Ngày hẹn trả (%s) của cuốn sách '%s' không được vượt quá hạn trả quy định (%s)",
-                        scheduledReturnDate, borrowDetail.getBook().getTitle(), borrowDetail.getDueDate()
-                ));
+            // 3. Validate quy tắc nghiệp vụ:
+            // - Nếu sách chưa quá hạn: ngày hẹn trả không vượt quá dueDate
+            // - Nếu sách đã quá hạn: cho phép hẹn trả trong vòng tối đa 3 ngày kể từ hôm nay
+            if (borrowDetail.getDueDate() != null) {
+                if (!borrowDetail.getDueDate().isBefore(today)) {
+                    if (scheduledReturnDate.isAfter(borrowDetail.getDueDate())) {
+                        throw new BadRequestException(String.format(
+                                "Ngày hẹn trả (%s) của cuốn sách '%s' không được vượt quá hạn trả quy định (%s)",
+                                scheduledReturnDate, borrowDetail.getBook().getTitle(), borrowDetail.getDueDate()
+                        ));
+                    }
+                } else if (scheduledReturnDate.isAfter(today.plusDays(3))) {
+                    throw new BadRequestException(String.format(
+                            "Sách '%s' đã quá hạn trả (%s). Vui lòng đặt lịch mang trả trong vòng 3 ngày tới (tối đa %s)",
+                            borrowDetail.getBook().getTitle(), borrowDetail.getDueDate(), today.plusDays(3)
+                    ));
+                }
             }
 
             // 4. Kiểm tra không tạo trùng phiếu hẹn trả đang chờ
@@ -153,6 +164,19 @@ public class ReturnService {
             List<ReturnItemInspection> items,
             String librarianNote
     ) {
+        return completeReturnTicket(ticketId, items, librarianNote, null);
+    }
+
+    /**
+     * Thủ thư đối soát tình trạng sách vật lý, cập nhật tồn kho và xử lý thanh toán phạt (nếu có)
+     */
+    @Transactional
+    public Map<String, Object> completeReturnTicket(
+            Long ticketId,
+            List<ReturnItemInspection> items,
+            String librarianNote,
+            String paymentMethod
+    ) {
         ReturnTicket ticket = returnTicketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu hẹn trả", "id", ticketId));
 
@@ -186,6 +210,9 @@ public class ReturnService {
             BigDecimal damageFee = (inspection != null && inspection.getDamageFee() != null)
                     ? inspection.getDamageFee()
                     : BigDecimal.ZERO;
+            if (damageFee.compareTo(BigDecimal.ZERO) < 0) {
+                throw new BadRequestException("Phụ thu hư hại không được âm");
+            }
             String note = (inspection != null) ? inspection.getNote() : null;
 
             rd.setBookCondition(condition);
@@ -235,6 +262,11 @@ public class ReturnService {
         BigDecimal grandTotalFine = totalLateFee.add(totalDamageFee);
         Fine createdFine = null;
         if (grandTotalFine.compareTo(BigDecimal.ZERO) > 0) {
+            boolean paidAtCounter = paymentMethod != null
+                    && ("CASH".equalsIgnoreCase(paymentMethod.trim()) || "TRANSFER".equalsIgnoreCase(paymentMethod.trim()));
+            FineStatus initialFineStatus = paidAtCounter ? FineStatus.PAID : FineStatus.UNPAID;
+            PaymentMethod resolvedMethod = paidAtCounter ? PaymentMethod.valueOf(paymentMethod.trim().toUpperCase()) : null;
+
             Fine fine = Fine.builder()
                     .fineCode(generateFineCode())
                     .user(ticket.getUser())
@@ -243,7 +275,9 @@ public class ReturnService {
                     .lateFee(totalLateFee)
                     .damageFee(totalDamageFee)
                     .totalAmount(grandTotalFine)
-                    .status(FineStatus.UNPAID)
+                    .status(initialFineStatus)
+                    .paymentMethod(resolvedMethod)
+                    .paymentDate(paidAtCounter ? now : null)
                     .note("Phát sinh khi đối soát phiếu trả " + ticket.getTicketCode())
                     .build();
             createdFine = fineRepository.save(fine);
@@ -261,6 +295,7 @@ public class ReturnService {
         if (createdFine != null) {
             responseData.put("fineId", createdFine.getId());
             responseData.put("fineCode", createdFine.getFineCode());
+            responseData.put("fineStatus", createdFine.getStatus().name());
         }
 
         messagingTemplate.convertAndSend("/topic/scan-station", Map.of(
@@ -295,7 +330,9 @@ public class ReturnService {
     @Transactional(readOnly = true)
     public Page<ReturnTicket> getAllReturnTickets(String keyword, ReturnTicketStatus status, int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        return returnTicketRepository.searchReturnTickets(keyword, status, pageable);
+        Page<ReturnTicket> tickets = returnTicketRepository.searchReturnTickets(keyword, status, pageable);
+        tickets.getContent().forEach(this::initializeTicketAssociations);
+        return tickets;
     }
 
     /**
@@ -316,7 +353,22 @@ public class ReturnService {
         }
 
         ticket.setStatus(ReturnTicketStatus.CANCELLED);
-        return returnTicketRepository.save(ticket);
+        ReturnTicket saved = returnTicketRepository.save(ticket);
+        initializeTicketAssociations(saved);
+        return saved;
+    }
+
+    private void initializeTicketAssociations(ReturnTicket ticket) {
+        if (ticket.getUser() != null) {
+            ticket.getUser().getFullName();
+        }
+        if (ticket.getReturnDetails() != null) {
+            ticket.getReturnDetails().forEach(rd -> {
+                if (rd.getBorrowDetail() != null && rd.getBorrowDetail().getBook() != null) {
+                    rd.getBorrowDetail().getBook().getTitle();
+                }
+            });
+        }
     }
 
     private String generateTicketCode() {

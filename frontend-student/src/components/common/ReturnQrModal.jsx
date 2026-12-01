@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -41,6 +41,12 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
   const [tabChoice, setTabChoice] = useState(null);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && order) {
+      setActiveTab(order.mode === 'return' ? 'return' : 'pickup');
+    }
+  }, [isOpen, order]);
 
   if (!isOpen || !order) return null;
 

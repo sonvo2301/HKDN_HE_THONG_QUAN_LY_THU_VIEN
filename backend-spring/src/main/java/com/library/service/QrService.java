@@ -36,6 +36,16 @@ public class QrService {
     }
 
     /*
+     * Mã hóa orderCode (OD-...), mã sinh viên và danh sách sách thành chuỗi QR Base64 cho đơn mượn.
+     */
+    public String generateBorrowQrBase64(String orderCode, String studentId, List<String> books) {
+        log.info("Mã hóa QR đơn mượn: orderCode={}, studentId={}, số lượng sách={}", orderCode, studentId,
+                books != null ? books.size() : 0);
+        String content = QrCodeUtil.buildBorrowContent(orderCode, studentId, books, System.currentTimeMillis());
+        return QrCodeUtil.generateQrBase64(content);
+    }
+
+    /*
      * Mã hóa orderId và mã sinh viên thành chuỗi QR Base64 cho đơn mượn.
      */
     public String generateBorrowQrBase64(Long orderId, String studentId) {

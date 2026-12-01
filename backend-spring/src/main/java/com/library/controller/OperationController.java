@@ -27,6 +27,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Controller xử lý Nghiệp vụ Quầy Thủ Thư, Quét QR Thời Gian Thực, Thu Phạt & Dashboard Thống Kê
@@ -40,6 +42,8 @@ import java.util.Optional;
 public class OperationController {
 
     private static final int STANDARD_BORROW_DAYS = 14;
+    private static final Pattern QR_CODE_PATTERN = Pattern.compile("((?:OD|ORD|RT|RET|TK)-[A-Z0-9-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern QR_ORDER_ID_PATTERN = Pattern.compile("orderId:(\\d+)", Pattern.CASE_INSENSITIVE);
 
     private final BorrowOrderRepository borrowOrderRepository;
     private final BorrowDetailRepository borrowDetailRepository;
@@ -59,8 +63,9 @@ public class OperationController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> handoverBorrowOrder(
             @RequestParam String orderCode
     ) {
-        BorrowOrder order = borrowOrderRepository.findByOrderCode(orderCode.trim())
-                .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "orderCode", orderCode));
+        String extractedCode = extractQrTargetCode(orderCode);
+        BorrowOrder order = resolveBorrowOrder(orderCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "orderCode", extractedCode));
 
         if (order.getStatus() == BorrowOrderStatus.BORROWED) {
             throw new BadRequestException("Đơn mượn '" + orderCode + "' đã được bàn giao sách trước đó");
@@ -128,14 +133,9 @@ public class OperationController {
             throw new BadRequestException("Vui lòng cung cấp mã QR hoặc mã phiếu hẹn trả sách để đối soát");
         }
 
-        /* Xu ly cat chuoi neu ma QR chua tien to url hoac json */
-        if (targetCode.contains("ticketCode\":\"")) {
-            int start = targetCode.indexOf("ticketCode\":\"") + 13;
-            int end = targetCode.indexOf("\"", start);
-            if (start > 12 && end > start) {
-                targetCode = targetCode.substring(start, end);
-            }
-        }
+        /* Trich xuat ma don / ma phieu tu JSON, URL hoac chuoi QR co cau truc */
+        String rawTargetCode = targetCode;
+        targetCode = extractQrTargetCode(rawTargetCode);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         LocalDate today = LocalDate.now();
@@ -220,7 +220,7 @@ public class OperationController {
             payload.put("totalFineAmount", totalOverdueFine.add(totalDamageFee));
 
             /* Kiem tra no phat cu chua thanh toan */
-            BigDecimal unpaidPreviousFines = fineRepository.sumTotalAmountByStatus(FineStatus.UNPAID);
+            BigDecimal unpaidPreviousFines = fineRepository.sumTotalAmountByUserIdAndStatus(student.getId(), FineStatus.UNPAID);
             payload.put("unpaidPreviousFines", unpaidPreviousFines != null ? unpaidPreviousFines : BigDecimal.ZERO);
 
             /* Ban su kien doi soat phieu tra len WebSocket tram quay */
@@ -231,8 +231,8 @@ public class OperationController {
             return ResponseEntity.ok(ApiResponse.success("Đối soát phiếu hẹn trả sách thành công", payload));
         }
 
-        /* Truong hop ma quet la ma don muon sach OD- */
-        Optional<BorrowOrder> borrowOpt = borrowOrderRepository.findByOrderCode(targetCode);
+        /* Truong hop ma quet la ma don muon sach OD- hoac orderId */
+        Optional<BorrowOrder> borrowOpt = resolveBorrowOrder(rawTargetCode);
         if (borrowOpt.isPresent()) {
             BorrowOrder order = borrowOpt.get();
             User student = order.getUser();
@@ -303,10 +303,10 @@ public class OperationController {
     @GetMapping("/scan-lookup")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> scanLookup(@RequestParam String code) {
-        String trimmedCode = code.trim();
+        String trimmedCode = extractQrTargetCode(code);
         Map<String, Object> payload = new LinkedHashMap<>();
 
-        Optional<BorrowOrder> borrowOpt = borrowOrderRepository.findByOrderCode(trimmedCode);
+        Optional<BorrowOrder> borrowOpt = resolveBorrowOrder(code);
         if (borrowOpt.isPresent()) {
             BorrowOrder order = borrowOpt.get();
             payload.put("scanType", "BORROW_ORDER");
@@ -334,6 +334,7 @@ public class OperationController {
      */
     @GetMapping("/fines")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<Page<Fine>>> getAllFines(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) FineStatus status,
@@ -350,6 +351,7 @@ public class OperationController {
      */
     @GetMapping("/fines/my-fines")
     @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARIAN', 'ADMIN')")
+    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<Fine>>> getMyFines(@AuthenticationPrincipal User currentUser) {
         List<Fine> myFines = fineRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
         return ResponseEntity.ok(ApiResponse.success("Lịch sử biên lai phạt của bạn", myFines));
@@ -377,6 +379,15 @@ public class OperationController {
         fine.setPaymentDate(LocalDateTime.now());
 
         Fine savedFine = fineRepository.save(fine);
+        if (savedFine.getUser() != null) {
+            savedFine.getUser().getFullName();
+        }
+        if (savedFine.getBorrowDetail() != null && savedFine.getBorrowDetail().getBook() != null) {
+            savedFine.getBorrowDetail().getBook().getTitle();
+        }
+        if (savedFine.getReturnTicket() != null) {
+            savedFine.getReturnTicket().getTicketCode();
+        }
         return ResponseEntity.ok(ApiResponse.success("Xác nhận thanh toán tiền phạt thành công", savedFine));
     }
 
@@ -408,20 +419,72 @@ public class OperationController {
         List<Map<String, Object>> topBooks = borrowDetailRepository.findTopBorrowedBooks(PageRequest.of(0, 5))
                 .stream()
                 .map(row -> {
-                    Book b = (Book) row[0];
-                    Long count = (Long) row[1];
-                    return Map.<String, Object>of(
-                            "bookId", b.getId(),
-                            "title", b.getTitle(),
-                            "author", b.getAuthor(),
-                            "category", b.getCategory(),
-                            "borrowCount", count
-                    );
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("bookId", row[0]);
+                    item.put("title", row[2]);
+                    item.put("author", row[3]);
+                    item.put("category", row[4]);
+                    item.put("borrowCount", row[5]);
+                    return item;
                 })
                 .toList();
         stats.put("topBorrowedBooks", topBooks);
 
         return ResponseEntity.ok(ApiResponse.success("Số liệu tổng quan hệ thống thư viện", stats));
+    }
+
+    private Optional<BorrowOrder> resolveBorrowOrder(String rawInput) {
+        String extractedCode = extractQrTargetCode(rawInput);
+        Optional<BorrowOrder> byCode = borrowOrderRepository.findByOrderCode(extractedCode);
+        if (byCode.isPresent()) {
+            return byCode;
+        }
+        Long numericOrderId = extractNumericOrderId(rawInput);
+        if (numericOrderId != null) {
+            return borrowOrderRepository.findById(numericOrderId);
+        }
+        return Optional.empty();
+    }
+
+    private String extractQrTargetCode(String rawInput) {
+        if (rawInput == null) {
+            return "";
+        }
+        String trimmed = rawInput.trim();
+        if (trimmed.contains("ticketCode\":\"")) {
+            int start = trimmed.indexOf("ticketCode\":\"") + 13;
+            int end = trimmed.indexOf("\"", start);
+            if (start > 12 && end > start) {
+                return trimmed.substring(start, end).trim();
+            }
+        }
+        if (trimmed.contains("orderCode\":\"")) {
+            int start = trimmed.indexOf("orderCode\":\"") + 12;
+            int end = trimmed.indexOf("\"", start);
+            if (start > 11 && end > start) {
+                return trimmed.substring(start, end).trim();
+            }
+        }
+        Matcher matcher = QR_CODE_PATTERN.matcher(trimmed);
+        if (matcher.find()) {
+            return matcher.group(1).toUpperCase();
+        }
+        return trimmed;
+    }
+
+    private Long extractNumericOrderId(String rawInput) {
+        if (rawInput == null) {
+            return null;
+        }
+        Matcher matcher = QR_ORDER_ID_PATTERN.matcher(rawInput);
+        if (matcher.find()) {
+            try {
+                return Long.parseLong(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 }
 

@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Service xử lý toàn bộ nghiệp vụ Quản lý Kho sách (Book Catalog & Inventory)
@@ -27,6 +28,10 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class BookService {
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+            "id", "title", "author", "category", "publishYear", "totalQuantity", "availableQuantity", "createdAt"
+    );
 
     private final BookRepository bookRepository;
 
@@ -51,10 +56,11 @@ public class BookService {
                 ? category.trim()
                 : null;
 
-        String sortField = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "id";
-        Sort sort = "asc".equalsIgnoreCase(sortDir)
-                ? Sort.by(sortField).ascending()
-                : Sort.by(sortField).descending();
+        String requestedSort = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "id";
+        String sortField = ALLOWED_SORT_FIELDS.contains(requestedSort) ? requestedSort : "id";
+        Sort sort = "desc".equalsIgnoreCase(sortDir)
+                ? Sort.by(sortField).descending()
+                : Sort.by(sortField).ascending();
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), sort);
 
         Page<Book> bookPage = bookRepository.searchBooks(
@@ -98,6 +104,8 @@ public class BookService {
         return Arrays.stream(ShelfLocation.values())
                 .map(shelf -> Map.of(
                         "code", shelf.name(),
+                        "groupCode", shelf.getGroupCode(),
+                        "categoryName", shelf.getCategoryName(),
                         "description", shelf.getDescription()
                 ))
                 .toList();
@@ -174,7 +182,7 @@ public class BookService {
         }
 
         if (bookRequest.getShelfLocation() == null) {
-            bookRequest.setShelfLocation(ShelfLocation.A1);
+            bookRequest.setShelfLocation(ShelfLocation.resolve(bookRequest.getDocumentCode(), bookRequest.getCategory()));
         }
 
         return bookRepository.save(bookRequest);

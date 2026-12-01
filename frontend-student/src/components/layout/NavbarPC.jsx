@@ -117,7 +117,7 @@ const NavbarPC = ({
               l.status === 'OVERDUE'
                 ? `Quá hạn trả ${Math.abs(l.daysLeft ?? l.daysRemaining ?? 0)} ngày`
                 : 'Sách sắp đến hạn trả!',
-            message: `Cuốn "${l.title || l.bookTitle}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
+            message: `Cuốn "${l.title || l.bookTitle || 'Tài liệu thư viện'}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
             time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
             tab: 'loans',
           }));

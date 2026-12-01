@@ -98,15 +98,13 @@ public class DashboardService {
         List<Map<String, Object>> topBooks = borrowDetailRepository.findTopBorrowedBooks(PageRequest.of(0, 5))
                 .stream()
                 .map(row -> {
-                    Book b = (Book) row[0];
-                    Long count = (Long) row[1];
                     Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("id", b.getId());
-                    item.put("code", b.getDocumentCode());
-                    item.put("title", b.getTitle());
-                    item.put("author", b.getAuthor());
-                    item.put("category", b.getCategory());
-                    item.put("borrowCount", count);
+                    item.put("id", row[0]);
+                    item.put("code", row[1]);
+                    item.put("title", row[2]);
+                    item.put("author", row[3]);
+                    item.put("category", row[4]);
+                    item.put("borrowCount", row[5]);
                     return item;
                 })
                 .toList();
@@ -155,7 +153,7 @@ public class DashboardService {
                 effectiveCategory,
                 null,
                 onlyAvailable,
-                PageRequest.of(0, 500, Sort.by("id").descending())
+                PageRequest.of(0, 5000, Sort.by("id").ascending())
         ).getContent();
 
         if ("OUT_OF_STOCK".equalsIgnoreCase(status)) {
@@ -195,12 +193,16 @@ public class DashboardService {
                 ? request.getCode().trim()
                 : request.getDocumentCode();
 
+        String resolvedCategory = request.getCategory() != null && !request.getCategory().isBlank()
+                ? request.getCategory().trim()
+                : "Công nghệ thông tin";
+
         Book book = Book.builder()
                 .title(request.getTitle().trim())
                 .author(request.getAuthor() != null && !request.getAuthor().isBlank() ? request.getAuthor().trim() : "Chưa rõ")
-                .category(request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory().trim() : "Công nghệ thông tin")
+                .category(resolvedCategory)
                 .documentCode(docCode)
-                .shelfLocation(parseShelfLocation(request.getShelfLocation()))
+                .shelfLocation(parseShelfLocation(request.getShelfLocation(), docCode, resolvedCategory))
                 .publisher(request.getPublisher())
                 .publishYear(request.getPublishYear())
                 .description(request.getDescription())
@@ -231,7 +233,7 @@ public class DashboardService {
             book.setDocumentCode(request.getCode() != null ? request.getCode().trim() : request.getDocumentCode().trim());
         }
         if (request.getShelfLocation() != null) {
-            book.setShelfLocation(parseShelfLocation(request.getShelfLocation()));
+            book.setShelfLocation(parseShelfLocation(request.getShelfLocation(), book.getDocumentCode(), book.getCategory()));
         }
         if (request.getTotalCopies() != null || request.getTotalQuantity() != null) {
             book.setTotalQuantity(request.getTotalCopies() != null ? request.getTotalCopies() : request.getTotalQuantity());
@@ -450,17 +452,21 @@ public class DashboardService {
         return map;
     }
 
-    private ShelfLocation parseShelfLocation(String rawShelf) {
-        if (rawShelf == null || rawShelf.isBlank()) {
-            return ShelfLocation.A1;
-        }
-        String normalized = rawShelf.trim().toUpperCase();
-        for (ShelfLocation loc : ShelfLocation.values()) {
-            if (normalized.equals(loc.name()) || normalized.contains(loc.name())) {
-                return loc;
+    private ShelfLocation parseShelfLocation(String rawShelf, String documentCode, String category) {
+        if (rawShelf != null && !rawShelf.isBlank()) {
+            String normalized = rawShelf.trim().toUpperCase();
+            for (ShelfLocation loc : ShelfLocation.values()) {
+                if (normalized.equals(loc.name()) || normalized.equals(loc.getGroupCode())) {
+                    return loc;
+                }
+            }
+            for (ShelfLocation loc : ShelfLocation.values()) {
+                if (normalized.contains(loc.name())) {
+                    return loc;
+                }
             }
         }
-        return ShelfLocation.A1;
+        return ShelfLocation.resolve(documentCode, category);
     }
 
     @Data
