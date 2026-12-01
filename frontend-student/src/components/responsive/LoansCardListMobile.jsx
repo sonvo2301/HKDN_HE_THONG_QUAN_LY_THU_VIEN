@@ -187,6 +187,22 @@ function parseViDateToIso(dateStr) {
   return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
 }
 
+function addDaysToViDate(dateStr, daysToAdd = 7) {
+  const iso = parseViDateToIso(dateStr);
+  if (iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + daysToAdd);
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const yyyy = dt.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  const fallback = new Date();
+  fallback.setDate(fallback.getDate() + daysToAdd);
+  return `${String(fallback.getDate()).padStart(2, '0')}/${String(fallback.getMonth() + 1).padStart(2, '0')}/${fallback.getFullYear()}`;
+}
+
 function downloadCalendarEvent({ code, summary, description, location, dateText, fallbackIso }) {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return;
   const iso = parseViDateToIso(dateText) || fallbackIso || new Date().toISOString().slice(0, 10);
@@ -398,7 +414,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       daysLeft: nextDaysLeft,
       dueDate: apiRes?.newDueDate
         ? String(apiRes.newDueDate).split('-').reverse().join('/')
-        : '18/11/2026',
+        : addDaysToViDate(item.dueDate, 7),
       totalDurationDays: item.totalDurationDays + 7,
       status: nextDaysLeft <= 3 ? 'WARNING' : 'NORMAL',
     };

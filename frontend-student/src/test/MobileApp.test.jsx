@@ -54,30 +54,30 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     authApi.getMe.mockResolvedValue(null);
   });
 
-  it('renders 5-tab BottomNav, opens Account Drawer, and toggles Student QR Card', async () => {
+  it('renders header menu without bottom nav, opens Account Drawer, and toggles Student QR Card & badge', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <MobileApp onLogout={vi.fn()} />
       </MemoryRouter>
     );
 
-    const bottomNav = screen.getByRole('navigation', { name: /Điều hướng nhanh di động/i });
-    expect(bottomNav).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Trang chủ$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Danh mục$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Phiếu mượn$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Lịch sử$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Tài khoản$/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('navigation', { name: /Điều hướng nhanh di động/i })
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /^Tài khoản$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Thanh điều hướng/i }));
+    expect(screen.getByText('Thanh điều hướng hệ thống')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Tài khoản sinh viên/i }));
 
     const qrToggleBtn = await screen.findByRole('button', { name: /Thẻ QR/i });
     fireEvent.click(qrToggleBtn);
 
     expect(screen.getByText(/Thẻ Thư Viện Số UTH/i)).toBeInTheDocument();
+    expect(screen.getByText(/Huy hiệu Bạn đọc gương mẫu UTH/i)).toBeInTheDocument();
   });
 
-  it('opens CartDrawerMobile from header cart button and hides BottomNav while cart is open', async () => {
+  it('opens CartDrawerMobile from header cart button', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <MobileApp onLogout={vi.fn()} />
@@ -90,10 +90,6 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     await waitFor(() => {
       expect(screen.getByText('Giỏ Mượn Giáo Trình')).toBeInTheDocument();
     });
-
-    expect(
-      screen.queryByRole('navigation', { name: /Điều hướng nhanh di động/i })
-    ).not.toBeInTheDocument();
   });
 
   it('displays offline alert banner on offline event and restores state on online event', async () => {
