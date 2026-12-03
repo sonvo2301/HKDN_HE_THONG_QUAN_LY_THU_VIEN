@@ -10,6 +10,7 @@ const OrderWorkflowPage = lazy(() => import('./pages/OrderWorkflowPage'))
 const FineTrackingPage = lazy(() => import('./pages/FineTrackingPage'))
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage'))
 const ScanStationPage = lazy(() => import('./pages/ScanStationPage'))
+const UserManagementPage = lazy(() => import('./pages/UserManagementPage'))
 
 function ScannerRemoteView() {
   return (
@@ -52,6 +53,7 @@ export default function App() {
           <Route path="inventory" element={<InventoryManagementPage />} />
           <Route path="orders" element={<OrderWorkflowPage />} />
           <Route path="fines" element={<FineTrackingPage />} />
+          <Route path="users" element={<UserManagementPage />} />
           <Route path="audit-logs" element={<AuditLogPage />} />
           <Route path="scan-station" element={<ScanStationPage />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

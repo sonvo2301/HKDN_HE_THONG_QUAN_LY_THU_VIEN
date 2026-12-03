@@ -752,7 +752,7 @@ export default function InventoryManagementPage() {
                     )}
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)', gap: '14px' }}>
                     <div>
                       <label
                         style={{
@@ -815,7 +815,7 @@ export default function InventoryManagementPage() {
                   </div>
 
                   {/* To chuc lai: Nam xuat ban ben duoi Nha xuat ban, xoa ISBN, them o hinh anh sach */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '14px', alignItems: 'start' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)', gap: '14px', alignItems: 'start' }}>
                     {/* Cot trai: Ma tai lieu -> Nha xuat ban -> Nam xuat ban */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                       <div>

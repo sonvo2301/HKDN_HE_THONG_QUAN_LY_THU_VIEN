@@ -82,6 +82,46 @@ const adminApi = {
       return []
     }
   },
+
+  /*
+   * Lấy danh sách tài khoản người dùng từ Database (/api/admin/users).
+   */
+  async getUsers(params = {}) {
+    try {
+      const queryParams = {
+        keyword: params.keyword?.trim() || undefined,
+        role: params.role && params.role !== 'ALL' ? params.role : undefined,
+        status: params.status && params.status !== 'ALL' ? params.status : undefined,
+        page: params.page ?? 0,
+        size: params.size ?? 100
+      }
+      const res = await axiosClient.get('/admin/users', { params: queryParams })
+      const payload = res?.data ?? res
+      const list = Array.isArray(payload?.content)
+        ? payload.content
+        : Array.isArray(payload)
+          ? payload
+          : []
+      return {
+        users: list,
+        totalElements: payload?.totalElements ?? list.length,
+        totalPages: payload?.totalPages ?? 1
+      }
+    } catch (error) {
+      console.error('Lỗi tải danh sách người dùng từ DB:', error.message)
+      return { users: [], totalElements: 0, totalPages: 1 }
+    }
+  },
+
+  /*
+   * Khóa hoặc mở khóa tài khoản người dùng trong Database (/api/admin/users/{id}/status).
+   */
+  async updateUserStatus(id, status) {
+    const res = await axiosClient.patch(`/admin/users/${id}/status`, null, {
+      params: { status }
+    })
+    return res?.data || res
+  },
 }
 
 export default adminApi
