@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   ArrowUp,
@@ -94,6 +94,24 @@ function formatDate(iso) {
   return `${day}/${m}/${y}`;
 }
 
+/* Tính tồn kho từng cơ sở UTH (đồng bộ bookApi) */
+function getBookCampusQty(book, campusCode) {
+  if (book?.campusStock && book.campusStock[campusCode] !== undefined) {
+    return Math.max(0, Number(book.campusStock[campusCode]) || 0);
+  }
+  const fieldMap = { CS1: 'cs1Quantity', CS2: 'cs2Quantity', CS3: 'cs3Quantity' };
+  const field = fieldMap[campusCode];
+  if (field && book?.[field] !== undefined && book[field] !== null) {
+    return Math.max(0, Number(book[field]) || 0);
+  }
+  const avail = Math.max(0, Number(book?.availableQuantity ?? 4));
+  const base = Math.floor(avail / 3);
+  const rem = avail % 3;
+  if (campusCode === 'CS1') return base + (rem >= 1 ? 1 : 0);
+  if (campusCode === 'CS2') return base + (rem >= 2 ? 1 : 0);
+  return base;
+}
+
 /* Chuyển đổi DD/MM/YYYY hoặc YYYY-MM-DD sang YYYY-MM-DD */
 function parseDateToIso(dateStr) {
   if (!dateStr) return '';
@@ -159,6 +177,13 @@ export default function CheckoutSchedulePageMobile({
   const [isQrExpanded, setIsQrExpanded] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -227,6 +252,32 @@ export default function CheckoutSchedulePageMobile({
       : pickupDate;
 
   const bookCount = cartItems.length;
+
+  const campusAvailability = useMemo(
+    () =>
+      CAMPUSES.map((c) => {
+        const count = cartItems.filter((b) => getBookCampusQty(b, c.id) > 0).length;
+        return {
+          id: c.id,
+          code: c.code,
+          count,
+          missingCount: Math.max(0, cartItems.length - count),
+        };
+      }),
+    [cartItems]
+  );
+
+  const bestCampus = useMemo(
+    () =>
+      campusAvailability.reduce(
+        (best, cur) => (cur.count > best.count ? cur : best),
+        campusAvailability[0]
+      ),
+    [campusAvailability]
+  );
+
+  const selectedCampusAvail =
+    campusAvailability.find((c) => c.id === selectedCampus) || campusAvailability[0];
   const isValid = bookCount > 0 && effectivePickupDate;
 
   /* ── Xử lý xác nhận ── */
@@ -258,7 +309,7 @@ export default function CheckoutSchedulePageMobile({
         generatedCode = res?.ticketCode || res?.code || fallbackCode;
         qrCodeBase64 = res?.qrCodeBase64 || null;
       } else {
-        // Kiểm tra quy định BR01 (nợ phạt UNPAID hoặc vượt hạn mức 5 cuốn)
+        // Kiểm tra quy định BR01 (nợ phạt UNPAID hoặc vượt hạn mức 20 cuốn)
         const eligibility = await borrowApi.checkStudentBorrowEligibility({
           addingCount: cartItems.length,
         });
@@ -315,7 +366,8 @@ export default function CheckoutSchedulePageMobile({
       navigator.clipboard?.writeText(confirmedOrder.code);
       setCopiedCode(true);
       if (onShowToast) onShowToast(`Đã sao chép mã: ${confirmedOrder.code}`);
-      setTimeout(() => setCopiedCode(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedCode(false), 2000);
     };
 
     return (
@@ -379,7 +431,7 @@ export default function CheckoutSchedulePageMobile({
             <div className="bg-slate-50 px-4 py-4 border-b border-slate-100 flex flex-col items-center gap-2.5 text-center">
               <div
                 aria-label={`Mã QR ${confirmedOrder.code}`}
-                className="w-36 h-36 bg-white p-2 rounded-2xl border-2 border-slate-900 shadow-xs flex items-center justify-center relative"
+                className="w-36 h-36 bg-white p-2 rounded-2xl border-2 border-slate-900 shadow-sm flex items-center justify-center relative"
               >
                 {confirmedOrder.qrCodeBase64 ? (
                   <img
@@ -527,7 +579,7 @@ export default function CheckoutSchedulePageMobile({
       <main className="flex-1 p-4 pb-32 space-y-4 max-w-lg mx-auto w-full">
 
         {/* ── 1. Giỏ sách / sách trả ── */}
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="bg-gradient-to-r from-[#003b3e] to-[#00666b] text-white px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-teal-200 shrink-0" />
@@ -562,7 +614,7 @@ export default function CheckoutSchedulePageMobile({
               {cartItems.map((book, idx) => (
                 <li key={book.id || idx} className="flex items-center gap-3 px-4 py-3">
                   <div
-                    className="w-10 h-12 rounded-lg flex items-center justify-center text-white text-[10px] font-black shrink-0 shadow-xs"
+                    className="w-10 h-12 rounded-lg flex items-center justify-center text-white text-[10px] font-black shrink-0 shadow-sm"
                     style={{ backgroundColor: book.coverTheme?.bg || '#0f4c81' }}
                   >
                     {(book.code || 'BK').split('-')[0]}
@@ -591,6 +643,12 @@ export default function CheckoutSchedulePageMobile({
           <div className="space-y-2">
             {CAMPUSES.map((campus) => {
               const isSelected = selectedCampus === campus.id;
+              const availInfo = campusAvailability.find((a) => a.id === campus.id);
+              const isRecommended =
+                !isReturn &&
+                bookCount > 0 &&
+                bestCampus.count > 0 &&
+                campus.id === bestCampus.id;
               return (
                 <button
                   key={campus.id}
@@ -598,7 +656,7 @@ export default function CheckoutSchedulePageMobile({
                   onClick={() => handleSelectCampus(campus.id)}
                   className={`w-full text-left p-3.5 rounded-2xl border flex items-center gap-3 transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-teal-50 border-[#00666b] ring-2 ring-[#00666b]/15 shadow-xs'
+                      ? 'bg-teal-50 border-[#00666b] ring-2 ring-[#00666b]/15 shadow-sm'
                       : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
@@ -619,6 +677,21 @@ export default function CheckoutSchedulePageMobile({
                       <span className="text-[9px] font-bold px-1.5 py-0.5 bg-teal-50 text-teal-800 border border-teal-200/60 rounded shrink-0">
                         {campus.badge}
                       </span>
+                      {!isReturn && bookCount > 0 && availInfo && (
+                        <span
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${
+                            isRecommended
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : availInfo.missingCount === 0
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          {isRecommended
+                            ? `Khuyên dùng · Đủ ${availInfo.count}/${bookCount} cuốn`
+                            : `Đủ ${availInfo.count}/${bookCount} cuốn`}
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-slate-500 truncate mt-0.5">{campus.address}</p>
                     <p className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1">
@@ -641,10 +714,27 @@ export default function CheckoutSchedulePageMobile({
               );
             })}
           </div>
+
+          {!isReturn && bookCount > 0 && selectedCampusAvail?.missingCount > 0 && (
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              <span className="text-[11px] leading-snug">
+                Cơ sở đang chọn thiếu {selectedCampusAvail.missingCount} cuốn trong giỏ.
+              </span>
+              {bestCampus.count > selectedCampusAvail.count && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCampus(bestCampus.id)}
+                  className="px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950 font-bold text-[11px] shrink-0 cursor-pointer"
+                >
+                  Đổi sang {bestCampus.code} ({bestCampus.count}/{bookCount})
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
         {/* ── 3. Chọn ngày hẹn ── */}
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-4">
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#00666b]" />
@@ -720,7 +810,7 @@ export default function CheckoutSchedulePageMobile({
                       isDisabled
                         ? 'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed'
                         : isActive
-                        ? 'bg-[#00666b] text-white border-[#00666b] shadow-xs'
+                        ? 'bg-[#00666b] text-white border-[#00666b] shadow-sm'
                         : 'bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-slate-700 border-slate-200'
                     }`}
                   >
@@ -743,7 +833,7 @@ export default function CheckoutSchedulePageMobile({
         </section>
 
         {/* ── 4. Ghi chú (tuỳ chọn) ── */}
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-2">
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2">
           <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
             <Info className="w-4 h-4 text-[#00666b]" />
             Ghi chú {isReturn ? 'tình trạng sách khi trả' : '(tuỳ chọn)'}

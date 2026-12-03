@@ -4,21 +4,29 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BookDetailPageMobile from '../pages/BookDetailPageMobile';
 import bookApi from '../services/bookApi';
 
-vi.mock('../services/bookApi', () => ({
-  default: {
+vi.mock('../services/bookApi', () => {
+  const mockBookApi = {
     getBookById: vi.fn(),
-  },
-}));
+  };
+  return {
+    default: mockBookApi,
+    bookApi: mockBookApi,
+  };
+});
 
 const MOCK_BOOK = {
   id: 101,
   title: 'Kiến trúc Phần mềm Hiện đại',
   author: 'PGS.TS. Lê Văn Cường',
-  category: 'CÔNG NGHỆ THÔNG TIN',
+  category: 'Công nghệ thông tin',
+  documentType: 'Giáo trình chính',
   code: 'CNTT-KTPM-101',
   publishYear: 2025,
   availableQuantity: 4,
   totalQuantity: 10,
+  cs1Quantity: 2,
+  cs2Quantity: 2,
+  cs3Quantity: 0,
   rating: '4.9',
   pages: 380,
   description: 'Tài liệu thiết kế kiến trúc hệ thống phân tán và microservices.',
@@ -53,6 +61,7 @@ describe('BookDetailPageMobile Component (TV2 Mobile & Tablet)', () => {
     });
 
     expect(screen.getByText(/Tóm tắt nội dung giáo trình/i)).toBeInTheDocument();
+    expect(screen.getByText('Giáo trình chính')).toBeInTheDocument();
 
     const tocTab = screen.getByRole('button', { name: /Mục lục/i });
     fireEvent.click(tocTab);
@@ -62,6 +71,8 @@ describe('BookDetailPageMobile Component (TV2 Mobile & Tablet)', () => {
     fireEvent.click(copiesTab);
     expect(copiesTab.className).toContain('bg-white');
     expect(screen.getByText(/Sơ đồ kệ sách trực quan \(Shelf Map\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Còn 2 cuốn sẵn sàng/i).length).toBe(2);
+    expect(screen.getByText(/Tạm hết tại cơ sở này/i)).toBeInTheDocument();
     expect(screen.getAllByText(/CNTT-KTPM-101/i).length).toBeGreaterThan(0);
 
     const reviewsTab = screen.getByRole('button', { name: /Đánh giá/i });
@@ -159,5 +170,26 @@ describe('BookDetailPageMobile Component (TV2 Mobile & Tablet)', () => {
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalled();
     });
+  });
+
+  it('renders 12-bay Shelf Map (A1-D3) and highlights short DB shelfLocation such as C2', async () => {
+    const customShelfBook = { ...MOCK_BOOK, shelfLocation: 'C2' };
+    bookApi.getBookById.mockResolvedValueOnce(customShelfBook);
+
+    render(
+      <BookDetailPageMobile
+        book={customShelfBook}
+        onBack={vi.fn()}
+        onAddToCart={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Bản sao/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Kệ C2')).toBeInTheDocument();
+    });
+    expect(screen.getByText('D3')).toBeInTheDocument();
+    expect(screen.getByText('Chính trị')).toBeInTheDocument();
   });
 });

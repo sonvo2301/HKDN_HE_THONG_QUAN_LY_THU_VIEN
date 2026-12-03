@@ -8,6 +8,7 @@ vi.mock('../services/borrowApi', () => ({
   borrowApi: {
     getMyLoans: vi.fn(),
     getMyOrders: vi.fn().mockResolvedValue([]),
+    getMyFines: vi.fn().mockResolvedValue([]),
     cancelBorrowOrder: vi.fn().mockResolvedValue({ success: true }),
   },
 }));
@@ -24,6 +25,7 @@ vi.mock('../services/returnApi', () => ({
 describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
   });
 
   it('displays Skeleton Loading while fetching loans and falls back to INITIAL_LOANS when API returns empty', async () => {
@@ -110,5 +112,97 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
 
     expect(screen.getByText(/Đang gom sách/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Lịch$/i })).toBeInTheDocument();
+  });
+
+  it('displays BR01 unpaid fine warning banner when getMyFines returns UNPAID fines', async () => {
+    borrowApi.getMyLoans.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([
+      { id: 9, status: 'UNPAID', totalAmount: 25000 },
+    ]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Cảnh báo nợ phạt BR01/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/25\.000 VNĐ/i)).toBeInTheDocument();
+  });
+
+  it('supports Select All and Deselect All for active loan cards', async () => {
+    borrowApi.getMyLoans.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(4\)/i });
+    fireEvent.click(selectAllBtn);
+
+    expect(screen.getByText('Đã chọn 4 tài liệu')).toBeInTheDocument();
+
+    const deselectAllBtn = screen.getByRole('button', { name: /Bỏ chọn tất cả \(4\/4\)/i });
+    fireEvent.click(deselectAllBtn);
+
+    expect(screen.queryByText('Đã chọn 4 tài liệu')).not.toBeInTheDocument();
+  });
+
+  it('deletes expired (overdue) loans with Undo, removes single loan, and removes individual book from pending order', async () => {
+    borrowApi.getMyLoans.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    const overdueQuickBtn = await screen.findByRole('button', { name: /Xóa hết hạn \(1\)/i });
+    fireEvent.click(overdueQuickBtn);
+    const confirmOverdueBtn = screen.getByRole('button', { name: /Xác nhận xóa \(1\)\?/i });
+    fireEvent.click(confirmOverdueBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Quản trị Logistics và Chuỗi cung ứng toàn cầu')
+      ).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Hoàn tác/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText('Quản trị Logistics và Chuỗi cung ứng toàn cầu')
+      ).toBeInTheDocument();
+    });
+
+    const removePendingBookBtn = screen.getByRole('button', {
+      name: /Xóa sách Nhập môn Trí tuệ nhân tạo & Học máy khỏi đơn/i,
+    });
+    fireEvent.click(removePendingBookBtn);
+    expect(screen.getByText(/Sẵn sàng nhận \(1 cuốn\)/i)).toBeInTheDocument();
+
+    const removeSingleBtn = screen.getByRole('button', {
+      name: /Xóa Lập trình Python từ cơ bản đến nâng cao khỏi phiếu mượn/i,
+    });
+    fireEvent.click(removeSingleBtn);
+    fireEvent.click(removeSingleBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Lập trình Python từ cơ bản đến nâng cao')
+      ).not.toBeInTheDocument();
+    });
   });
 });

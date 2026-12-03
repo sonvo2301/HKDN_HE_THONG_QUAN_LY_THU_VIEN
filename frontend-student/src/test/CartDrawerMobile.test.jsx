@@ -88,6 +88,8 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Chọn điểm & giờ nhận/i }));
 
     expect(screen.getByText('Cơ sở nhận tài liệu')).toBeInTheDocument();
+    expect(screen.getByText('Khuyên dùng')).toBeInTheDocument();
+    expect(screen.getAllByText(/Đủ \d+\/2/i).length).toBeGreaterThanOrEqual(3);
 
     fireEvent.click(screen.getByRole('button', { name: /CS2/i }));
     fireEvent.click(screen.getByRole('button', { name: /Chiều/i }));

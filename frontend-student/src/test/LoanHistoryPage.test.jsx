@@ -31,10 +31,22 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
     });
   });
 
-  it('filters history records by status (LATE) and opens electronic receipt modal', async () => {
+  it('filters history records by status (LATE) and opens/shares electronic receipt modal', async () => {
     borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    const onShowToast = vi.fn();
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      writable: true,
+      value: { writeText: writeTextMock },
+    });
 
-    render(<LoanHistoryPage onBorrowAgain={vi.fn()} onShowToast={vi.fn()} />);
+    render(<LoanHistoryPage onBorrowAgain={vi.fn()} onShowToast={onShowToast} />);
 
     await waitFor(() => {
       expect(
@@ -57,5 +69,12 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
 
     expect(screen.getByText(/BIÊN LAI THƯ VIỆN UTH/i)).toBeInTheDocument();
     expect(screen.getByText(/3 ngày × 5\.000 VNĐ\/ngày/i)).toBeInTheDocument();
+
+    const shareBtn = screen.getByRole('button', { name: /Chia sẻ/i });
+    fireEvent.click(shareBtn);
+
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalled();
+    });
   });
 });

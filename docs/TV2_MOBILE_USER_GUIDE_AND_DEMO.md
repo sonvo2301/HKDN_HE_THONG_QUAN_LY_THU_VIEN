@@ -11,8 +11,8 @@
 Phân hệ **TV2 Mobile & Tablet** được thiết kế tối ưu cho thao tác một tay (thumb-friendly ergonomics), kết nối mạng di động không ổn định và tra cứu nhanh tại quầy **Pick & Go** của 3 cơ sở UTH:
 
 - **Tự động chuyển đổi thiết bị qua `useMediaQuery`:**
-  - Các trang xác thực (`LoginPage.jsx`, `RegisterPage.jsx`) sử dụng breakpoint `(min-width: 768px)` — màn hình `< 768px` hiển thị `AuthPageMobile.jsx`.
-  - Không gian ứng dụng chính (`App.jsx`, `BookListPage.jsx`, `CheckoutSchedulePage.jsx`, `ActiveLoansPage.jsx`) phục vụ trải nghiệm di động/máy tính bảng qua `MobileApp.jsx` và bộ màn hình `*Mobile.jsx` cho màn hình `< 1024px`.
+  - Không gian ứng dụng chính (`App.jsx`) và các trang xác thực (`LoginPage.jsx`, `RegisterPage.jsx`) sử dụng breakpoint `(min-width: 768px)` — màn hình `< 768px` hiển thị `MobileApp.jsx` & `AuthPageMobile.jsx`, còn `>= 768px` hiển thị `DesktopApp.jsx` (`TV3`).
+  - Các wrapper trang độc lập (`BookListPage.jsx`, `CheckoutSchedulePage.jsx`, `ActiveLoansPage.jsx`) sử dụng breakpoint `< 1024px` để phục vụ cả máy tính bảng khi truy cập trực tiếp.
 - **Đồng bộ URL Routing hoàn chỉnh:** Hỗ trợ đầy đủ các đường dẫn `/`, `/catalog`, `/books/:id`, `/checkout`, `/loans`, `/history`, `/login`, `/register` thông qua `react-router-dom` (`useLocation`, `useNavigate`).
 - **Tối ưu thao tác di động (Ergonomics):**
   - Thanh công cụ đỉnh trang gọn gàng tích hợp nút **Menu điều hướng ☰** (mở Bottom Sheet 4 chuyên mục chính + lối tắt QR Pick & Go), **Thông báo nhắc hạn**, **Giỏ mượn** có huy hiệu đếm và **Avatar Tài khoản**, giải phóng toàn bộ không gian nội dung ở đáy màn hình.
@@ -71,43 +71,44 @@ npx vitest run
 ## 3. Hướng Dẫn Sử Dụng Chi Tiết 7 Màn Hình Chính (TV2)
 
 ### Màn hình 1: Trang Chủ & Cổng Khám Phá (`HomePage.jsx`)
-- **Dải Hero & Chọn Cơ sở:** Cho phép chọn nhanh 1 trong 3 cơ sở UTH để xem giờ mở cửa, đồng thời nhập từ khóa giáo trình vào thanh tìm kiếm chính (`"Tìm sách, tác giả hay giáo trình..."`) hoặc chạm các **Chip Từ Khóa Nhanh** (`Lập trình Python`, `Trí tuệ nhân tạo`, `Chuỗi cung ứng`, `Kinh tế vi mô`, `Tiếng Anh giao tiếp`).
-- **Khám phá theo chuyên ngành & Sách vừa xem gần đây (`Recently Viewed`):** Cuộn ngang các thẻ chuyên ngành để lọc nhanh và xem lại tối đa **5 đầu sách vừa mở** gần nhất được lưu tự động.
-- **Tiêu điểm, Đề xuất & Combo Giáo trình Học phần UTH:** Hiển thị ấn bản nổi bật kèm 5 tab lọc nhanh và cụm **Combo Học phần** cho phép bấm **"Mượn trọn bộ"** 1 chạm (tự giới hạn tối đa 5 cuốn theo **BR01**).
+- **Dải Hero & Chọn Cơ sở:** Cho phép chọn nhanh 1 trong 3 cơ sở UTH để xem giờ mở cửa, cập nhật động tổng số đầu sách (`getCategoryStats()`), nhập từ khóa giáo trình vào thanh tìm kiếm chính (`"Tìm sách, tác giả hay giáo trình..."`) hoặc chạm các **Chip Từ Khóa Nhanh** (`Lập trình Python`, `Kinh tế vi mô`, `Kỹ thuật điện`, `Hàng hải`, `Logistics`).
+- **Khám phá 12 chuyên ngành & Sách vừa xem gần đây (`Recently Viewed`):** Hiển thị đầy đủ **12 chuyên ngành chuẩn UTH** đồng bộ từ DB và xem lại tối đa **5 đầu sách vừa mở** gần nhất được lưu tự động.
+- **Tiêu điểm, Đề xuất & Combo Giáo trình Học phần UTH:** Hiển thị ấn bản nổi bật kèm thanh `RecommendationControls` cá nhân hóa theo ngành sinh viên và cụm **Combo Học phần** cho phép bấm **"Mượn trọn bộ"** 1 chạm (tự giới hạn tối đa 20 cuốn theo **BR01**).
+- **Hệ thống 3 cơ sở Thư viện UTH:** Hiển thị thông tin giờ mở cửa, sức chứa và nút 1 chạm **Xem sách tại CS1/CS2/CS3**, **Chỉ đường Google Maps** và **Gọi quầy**.
 
 ### Màn hình 2: Vỏ Điều Hướng, Thẻ QR Sinh Viên & Sách Đã Lưu (`MobileApp.jsx`)
 - **Thanh công cụ Header tối giản:** Logo về Trang chủ, nút **Thông báo nhắc hạn trả** (tổng hợp sách sắp đến hạn, quá hạn và tiền phạt `UNPAID`), nút **Thanh điều hướng ☰** (mở Bottom Sheet 4 chuyên mục với badge số phiếu đang theo dõi thực tế), nút **Giỏ mượn sách** và nút **Avatar Tài khoản**.
 - **Ngăn kéo Tài khoản (`Account Drawer`):**
   - Hiển thị đồng bộ số dư tiền phạt từ Backend, **Huy hiệu Bạn đọc gương mẫu UTH**, nút bật **Thẻ QR** hiển thị **Thẻ Thư Viện Số UTH** và **Quick Counter Pass** mở nhanh đơn chờ nhận.
-  - Danh sách **Sách quan tâm đã lưu** (`uth_mobile_bookmarks`), cài đặt mật khẩu/thông tin tài khoản và nút đăng xuất an toàn.
+  - Danh sách **Sách quan tâm đã lưu** (`uth_mobile_bookmarks`) kèm nút **Chia sẻ (`Share Reading List`)**, cài đặt thông tin tài khoản và nút đăng xuất an toàn.
 - **Nút Lên đầu trang (`Back-to-Top`):** Tự xuất hiện khi cuộn xuống vượt `280px`.
 
-### Màn hình 3: Danh Mục Sách & Bộ Lọc Bottom Sheet (`BookListPageMobile.jsx` & `FilterModalMobile.jsx`)
-- **Tìm kiếm thông minh & AI gợi ý:** Hỗ trợ lọc theo tên sách, tác giả, mã tài liệu, chuyên ngành; lưu tối đa **5 từ khóa tìm kiếm gần đây**.
-- **Bộ lọc mở rộng (`FilterModalMobile`):** Trượt từ dưới lên dạng Bottom Sheet gồm bộ lọc Chuyên ngành, Cơ sở có sách sẵn, Trạng thái còn sách (`Available`) và Sắp xếp.
+### Màn hình 3: Danh Mục Sách 2.000 Đầu Sách & Bộ Lọc Bottom Sheet (`BookListPageMobile.jsx` & `FilterModalMobile.jsx`)
+- **Truy vấn động, Voice Search (`vi-VN`) & AI gợi ý:** Truy vấn trực tiếp toàn bộ kho sách trên Backend theo từ khóa (hỗ trợ nhập bằng giọng nói tiếng Việt qua `SpeechRecognition`), chuyên ngành, hình thức tài liệu và cơ sở; lưu tối đa **5 từ khóa tìm kiếm gần đây** kèm nút **Xóa hết** 1 chạm.
+- **Dải chip lọc nhanh 3 cơ sở 1 chạm & Bộ lọc mở rộng (`FilterModalMobile`):** Chọn nhanh `CS1` / `CS2` / `CS3` ngay ngoài danh sách hoặc mở Bottom Sheet lọc đầy đủ 12 chuyên ngành, Hình thức tài liệu (`documentType`), Cơ sở UTH (`getFilterStats()`), Trạng thái còn sách (`Available`) và Sắp xếp.
 - **Phân trang kiểu Mobile (`Load More`):** Hiển thị từng đợt giúp cuộn mượt, tiết kiệm bộ nhớ thiết bị.
 
 ### Màn hình 4: Chi Tiết Giáo Trình & Bìa Sách 3D (`BookDetailPageMobile.jsx`)
-- **Trưng bày bìa 3D & Chỉ số UTH:** Hiển thị gáy sách 3D, mã tài liệu (bấm sao chép nhanh), số lượng bản khả dụng tại kho.
+- **Trưng bày bìa 3D & Chỉ số 3 cơ sở UTH:** Hiển thị gáy sách 3D, mã tài liệu, **Hình thức tài liệu** và lưới tồn kho thực tế **`CS1 · CS2 · CS3`**.
 - **Công cụ tiêu đề:** Nút **Bookmark** (lưu vào `uth_mobile_bookmarks`) và nút **Chia sẻ** (ưu tiên Web Share API gốc trên điện thoại, tự chuyển sang sao chép liên kết vào Clipboard nếu trình duyệt desktop/giả lập không hỗ trợ).
-- **4 Tab thông tin:** `Tổng quan` (tóm tắt & thông số trang/ngôn ngữ/lượt mượn), `Mục lục` (chương bài giảng), `Bản sao` (tích hợp **Sơ đồ kệ sách trực quan Shelf Map** phát sáng dãy kệ theo từng bản sao tại 3 cơ sở UTH) và `Đánh giá`.
+- **4 Tab thông tin:** `Tổng quan` (tóm tắt & thông số hình thức tài liệu/chuyên ngành/trang/ngôn ngữ/lượt mượn), `Mục lục` (chương bài giảng), `Bản sao` (tồn kho 3 cơ sở tích hợp **Sơ đồ kệ sách trực quan Shelf Map** 12 dãy kệ `A1–D3` phát sáng) và `Đánh giá`.
 - **Thanh hành động dính đáy:** Hai nút lớn dễ bấm gồm `Thêm giỏ mượn` (`Đã trong giỏ`) và `Mượn ngay`.
 
-### Màn hình 5: Giỏ Mượn & Đặt Lịch Nhận Sách (`CartDrawerMobile.jsx` & `CheckoutSchedulePageMobile.jsx`)
+### Màn hình 5: Giỏ Mượn Thông Minh & Đặt Lịch Nhận Sách (`CartDrawerMobile.jsx` & `CheckoutSchedulePageMobile.jsx`)
 - **Giỏ mượn Bottom Sheet 2 bước (`CartDrawerMobile`):**
-  - **Bước 1:** Rà soát tối đa **5 cuốn/giỏ** (**BR01**), hỗ trợ xóa sách kèm thanh thông báo **Hoàn tác (`Undo`)** ngay lập tức.
-  - **Bước 2:** Kiểm tra điều kiện mượn qua `borrowApi.checkStudentBorrowEligibility()`, chọn cơ sở nhận sách Pick & Go và ngày/giờ đến quầy.
-- **Trang Checkout chuyên biệt (`CheckoutSchedulePageMobile`):** Xác nhận thông tin sinh viên, khóa ngày hẹn trả không vượt `min(dueDate)` (**BR06**), hiển thị sẵn **khung Mã QR quét quầy** (ưu tiên `qrCodeBase64` từ Backend, phóng to chống lóa), sao chép mã và tải **lịch nhắc `.ics`** về điện thoại.
+  - **Bước 1:** Rà soát tối đa **20 cuốn/giỏ** (**BR01**), hỗ trợ **vuốt trái xóa sách (`Swipe-to-Remove`)** hoặc chạm thùng rác kèm thanh thông báo **Hoàn tác (`Undo`)** ngay lập tức.
+  - **Bước 2:** Kiểm tra điều kiện mượn qua `borrowApi.checkStudentBorrowEligibility()`, tự tính độ sẵn có tại từng cơ sở để gợi ý **`Khuyên dùng` (`Smart Campus Availability`)** và cảnh báo đổi cơ sở 1 chạm nếu thiếu bản sao.
+- **Trang Checkout chuyên biệt (`CheckoutSchedulePageMobile`):** Gợi ý cơ sở đủ sách nhất (**`Khuyên dùng · Đủ X/Y cuốn`**), khóa ngày hẹn trả không vượt `min(dueDate)` (**BR06**), hiển thị sẵn **khung Mã QR quét quầy** (ưu tiên `qrCodeBase64` từ Backend, phóng to chống lóa), sao chép mã và tải **lịch nhắc `.ics`** về điện thoại.
 
 ### Màn hình 6: Quản Lý Phiếu Mượn & Gia Hạn (`LoansCardListMobile.jsx`)
 - **Hiển thị dạng thẻ trực quan & đồng bộ trạng thái Backend:** Phân tách rõ trạng thái đơn chờ (`NEW` — *Đơn mới*, `PROCESSING` — *Đang gom sách*, `READY_FOR_PICKUP` — *Sẵn sàng nhận*), *Đang mượn*, *Sắp đến hạn* và *Quá hạn*, kèm nút **Lưu lịch (`.ics`)** 1 chạm.
 - **Gia hạn trực tuyến (BR03):** Cho phép sinh viên tự gia hạn **+7 ngày** (tối đa **2 lần/phiếu**, thực hiện trước hạn trả) chỉ bằng 1 chạm.
 - **Hủy đơn an toàn 2 chạm:** Hạn chế bấm nhầm khi hủy phiếu đang chờ chuẩn bị.
-- **Đặt lịch hẹn trả (BR06):** Chọn ngày hẹn trả trong giới hạn ngày hợp lệ sớm nhất (`min(dueDate)`), tạo phiếu trả điện tử để thủ thư đối soát nhanh.
+- **Đặt lịch hẹn trả (BR06) & Cảnh báo nợ phạt (BR01):** Chọn ngày hẹn trả trong giới hạn ngày hợp lệ sớm nhất (`min(dueDate)`), đồng bộ cảnh báo nợ phạt `UNPAID` từ `borrowApi.getMyFines()` ngay trên màn hình quản lý phiếu.
 - **Quick Counter Pass (`MobileApp.jsx`):** Trong Ngăn Tài khoản (ngay dưới Thẻ Thư viện Số QR) có lối tắt 1 chạm mở ngay mã QR đơn chờ nhận mới nhất khi đến quầy Pick & Go (`< 30 giây`).
 
 ### Màn hình 7: Lịch Sử Mượn Trả & Xác Thực Mobile (`LoanHistoryPage.jsx` & `AuthPageMobile.jsx`)
-- **Lịch sử & Biên nhận Điện tử (BR04):** Tra cứu toàn bộ lượt mượn đã hoàn tất, tiền phạt trễ hạn (5.000đ/ngày/cuốn), mở **Biên nhận Điện tử** chi tiết và hỗ trợ in/lưu.
+- **Lịch sử & Biên nhận Điện tử (BR04):** Tra cứu toàn bộ lượt mượn đã hoàn tất, tiền phạt trễ hạn (5.000đ/ngày/cuốn), mở **Biên nhận Điện tử** chi tiết và hỗ trợ **Chia sẻ / Sao chép** 1 chạm hoặc in/lưu.
 - **Đăng nhập / Đăng ký Mobile (`AuthPageMobile`):** Hỗ trợ đăng nhập nhanh bằng tài khoản Demo 1 chạm, tự động gợi ý đuôi email sinh viên `@ut.edu.vn` và kiểm tra độ khớp mật khẩu theo thời gian thực.
 
 ---
@@ -128,8 +129,8 @@ npx vitest run
 
 | Mã quy định | Mô tả nghiệp vụ chuẩn UTH | Cách hiện thực & kiểm soát trên giao diện Mobile / Tablet (TV2) |
 | :---: | :--- | :--- |
-| **BR01** | Giới hạn tối đa **5 cuốn/giỏ & lượt mượn**, không vi phạm/nợ phạt chưa thanh toán. | `CartDrawerMobile` hiển thị bộ đếm `X/5`, chặn thêm vượt hạn mức và gọi `borrowApi.checkStudentBorrowEligibility()` trước khi xác nhận đơn. |
-| **BR02** | Thời hạn mượn tiêu chuẩn **14 ngày** cho mỗi giáo trình chính quy. | Hiển thị rõ thông số **14 ngày** tại bảng quy định trong `BookDetailPageMobile` và trên từng thẻ phiếu mượn. |
+| **BR01** | Giới hạn tối đa **20 cuốn/giỏ & lượt mượn**, không vi phạm/nợ phạt chưa thanh toán. | `CartDrawerMobile` hiển thị bộ đếm `X/20`, chặn thêm vượt hạn mức và gọi `borrowApi.checkStudentBorrowEligibility()` trước khi xác nhận đơn. |
+| **BR02** | Thời hạn mượn tiêu chuẩn **45 ngày** cho mỗi giáo trình chính quy. | Hiển thị rõ thông số **45 ngày** tại bảng quy định trong `BookDetailPageMobile` và trên từng thẻ phiếu mượn. |
 | **BR03** | Gia hạn trực tuyến **+7 ngày**, tối đa **2 lần/phiếu** trước hạn trả. | `LoansCardListMobile` tính toán lượt gia hạn còn lại, disable nút khi chạm giới hạn 2 lần và cập nhật hạn trả mới tức thì. |
 | **BR04** | Phí trễ hạn **5.000đ/ngày/cuốn** & minh bạch **100%** lịch sử biên nhận. | Cảnh báo tiền phạt hiển thị tại Bell Notification (`MobileApp`), chi tiết trong `BookDetailPageMobile`, `LoansCardListMobile` và **Biên nhận Điện tử** (`LoanHistoryPage`). |
 | **BR05** | Đơn **Pick & Go** sẵn sàng tại quầy với mã đơn/QR để nhận sách `< 30 giây`. | Cung cấp **Thẻ Thư Viện Số QR** ngay tại thanh Tài khoản và trạng thái `READY_FOR_PICKUP` ngay sau khi đặt lịch thành công. |

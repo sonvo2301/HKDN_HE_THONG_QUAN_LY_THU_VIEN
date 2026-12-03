@@ -13,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Share2,
   ShieldCheck,
   X,
   XCircle,
@@ -23,7 +24,7 @@ import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
 
 /**
  * LoanHistoryPage - Trang Lịch sử mượn trả & Đối soát tiền phạt cho Mobile/Tablet (TV2)
- * Đồng bộ quy tắc nghiệp vụ UTH (BR02 14 ngày, BR04 phạt 5.000đ/ngày) và bảng màu #00666b.
+ * Đồng bộ quy tắc nghiệp vụ UTH (BR02 45 ngày, BR04 phạt 5.000đ/ngày) và bảng màu #00666b.
  */
 const INITIAL_HISTORY = [
   {
@@ -228,6 +229,34 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
     }
   };
 
+  const handleShareReceipt = async (receipt) => {
+    if (!receipt) return;
+    const summaryText = [
+      `BIÊN LAI THƯ VIỆN UTH (${receipt.receiptCode || receipt.orderCode})`,
+      `Giáo trình: ${receipt.title} (${receipt.code})`,
+      `Ngày trả: ${receipt.actualReturnDate} · Cơ sở: ${receipt.campus}`,
+      `Phí phạt BR04: ${(receipt.fineAmount || 0).toLocaleString('vi-VN')} VNĐ`,
+    ].join('\n');
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: `Biên lai mượn trả UTH - ${receipt.orderCode}`,
+          text: summaryText,
+        });
+        onShowToast?.('Đã chia sẻ thông tin biên lai điện tử!');
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summaryText);
+        onShowToast?.('Đã sao chép thông tin biên lai điện tử!');
+        return;
+      }
+    } catch {
+      // Người dùng hủy chia sẻ hoặc trình duyệt chặn clipboard
+    }
+    onShowToast?.('Không thể sao chép biên lai trên trình duyệt này.');
+  };
+
   return (
     <div className="space-y-6 select-none font-sans">
       {/* Header giới thiệu phong cách học thuật UTH */}
@@ -240,7 +269,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
         />
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-teal-200 text-xs font-bold w-fit backdrop-blur-md shadow-xs">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-teal-200 text-xs font-bold w-fit backdrop-blur-md shadow-sm">
               <History className="w-3.5 h-3.5" />
               <span>Nhật Ký Mượn Trả &amp; Đối Soát Tiền Phạt · Thư Viện UTH</span>
             </div>
@@ -256,28 +285,28 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
 
       {/* Thống kê tổng quan 4 cột trên Desktop */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
           <span className="text-xs text-slate-500 font-medium block">Tổng lượt giao dịch</span>
           <strong className="text-xl font-black text-slate-900 tabular-nums mt-1 block">
             {summary.total} <span className="text-xs font-normal text-slate-400">lượt</span>
           </strong>
         </div>
 
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
           <span className="text-xs text-slate-500 font-medium block">Trả đúng hạn</span>
           <strong className="text-xl font-black text-emerald-600 tabular-nums mt-1 block">
             {summary.onTime} <span className="text-xs font-normal text-slate-400">lượt</span>
           </strong>
         </div>
 
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
           <span className="text-xs text-slate-500 font-medium block">Lượt trả trễ</span>
           <strong className="text-xl font-black text-amber-600 tabular-nums mt-1 block">
             {summary.late} <span className="text-xs font-normal text-slate-400">lượt</span>
           </strong>
         </div>
 
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
           <span className="text-xs text-slate-500 font-medium block">Tổng phạt đã nộp</span>
           <strong className="text-xl font-black text-[#00666b] tabular-nums mt-1 block truncate">
             {summary.totalFine.toLocaleString('vi-VN')} VNĐ
@@ -295,7 +324,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm theo tên sách, tác giả, mã đơn..."
-              className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-xs"
+              className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-sm"
             />
             {searchQuery && (
               <button
@@ -312,7 +341,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
             type="button"
             onClick={handleRefreshHistory}
             disabled={isLoading}
-            className="shrink-0 h-[38px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-teal-50 hover:border-[#00666b]/40 text-slate-700 hover:text-[#00666b] text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+            className="shrink-0 h-[38px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-teal-50 hover:border-[#00666b]/40 text-slate-700 hover:text-[#00666b] text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
             title="Làm mới lịch sử mượn trả"
             aria-label="Làm mới lịch sử mượn trả"
           >
@@ -335,7 +364,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
                 onClick={() => setStatusFilter(filter.id)}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                   isActive
-                    ? 'bg-[#00666b] text-white shadow-xs'
+                    ? 'bg-[#00666b] text-white shadow-sm'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -377,7 +406,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
             return (
               <article
                 key={item.id}
-                className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-xs flex flex-col justify-between gap-3"
+                className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[11px] font-mono font-bold text-[#00666b] truncate">
@@ -440,7 +469,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
                     </span>
                   </div>
                   <strong className="font-bold shrink-0">
-                    {item.fineAmount.toLocaleString('vi-VN')} VNĐ
+                    {(Number(item.fineAmount) || 0).toLocaleString('vi-VN')} VNĐ
                   </strong>
                 </div>
 
@@ -563,7 +592,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
                 <div className="flex items-center justify-between font-bold">
                   <span>Đối soát phí phạt (BR04):</span>
                   <span className="font-mono">
-                    {selectedReceipt.fineAmount.toLocaleString('vi-VN')} VNĐ
+                    {(Number(selectedReceipt.fineAmount) || 0).toLocaleString('vi-VN')} VNĐ
                   </span>
                 </div>
                 <p className="text-[11px] opacity-90">
@@ -579,13 +608,21 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
               </div>
             </div>
 
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center gap-2.5">
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setSelectedReceipt(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold cursor-pointer"
+                className="py-2.5 px-3.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold cursor-pointer"
               >
                 Đóng
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShareReceipt(selectedReceipt)}
+                className="flex-1 py-2.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Chia sẻ</span>
               </button>
               <button
                 type="button"

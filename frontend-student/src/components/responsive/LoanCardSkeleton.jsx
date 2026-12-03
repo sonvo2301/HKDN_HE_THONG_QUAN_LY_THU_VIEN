@@ -6,7 +6,7 @@ import React from 'react';
  */
 export default function LoanCardSkeleton() {
   return (
-    <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-xs animate-pulse flex flex-col gap-3">
+    <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-sm animate-pulse flex flex-col gap-3">
       {/* Header: checkbox + mã đơn + badge */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">

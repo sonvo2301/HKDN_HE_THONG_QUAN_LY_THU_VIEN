@@ -4,11 +4,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HomePage from '../pages/HomePage';
 import bookApi from '../services/bookApi';
 
-vi.mock('../services/bookApi', () => ({
-  default: {
+vi.mock('../services/bookApi', () => {
+  const mockBookApi = {
     getBooks: vi.fn(),
-  },
-}));
+    getCategoryStats: vi.fn(),
+    getRecommendedBooks: vi.fn(),
+  };
+  return {
+    default: mockBookApi,
+    bookApi: mockBookApi,
+    DEFAULT_UTH_CATEGORIES: [
+      'Công nghệ thông tin',
+      'Kinh tế vận tải & Khai thác vận tải',
+      'Logistics & Quản lý chuỗi cung ứng',
+    ],
+  };
+});
 
 const MOCK_API_BOOKS = [
   {
@@ -77,6 +88,8 @@ const MOCK_API_BOOKS = [
 describe('HomePage Component (TV2 Mobile & Tablet)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    bookApi.getCategoryStats.mockResolvedValue(null);
+    bookApi.getRecommendedBooks.mockResolvedValue({ content: MOCK_API_BOOKS.slice(0, 4) });
   });
 
   it('shows skeleton loading while fetching and falls back safely when API rejects', async () => {
@@ -139,11 +152,16 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
       expect(screen.getByText('Nhập môn Trí tuệ Nhân tạo')).toBeInTheDocument();
     });
 
-    const econTab = screen.getByRole('button', { name: /Kinh tế & Quản trị/i });
+    const econTab = screen.getByRole('button', { name: /Kinh tế vận tải/i });
     fireEvent.click(econTab);
 
     expect(econTab.className).toContain('bg-[#00666B]');
-    expect(screen.getByText('Kinh tế Vi mô Ứng dụng UTH')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(bookApi.getRecommendedBooks).toHaveBeenCalledWith({
+        category: 'Kinh tế vận tải & Khai thác vận tải',
+        size: 4,
+      });
+    });
   });
 
   it('renders Recently Viewed strip and adds Course Combo in 1 tap', async () => {
@@ -169,5 +187,27 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
 
     fireEvent.click(comboBtns[0]);
     expect(onAddBatchToCart).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders 3 UTH campuses explorer and filters books by campus in 1 tap', async () => {
+    bookApi.getBooks.mockResolvedValueOnce({ content: MOCK_API_BOOKS });
+    const onSelectCampus = vi.fn();
+
+    render(
+      <HomePage
+        onAddToCart={vi.fn()}
+        onViewDetail={vi.fn()}
+        onSelectCampus={onSelectCampus}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Hệ Thống 3 Cơ Sở Thư Viện UTH')).toBeInTheDocument();
+    });
+
+    const cs1Btn = screen.getByRole('button', { name: /Xem sách tại CS1/i });
+    fireEvent.click(cs1Btn);
+
+    expect(onSelectCampus).toHaveBeenCalledWith('CS1');
   });
 });

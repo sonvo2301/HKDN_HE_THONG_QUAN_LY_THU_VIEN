@@ -7,21 +7,38 @@ import bookApi from '../services/bookApi';
 import borrowApi from '../services/borrowApi';
 import authApi from '../services/authApi';
 
-vi.mock('../services/bookApi', () => ({
-  default: {
+vi.mock('../services/bookApi', () => {
+  const mockBookApi = {
     getBooks: vi.fn(),
     getBookById: vi.fn(),
-  },
-}));
+    getCategoryStats: vi.fn(),
+    getFilterStats: vi.fn(),
+    getRecommendedBooks: vi.fn(),
+  };
+  return {
+    default: mockBookApi,
+    bookApi: mockBookApi,
+    DEFAULT_UTH_CATEGORIES: [
+      'Công nghệ thông tin',
+      'Kinh tế vận tải & Khai thác vận tải',
+      'Logistics & Quản lý chuỗi cung ứng',
+    ],
+  };
+});
 
-vi.mock('../services/borrowApi', () => ({
-  default: {
+vi.mock('../services/borrowApi', () => {
+  const mockBorrowApi = {
     getMyLoans: vi.fn(),
     getMyFines: vi.fn(),
+    getMyOrders: vi.fn(),
     checkStudentBorrowEligibility: vi.fn(),
     createBorrowOrder: vi.fn(),
-  },
-}));
+  };
+  return {
+    default: mockBorrowApi,
+    borrowApi: mockBorrowApi,
+  };
+});
 
 vi.mock('../services/authApi', () => ({
   default: {
@@ -49,8 +66,12 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     }
 
     bookApi.getBooks.mockResolvedValue({ content: [] });
+    bookApi.getCategoryStats.mockResolvedValue(null);
+    bookApi.getFilterStats.mockResolvedValue(null);
+    bookApi.getRecommendedBooks.mockResolvedValue({ content: [] });
     borrowApi.getMyLoans.mockResolvedValue([]);
     borrowApi.getMyFines.mockResolvedValue([]);
+    borrowApi.getMyOrders.mockResolvedValue([]);
     authApi.getMe.mockResolvedValue(null);
   });
 

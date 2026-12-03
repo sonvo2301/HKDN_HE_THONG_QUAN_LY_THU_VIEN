@@ -92,6 +92,23 @@ function formatShortViDate(isoStr) {
   return `${parts[2]}/${parts[1]}`;
 }
 
+function getBookCampusQty(book, campusCode) {
+  if (book?.campusStock && book.campusStock[campusCode] !== undefined) {
+    return Math.max(0, Number(book.campusStock[campusCode]) || 0);
+  }
+  const fieldMap = { CS1: 'cs1Quantity', CS2: 'cs2Quantity', CS3: 'cs3Quantity' };
+  const field = fieldMap[campusCode];
+  if (field && book?.[field] !== undefined && book[field] !== null) {
+    return Math.max(0, Number(book[field]) || 0);
+  }
+  const avail = Math.max(0, Number(book?.availableQuantity ?? 4));
+  const base = Math.floor(avail / 3);
+  const rem = avail % 3;
+  if (campusCode === 'CS1') return base + (rem >= 1 ? 1 : 0);
+  if (campusCode === 'CS2') return base + (rem >= 2 ? 1 : 0);
+  return base;
+}
+
 /**
  * CartDrawerMobile - Giỏ mượn giáo trình dạng Bottom Sheet 2 bước chuyên biệt cho Điện thoại (TV2)
  * - Giải phóng diện tích màn hình nhỏ: Bước 1 (Quản lý sách + Hoàn tác xóa + Gợi ý mượn kèm) & Bước 2 (Chọn Cơ sở + Chip ngày nhanh + Ca nhận)
@@ -124,9 +141,11 @@ export default function CartDrawerMobile({
   const [lastRemovedBook, setLastRemovedBook] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [swipeOffset, setSwipeOffset] = useState({ id: null, x: 0 });
 
   const undoTimerRef = useRef(null);
   const orderSeqRef = useRef(101);
+  const touchStartRef = useRef({ id: null, x: 0, y: 0 });
 
   const [minDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [maxDate] = useState(() => {
@@ -171,6 +190,50 @@ export default function CartDrawerMobile({
   const effectiveStep = currentCount === 0 ? 'books' : activeStep;
 
   const selectedCampusObj = CAMPUSES.find((c) => c.id === selectedCampus) || CAMPUSES[0];
+
+  const campusAvailability = CAMPUSES.map((c) => {
+    const count = cartItems.filter((b) => getBookCampusQty(b, c.id) > 0).length;
+    return {
+      ...c,
+      count,
+      missingCount: Math.max(0, currentCount - count),
+    };
+  });
+  const bestCampus = campusAvailability.reduce(
+    (best, cur) => (cur.count > best.count ? cur : best),
+    campusAvailability[0]
+  );
+  const selectedCampusAvail =
+    campusAvailability.find((c) => c.id === selectedCampus) || campusAvailability[0];
+
+  const handleCardTouchStart = (bookId, e) => {
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    touchStartRef.current = { id: bookId, x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleCardTouchMove = (bookId, e) => {
+    if (touchStartRef.current.id !== bookId) return;
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    const dx = touch.clientX - touchStartRef.current.x;
+    const dy = touch.clientY - touchStartRef.current.y;
+    if (dx < -8 && Math.abs(dx) > Math.abs(dy)) {
+      const clamped = Math.max(-110, Math.min(0, dx));
+      setSwipeOffset({ id: bookId, x: clamped });
+    }
+  };
+
+  const handleCardTouchEnd = (book) => {
+    if (swipeOffset.id === book.id && swipeOffset.x <= -72) {
+      setSwipeOffset({ id: null, x: 0 });
+      touchStartRef.current = { id: null, x: 0, y: 0 };
+      handleRemoveWithUndo(book);
+      return;
+    }
+    setSwipeOffset({ id: null, x: 0 });
+    touchStartRef.current = { id: null, x: 0, y: 0 };
+  };
 
   // Lọc 3 cuốn giáo trình còn sẵn chưa nằm trong giỏ để gợi ý mượn kèm nhanh
   const suggestedBooks = Array.isArray(allBooks)
@@ -338,7 +401,7 @@ export default function CartDrawerMobile({
                   onBlur={() => setConfirmClear(false)}
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
                     confirmClear
-                      ? 'bg-rose-500 text-white border-rose-400 shadow-xs'
+                      ? 'bg-rose-500 text-white border-rose-400 shadow-sm'
                       : 'bg-white/10 hover:bg-white/20 text-teal-100 border-white/15'
                   }`}
                 >
@@ -369,7 +432,7 @@ export default function CartDrawerMobile({
         {/* ================= 2. THANH CHUYỂN BƯỚC (STEPPER TABS) ================= */}
         {currentCount > 0 && (
           <div className="px-4 py-2 bg-[#f4f8f7] border-b border-slate-200/80 shrink-0">
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-white border border-slate-200/80 shadow-xs">
+            <div className="grid grid-cols-2 p-1 rounded-xl bg-white border border-slate-200/80 shadow-sm">
               <button
                 type="button"
                 onClick={() => {
@@ -378,7 +441,7 @@ export default function CartDrawerMobile({
                 }}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   effectiveStep === 'books'
-                    ? 'bg-[#00666b] text-white shadow-xs'
+                    ? 'bg-[#00666b] text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -402,7 +465,7 @@ export default function CartDrawerMobile({
                 }}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   effectiveStep === 'schedule'
-                    ? 'bg-[#00666b] text-white shadow-xs'
+                    ? 'bg-[#00666b] text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -480,7 +543,7 @@ export default function CartDrawerMobile({
                     {suggestedBooks.map((book) => (
                       <div
                         key={book.id}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-white border border-slate-200/90 shadow-xs"
+                        className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-white border border-slate-200/90 shadow-sm"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-bold text-slate-900 truncate">{book.title}</p>
@@ -509,69 +572,84 @@ export default function CartDrawerMobile({
                 {cartItems.map((book, index) => {
                   const coverClass =
                     COVER_BG_CLASSES[Number(book.id || index) % COVER_BG_CLASSES.length];
+                  const activeX = swipeOffset.id === book.id ? swipeOffset.x : 0;
                   return (
-                    <div
-                      key={book.id || index}
-                      className="p-3 bg-white rounded-2xl border border-slate-200/90 shadow-xs flex items-center gap-3"
-                    >
-                      {/* Bìa thu nhỏ gọn đẹp không dùng inline style */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onSelectBook) {
-                            if (onClose) onClose();
-                            onSelectBook(book);
-                          }
-                        }}
-                        className={`w-12 h-16 rounded-lg ${coverClass} text-white p-1.5 flex flex-col justify-between shrink-0 shadow-xs relative overflow-hidden text-left cursor-pointer`}
-                        title="Xem chi tiết sách"
-                      >
-                        <div className="absolute inset-y-0 left-0 w-1 bg-black/25" />
-                        <span className="text-[7px] font-extrabold uppercase tracking-wider text-white/80 pl-1">
-                          UTH
-                        </span>
-                        <span className="text-[8px] font-bold leading-tight line-clamp-2 pl-1">
-                          {book.title}
-                        </span>
-                      </button>
-
-                      {/* Thông tin sách */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          <span className="text-[9px] font-extrabold text-[#00666b] bg-teal-50 border border-teal-100 px-1.5 py-0.5 rounded uppercase truncate max-w-[130px]">
-                            {book.category || 'Giáo trình'}
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-400 truncate">
-                            {book.code || `UTH-${book.id}`}
-                          </span>
-                        </div>
-
-                        <h4 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug line-clamp-2">
-                          {book.title}
-                        </h4>
-
-                        <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
-                          <span className="truncate max-w-[140px]">{book.author}</span>
-                          <span>·</span>
-                          <span className="text-emerald-700 font-semibold shrink-0 inline-flex items-center gap-0.5">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            <span>Còn {book.availableQuantity ?? 4}</span>
-                          </span>
-                        </div>
+                    <div key={book.id || index} className="relative overflow-hidden rounded-2xl">
+                      {/* Nền cảnh báo hiện ra khi vuốt trái bỏ sách */}
+                      <div className="absolute inset-0 bg-rose-600 text-white flex items-center justify-end px-4 text-xs font-bold gap-1.5">
+                        <Trash2 className="w-4 h-4" />
+                        <span>Bỏ khỏi giỏ</span>
                       </div>
 
-                      {/* Nút xóa vùng chạm 36x36px chuẩn ngón tay */}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveWithUndo(book)}
-                        aria-label={`Xóa ${book.title} khỏi giỏ`}
-                        className="w-9 h-9 rounded-xl bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200/70 hover:border-rose-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
+                      <div
+                        onTouchStart={(e) => handleCardTouchStart(book.id, e)}
+                        onTouchMove={(e) => handleCardTouchMove(book.id, e)}
+                        onTouchEnd={() => handleCardTouchEnd(book)}
+                        style={activeX < 0 ? { transform: `translateX(${activeX}px)` } : undefined}
+                        className="relative p-3 bg-white rounded-2xl border border-slate-200/90 shadow-sm flex items-center gap-3 transition-transform duration-150"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                        {/* Bìa thu nhỏ gọn đẹp không dùng inline style */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onSelectBook) {
+                              if (onClose) onClose();
+                              onSelectBook(book);
+                            }
+                          }}
+                          className={`w-12 h-16 rounded-lg ${coverClass} text-white p-1.5 flex flex-col justify-between shrink-0 shadow-sm relative overflow-hidden text-left cursor-pointer`}
+                          title="Xem chi tiết sách"
+                        >
+                          <div className="absolute inset-y-0 left-0 w-1 bg-black/25" />
+                          <span className="text-[7px] font-extrabold uppercase tracking-wider text-white/80 pl-1">
+                            UTH
+                          </span>
+                          <span className="text-[8px] font-bold leading-tight line-clamp-2 pl-1">
+                            {book.title}
+                          </span>
+                        </button>
+
+                        {/* Thông tin sách */}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <span className="text-[9px] font-extrabold text-[#00666b] bg-teal-50 border border-teal-100 px-1.5 py-0.5 rounded uppercase truncate max-w-[130px]">
+                              {book.category || 'Giáo trình'}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-400 truncate">
+                              {book.code || `UTH-${book.id}`}
+                            </span>
+                          </div>
+
+                          <h4 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug line-clamp-2">
+                            {book.title}
+                          </h4>
+
+                          <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
+                            <span className="truncate max-w-[140px]">{book.author}</span>
+                            <span>·</span>
+                            <span className="text-emerald-700 font-semibold shrink-0 inline-flex items-center gap-0.5">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              <span>Còn {book.availableQuantity ?? 4}</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Nút xóa vùng chạm 36x36px chuẩn ngón tay */}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveWithUndo(book)}
+                          aria-label={`Xóa ${book.title} khỏi giỏ`}
+                          className="w-9 h-9 rounded-xl bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200/70 hover:border-rose-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
+                <p className="text-[10px] text-center text-slate-400 pt-0.5">
+                  Mẹo: Vuốt trái thẻ sách hoặc chạm thùng rác để bỏ nhanh khỏi giỏ
+                </p>
               </div>
 
               {/* Nút chọn thêm tài liệu khi chưa chạm trần 20 cuốn */}
@@ -602,7 +680,7 @@ export default function CartDrawerMobile({
                     {suggestedBooks.map((book) => (
                       <div
                         key={book.id}
-                        className="min-w-[210px] max-w-[220px] p-2.5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-2 shrink-0"
+                        className="min-w-[210px] max-w-[220px] p-2.5 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col justify-between gap-2 shrink-0"
                       >
                         <div>
                           <p className="text-xs font-bold text-slate-800 line-clamp-1">
@@ -635,7 +713,7 @@ export default function CartDrawerMobile({
             /* ================= BƯỚC 2: CHỌN ĐIỂM & GIỜ HẸN NHẬN PICK & GO ================= */
             <div className="space-y-3.5">
               {/* 2.1. Chọn Cơ sở dạng 3 Tab ngang gọn + 1 thẻ địa chỉ chi tiết */}
-              <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-xs space-y-2.5">
+              <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-[#00666b]" />
@@ -647,19 +725,26 @@ export default function CartDrawerMobile({
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5">
-                  {CAMPUSES.map((c) => {
+                  {campusAvailability.map((c) => {
                     const isSelected = selectedCampus === c.id;
+                    const isRecommended =
+                      c.id === bestCampus.id && currentCount > 0 && bestCampus.count > 0;
                     return (
                       <button
                         key={c.id}
                         type="button"
                         onClick={() => handleSelectCampus(c.id)}
-                        className={`py-2 px-2 rounded-xl border text-center transition-all cursor-pointer ${
+                        className={`relative py-2 px-2 rounded-xl border text-center transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-xs'
+                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-sm'
                             : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                         }`}
                       >
+                        {isRecommended && (
+                          <span className="block text-[9px] font-extrabold text-amber-300 bg-slate-900/90 px-1.5 py-0.5 rounded-full mb-1 mx-auto w-fit">
+                            Khuyên dùng
+                          </span>
+                        )}
                         <span className="block text-xs font-black font-mono">{c.code}</span>
                         <span
                           className={`block text-[10px] truncate mt-0.5 ${
@@ -668,10 +753,38 @@ export default function CartDrawerMobile({
                         >
                           {c.shortName}
                         </span>
+                        <span
+                          className={`block text-[10px] font-mono font-bold mt-0.5 ${
+                            isSelected
+                              ? 'text-emerald-200'
+                              : c.missingCount === 0
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                          }`}
+                        >
+                          Đủ {c.count}/{currentCount}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
+
+                {selectedCampusAvail.missingCount > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                    <span className="leading-snug">
+                      {selectedCampusObj.code} hiện thiếu {selectedCampusAvail.missingCount} cuốn trong giỏ.
+                    </span>
+                    {bestCampus.count > selectedCampusAvail.count && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCampus(bestCampus.id)}
+                        className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 cursor-pointer"
+                      >
+                        Đổi sang {bestCampus.code} ({bestCampus.count}/{currentCount})
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#f4f8f7] border border-teal-100 text-[11px]">
                   <span className="text-slate-700 font-medium truncate">
@@ -684,7 +797,7 @@ export default function CartDrawerMobile({
               </div>
 
               {/* 2.2. Chọn Ngày nhận sách bằng Chip 1 chạm + Lịch tùy chọn */}
-              <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-xs space-y-2.5">
+              <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-[#00666b]" />
@@ -706,7 +819,7 @@ export default function CartDrawerMobile({
                         onClick={() => setPickupDate(d.iso)}
                         className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-xs'
+                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-sm'
                             : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                         }`}
                       >
@@ -743,7 +856,7 @@ export default function CartDrawerMobile({
               </div>
 
               {/* 2.3. Chọn Khung giờ tiếp nhận */}
-              <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-xs space-y-2.5">
+              <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-sm space-y-2.5">
                 <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-[#00666b]" />
                   <span>Khung giờ nhận sách</span>
@@ -763,7 +876,7 @@ export default function CartDrawerMobile({
                           isDisabled
                             ? 'bg-slate-100 text-slate-300 border-slate-200 cursor-not-allowed'
                             : isSelected
-                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-xs cursor-pointer'
+                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-sm cursor-pointer'
                             : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 cursor-pointer'
                         }`}
                       >

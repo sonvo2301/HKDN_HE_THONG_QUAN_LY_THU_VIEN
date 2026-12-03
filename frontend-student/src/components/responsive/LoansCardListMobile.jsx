@@ -12,6 +12,7 @@ import {
   MapPin,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   UserCheck,
@@ -117,7 +118,7 @@ const INITIAL_LOANS = [
     renewCount: 0,
     daysLeft: 12,
     status: 'NORMAL',
-    campus: 'Cơ sở 2 (Trương Văn Hải, Tăng Nhơn Phú B, Thủ Đức)',
+    campus: 'Cơ sở 2 (Số 10 Đường số 12, P. An Khánh, Thủ Đức)',
     shelfLocation: 'Khu Xây dựng · Kệ D2 - Tầng 4',
     callNumber: '624.17 XD 2023',
     coverBg: '#374151',
@@ -172,6 +173,32 @@ const PENDING_ORDER_STATUS_UI = {
   PREPARING: { label: 'Đang gom sách', badgeClass: 'bg-amber-100 text-amber-800' },
   READY_FOR_PICKUP: { label: 'Sẵn sàng nhận', badgeClass: 'bg-emerald-100 text-emerald-700' },
 };
+
+const REMOVED_LOANS_KEY = 'uth_mobile_removed_loan_ids';
+
+function readRemovedLoanIds() {
+  try {
+    const raw = localStorage.getItem(REMOVED_LOANS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRemovedLoanIds(ids) {
+  try {
+    localStorage.setItem(REMOVED_LOANS_KEY, JSON.stringify(ids));
+  } catch {
+    // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
+  }
+}
+
+function filterVisibleLoans(list) {
+  const hidden = new Set(readRemovedLoanIds());
+  if (hidden.size === 0) return list;
+  return list.filter((item) => !hidden.has(String(item.id)));
+}
 
 function parseViDateToIso(dateStr) {
   if (!dateStr) return '';
@@ -235,9 +262,10 @@ function downloadCalendarEvent({ code, summary, description, location, dateText,
 }
 
 export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpenScheduleReturn }) {
-  const [loans, setLoans] = useState(INITIAL_LOANS);
+  const [loans, setLoans] = useState(() => filterVisibleLoans(INITIAL_LOANS));
   const [pendingOrders, setPendingOrders] = useState(INITIAL_PENDING_ORDERS);
   const [returnTickets, setReturnTickets] = useState([]);
+  const [unpaidFines, setUnpaidFines] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -246,6 +274,12 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
   const [copiedBarcode, setCopiedBarcode] = useState(false);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
+  const [confirmDeleteLoanId, setConfirmDeleteLoanId] = useState(null);
+  const [confirmDeleteOverdue, setConfirmDeleteOverdue] = useState(false);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [confirmCancelTicketId, setConfirmCancelTicketId] = useState(null);
+  const [lastRemovedLoans, setLastRemovedLoans] = useState(null);
+  const [removedLoanIdsCount, setRemovedLoanIdsCount] = useState(() => readRemovedLoanIds().length);
 
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [todayIso] = useState(() => new Date().toISOString().split('T')[0]);
@@ -260,6 +294,15 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
 
   const ticketSeqRef = useRef(201);
+  const copyTimerRef = useRef(null);
+  const undoTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    };
+  }, []);
 
   const notify = (msg) => {
     if (onShowToast) onShowToast(msg);
@@ -293,14 +336,19 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       typeof borrowApi.getMyOrders === 'function'
         ? borrowApi.getMyOrders().catch(() => [])
         : Promise.resolve([]);
+    const finesPromise =
+      typeof borrowApi.getMyFines === 'function'
+        ? borrowApi.getMyFines().catch(() => [])
+        : Promise.resolve([]);
     const ticketsPromise =
       typeof returnApi.getMyReturnTickets === 'function'
         ? returnApi.getMyReturnTickets().catch(() => [])
         : Promise.resolve([]);
 
-    const [rawLoans, rawOrders, rawTickets] = await Promise.all([
+    const [rawLoans, rawOrders, rawFines, rawTickets] = await Promise.all([
       loansPromise,
       ordersPromise,
+      finesPromise,
       ticketsPromise,
     ]);
 
@@ -312,6 +360,10 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       ? rawOrders
           .filter((o) => ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status))
           .map(mapPendingOrder)
+      : [];
+
+    const unpaidFinesList = Array.isArray(rawFines)
+      ? rawFines.filter((f) => f?.status === 'UNPAID')
       : [];
 
     const mappedTickets = Array.isArray(rawTickets)
@@ -326,14 +378,15 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
         }))
       : [];
 
-    return { mappedLoans, activeOrders, mappedTickets };
+    return { mappedLoans, activeOrders, unpaidFinesList, mappedTickets };
   };
 
   const handleRefreshLoans = async () => {
     setIsLoading(true);
     try {
-      const { mappedLoans, activeOrders, mappedTickets } = await fetchAllLoanData();
-      setLoans(mappedLoans.length > 0 ? mappedLoans : INITIAL_LOANS);
+      const { mappedLoans, activeOrders, unpaidFinesList, mappedTickets } = await fetchAllLoanData();
+      setLoans(filterVisibleLoans(mappedLoans.length > 0 ? mappedLoans : INITIAL_LOANS));
+      setUnpaidFines(unpaidFinesList);
       if (activeOrders.length > 0) {
         setPendingOrders(activeOrders);
       }
@@ -342,7 +395,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       }
       notify('Đã cập nhật trạng thái phiếu mượn mới nhất!');
     } catch {
-      setLoans(INITIAL_LOANS);
+      setLoans(filterVisibleLoans(INITIAL_LOANS));
     } finally {
       setIsLoading(false);
     }
@@ -351,9 +404,10 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
   // Kết nối API động + Fallback mượt mà
   useEffect(() => {
     let cancelled = false;
-    fetchAllLoanData().then(({ mappedLoans, activeOrders, mappedTickets }) => {
+    fetchAllLoanData().then(({ mappedLoans, activeOrders, unpaidFinesList, mappedTickets }) => {
       if (cancelled) return;
-      setLoans(mappedLoans.length > 0 ? mappedLoans : INITIAL_LOANS);
+      setLoans(filterVisibleLoans(mappedLoans.length > 0 ? mappedLoans : INITIAL_LOANS));
+      setUnpaidFines(unpaidFinesList);
       if (activeOrders.length > 0) {
         setPendingOrders(activeOrders);
       }
@@ -384,11 +438,16 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
     const totalBorrowed = loans.length;
     const warningCount = loans.filter((l) => l.status === 'WARNING').length;
     const overdueCount = loans.filter((l) => l.status === 'OVERDUE').length;
-    const totalFines = loans
+    const overdueFines = loans
       .filter((l) => l.status === 'OVERDUE')
       .reduce((sum, item) => sum + (item.fineAmount || 0), 0);
-    return { totalBorrowed, warningCount, overdueCount, totalFines };
-  }, [loans]);
+    const unpaidFinesTotal = unpaidFines.reduce(
+      (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+      0
+    );
+    const totalFines = Math.max(overdueFines, unpaidFinesTotal);
+    return { totalBorrowed, warningCount, overdueCount, totalFines, unpaidFinesTotal };
+  }, [loans, unpaidFines]);
 
   const filteredLoans = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -418,6 +477,149 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
       totalDurationDays: item.totalDurationDays + 7,
       status: nextDaysLeft <= 3 ? 'WARNING' : 'NORMAL',
     };
+  };
+
+  const allFilteredSelected =
+    filteredLoans.length > 0 &&
+    filteredLoans.every((loan) => selectedBookIds.includes(loan.id));
+
+  const handleToggleSelectAll = () => {
+    if (allFilteredSelected) {
+      setSelectedBookIds([]);
+    } else {
+      setSelectedBookIds(filteredLoans.map((loan) => loan.id));
+    }
+  };
+
+  const removeLoansWithUndo = (targetLoans = [], label = '') => {
+    if (!Array.isArray(targetLoans) || targetLoans.length === 0) return;
+    const removeIdSet = new Set(targetLoans.map((item) => item.id));
+    const nextHiddenIds = Array.from(
+      new Set([...readRemovedLoanIds(), ...targetLoans.map((item) => String(item.id))])
+    );
+    saveRemovedLoanIds(nextHiddenIds);
+    setRemovedLoanIdsCount(nextHiddenIds.length);
+    setLoans((prev) => prev.filter((item) => !removeIdSet.has(item.id)));
+    setSelectedBookIds((prev) => prev.filter((id) => !removeIdSet.has(id)));
+    if (selectedDetailLoan && removeIdSet.has(selectedDetailLoan.id)) {
+      setSelectedDetailLoan(null);
+    }
+
+    setLastRemovedLoans({ items: targetLoans, label });
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = setTimeout(() => setLastRemovedLoans(null), 6000);
+    notify(label || `Đã xóa ${targetLoans.length} tài liệu khỏi danh sách phiếu mượn.`);
+  };
+
+  const handleUndoRemoveLoans = () => {
+    if (!lastRemovedLoans?.items?.length) return;
+    const restoreItems = lastRemovedLoans.items;
+    const restoreIdSet = new Set(restoreItems.map((item) => String(item.id)));
+    const nextHiddenIds = readRemovedLoanIds().filter((id) => !restoreIdSet.has(id));
+    saveRemovedLoanIds(nextHiddenIds);
+    setRemovedLoanIdsCount(nextHiddenIds.length);
+    setLoans((prev) => {
+      const existing = new Set(prev.map((item) => item.id));
+      const merged = [...restoreItems.filter((item) => !existing.has(item.id)), ...prev];
+      return merged;
+    });
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setLastRemovedLoans(null);
+    notify(`Đã khôi phục ${restoreItems.length} tài liệu về danh sách phiếu mượn!`);
+  };
+
+  const handleRestoreAllRemovedLoans = () => {
+    saveRemovedLoanIds([]);
+    setRemovedLoanIdsCount(0);
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setLastRemovedLoans(null);
+    handleRefreshLoans();
+  };
+
+  const handleDeleteSingleLoan = async (loan) => {
+    if (!loan) return;
+    if (confirmDeleteLoanId !== loan.id) {
+      setConfirmDeleteLoanId(loan.id);
+      return;
+    }
+    setConfirmDeleteLoanId(null);
+    if (loan.orderId && typeof borrowApi.cancelBorrowOrder === 'function') {
+      try {
+        await borrowApi.cancelBorrowOrder(loan.orderId);
+      } catch {
+        // Fallback xóa cục bộ
+      }
+    }
+    removeLoansWithUndo([loan], `Đã xóa "${loan.title}" khỏi danh sách phiếu mượn.`);
+  };
+
+  const handleDeleteOverdueLoans = () => {
+    const overdueList = loans.filter((l) => l.status === 'OVERDUE');
+    if (overdueList.length === 0) {
+      notify('Không còn sách hết hạn nào trong danh sách phiếu mượn.');
+      return;
+    }
+    if (!confirmDeleteOverdue) {
+      setConfirmDeleteOverdue(true);
+      return;
+    }
+    setConfirmDeleteOverdue(false);
+    removeLoansWithUndo(
+      overdueList,
+      `Đã dọn sạch ${overdueList.length} sách đã hết hạn khỏi danh sách.`
+    );
+  };
+
+  const handleBatchDeleteLoans = () => {
+    const targets = loans.filter((l) => selectedBookIds.includes(l.id));
+    if (targets.length === 0) return;
+    if (!confirmBatchDelete) {
+      setConfirmBatchDelete(true);
+      return;
+    }
+    setConfirmBatchDelete(false);
+    removeLoansWithUndo(
+      targets,
+      `Đã xóa ${targets.length} sách đã chọn khỏi danh sách phiếu mượn.`
+    );
+  };
+
+  const handleRemoveBookFromPendingOrder = async (order, bookIdx) => {
+    const orderKey = order.id || order.orderCode;
+    const currentBooks = Array.isArray(order.books) ? order.books : [];
+    const removedBook = currentBooks[bookIdx];
+    const remainingBooks = currentBooks.filter((_, idx) => idx !== bookIdx);
+
+    if (remainingBooks.length === 0) {
+      if (order.orderId && typeof borrowApi.cancelBorrowOrder === 'function') {
+        try {
+          await borrowApi.cancelBorrowOrder(order.orderId);
+        } catch {
+          // Fallback hủy cục bộ
+        }
+      }
+      setPendingOrders((prev) => prev.filter((item) => (item.id || item.orderCode) !== orderKey));
+      notify(`Đã xóa "${removedBook?.title || 'sách'}" và hủy đơn ${order.orderCode}.`);
+      return;
+    }
+
+    setPendingOrders((prev) =>
+      prev.map((item) =>
+        (item.id || item.orderCode) === orderKey ? { ...item, books: remainingBooks } : item
+      )
+    );
+    notify(`Đã bỏ "${removedBook?.title || 'sách'}" khỏi đơn ${order.orderCode}.`);
+  };
+
+  const handleCancelReturnTicket = (ticket) => {
+    const ticketKey = ticket.id || ticket.code;
+    if (confirmCancelTicketId !== ticketKey) {
+      setConfirmCancelTicketId(ticketKey);
+      return;
+    }
+    setConfirmCancelTicketId(null);
+    setReturnTickets((prev) => prev.filter((t) => (t.id || t.code) !== ticketKey));
+    notify(`Đã hủy phiếu hẹn trả ${ticket.code}.`);
   };
 
   const handleRenew = async (loanId) => {
@@ -663,7 +865,8 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
     navigator.clipboard?.writeText(barcode);
     setCopiedBarcode(true);
     notify(`Đã sao chép mã bản sao: ${barcode}`);
-    setTimeout(() => setCopiedBarcode(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedBarcode(false), 2000);
   };
 
   return (
@@ -700,7 +903,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
 
       {/* 4 Thẻ KPI co giãn 2x2 trên Mobile, 4 cột trên Tablet/Desktop */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-xs">
+        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
             <span>Đang mượn</span>
             <BookOpen className="w-3.5 h-3.5 text-[#00666b]" />
@@ -711,7 +914,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
           </div>
         </div>
 
-        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-xs">
+        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
             <span>Sắp hết hạn</span>
             <Clock className="w-3.5 h-3.5 text-amber-600" />
@@ -722,7 +925,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
           </div>
         </div>
 
-        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-xs">
+        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
             <span>Quá hạn</span>
             <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
@@ -733,7 +936,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
           </div>
         </div>
 
-        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-xs">
+        <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
             <span>Phạt tạm tính</span>
             <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
@@ -746,9 +949,28 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
         </div>
       </div>
 
+      {/* Cảnh báo nợ phạt chưa thanh toán theo quy định BR01 */}
+      {unpaidFines.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-rose-900 shadow-sm flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs min-w-0">
+            <div className="font-extrabold">
+              Cảnh báo nợ phạt BR01: {unpaidFines.length} khoản chưa thanh toán (
+              {stats.unpaidFinesTotal.toLocaleString('vi-VN')} VNĐ)
+            </div>
+            <p className="text-[11px] text-rose-800 leading-relaxed">
+              Quyền đặt mượn trực tuyến tạm khóa. Vui lòng hoàn tất thanh toán tại quầy Thủ thư để tiếp tục mượn sách mới.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Đơn đặt chờ nhận tại quầy & Phiếu hẹn trả đã tạo */}
       {(pendingOrders.length > 0 || returnTickets.length > 0) && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
               <QrCode className="w-4 h-4 text-[#00666b]" />
@@ -771,7 +993,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                   key={orderKey}
                   className="p-2.5 rounded-xl bg-[#f4f8f7] border border-teal-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[11px] font-mono font-black text-[#00666b]">
                         {order.orderCode}
@@ -780,9 +1002,30 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                         {statusUi.label} ({order.books?.length || 0} cuốn)
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-600 truncate mt-0.5">
+                    <p className="text-[11px] text-slate-600 truncate">
                       {order.campus} · {order.pickupDate}
                     </p>
+                    {Array.isArray(order.books) && order.books.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {order.books.map((bk, idx) => (
+                          <span
+                            key={`${orderKey}-${bk.code || idx}`}
+                            className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] text-slate-700 max-w-full"
+                          >
+                            <span className="truncate max-w-[180px]">{bk.title}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveBookFromPendingOrder(order, idx)}
+                              className="text-slate-400 hover:text-rose-600 cursor-pointer p-0.5"
+                              aria-label={`Xóa sách ${bk.title} khỏi đơn`}
+                              title="Bỏ cuốn này khỏi đơn mượn"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
@@ -900,6 +1143,21 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                     <QrCode className="w-3 h-3" />
                     <span>Mở QR trả</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCancelReturnTicket(ticket)}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border ${
+                      confirmCancelTicketId === (ticket.id || ticket.code)
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
+                    }`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>
+                      {confirmCancelTicketId === (ticket.id || ticket.code) ? 'Xác nhận hủy?' : 'Hủy phiếu'}
+                    </span>
+                  </button>
                 </div>
               </div>
             ))}
@@ -917,7 +1175,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm tên sách, mã sách, mã đơn PM-UTH..."
-              className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-xs"
+              className="w-full bg-white text-slate-800 placeholder-slate-400 pl-10 pr-9 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00666b] shadow-sm"
             />
             {searchQuery && (
               <button
@@ -934,7 +1192,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
             type="button"
             onClick={handleRefreshLoans}
             disabled={isLoading}
-            className="shrink-0 h-[38px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-teal-50 hover:border-[#00666b]/40 text-slate-700 hover:text-[#00666b] text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+            className="shrink-0 h-[38px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-teal-50 hover:border-[#00666b]/40 text-slate-700 hover:text-[#00666b] text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
             title="Làm mới trạng thái phiếu mượn"
             aria-label="Làm mới trạng thái phiếu mượn"
           >
@@ -957,7 +1215,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                 onClick={() => setStatusFilter(filter.id)}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                   isActive
-                    ? 'bg-[#00666b] text-white shadow-xs'
+                    ? 'bg-[#00666b] text-white shadow-sm'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -968,6 +1226,79 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
         </div>
       </div>
 
+      {/* Thanh chọn tất cả / Bỏ chọn tất cả phiếu đang mượn */}
+      {!isLoading && filteredLoans.length > 0 && (
+        <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            onClick={handleToggleSelectAll}
+            className="inline-flex items-center gap-2 font-bold text-slate-700 hover:text-[#00666b] cursor-pointer"
+          >
+            <span
+              className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
+                allFilteredSelected
+                  ? 'bg-[#00666b] border-[#00666b] text-white'
+                  : 'border-slate-300 bg-white text-transparent'
+              }`}
+            >
+              <Check className="w-3 h-3 stroke-[3]" />
+            </span>
+            <span>
+              {allFilteredSelected
+                ? `Bỏ chọn tất cả (${filteredLoans.length})`
+                : `Chọn tất cả (${filteredLoans.length})`}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {stats.overdueCount > 0 && (
+              <button
+                type="button"
+                onClick={handleDeleteOverdueLoans}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border transition-colors ${
+                  confirmDeleteOverdue
+                    ? 'bg-rose-600 text-white border-rose-600'
+                    : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                }`}
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>
+                  {confirmDeleteOverdue
+                    ? `Xác nhận xóa (${stats.overdueCount})?`
+                    : `Xóa hết hạn (${stats.overdueCount})`}
+                </span>
+              </button>
+            )}
+            {selectedBookIds.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setSelectedBookIds([])}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-700 cursor-pointer"
+              >
+                Bỏ chọn ({selectedBookIds.length})
+              </button>
+            ) : stats.overdueCount === 0 ? (
+              <span className="text-[11px] text-slate-400">Chạm để thao tác nhanh</span>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Thanh hoàn tác sau khi vừa xóa sách khỏi phiếu mượn */}
+      {lastRemovedLoans && (
+        <div className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs shadow-md flex items-center justify-between gap-2">
+          <span className="truncate text-slate-200">{lastRemovedLoans.label}</span>
+          <button
+            type="button"
+            onClick={handleUndoRemoveLoans}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-extrabold text-[11px] shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Hoàn tác</span>
+          </button>
+        </div>
+      )}
+
       {/* Thanh thao tác hàng loạt khi đã chọn sách */}
       {selectedBookIds.length > 0 && (
         <div className="p-3 rounded-2xl bg-teal-50 border border-[#00666b]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -975,30 +1306,55 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
             <span className="font-bold text-[#00666b]">
               Đã chọn {selectedBookIds.length} tài liệu
             </span>
-            <button
-              type="button"
-              onClick={() => setSelectedBookIds([])}
-              className="text-[11px] text-slate-500 underline hover:text-slate-700 cursor-pointer"
-            >
-              Bỏ chọn
-            </button>
+            <div className="flex items-center gap-2.5">
+              {!allFilteredSelected && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedBookIds(filteredLoans.map((loan) => loan.id))}
+                  className="text-[11px] font-bold text-[#00666b] underline hover:text-[#004f53] cursor-pointer"
+                >
+                  Chọn tất cả
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedBookIds([])}
+                className="text-[11px] text-slate-500 underline hover:text-slate-700 cursor-pointer"
+              >
+                Bỏ chọn
+              </button>
+            </div>
           </div>
-          <div className="grid grid-cols-2 sm:flex items-center gap-2">
+          <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleBatchRenew}
-              className="px-3 py-2 rounded-xl bg-white border border-[#00666b] text-[#00666b] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-teal-50"
+              className="px-2.5 py-2 rounded-xl bg-white border border-[#00666b] text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-teal-50"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
               <span>Gia hạn</span>
             </button>
             <button
               type="button"
               onClick={handleOpenScheduleModal}
-              className="px-3 py-2 rounded-xl bg-[#00666b] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#005458]"
+              className="px-2.5 py-2 rounded-xl bg-[#00666b] text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-[#005458]"
             >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Hẹn trả QR</span>
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Hẹn trả</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleBatchDeleteLoans}
+              className={`px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer border transition-colors ${
+                confirmBatchDelete
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {confirmBatchDelete ? 'Xác nhận?' : `Xóa (${selectedBookIds.length})`}
+              </span>
             </button>
           </div>
         </div>
@@ -1017,16 +1373,27 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
           <p className="text-xs font-semibold text-slate-700">
             Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại.
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter('ALL');
-              setSearchQuery('');
-            }}
-            className="text-xs font-bold text-[#00666b] underline cursor-pointer"
-          >
-            Xem tất cả tài liệu đang mượn
-          </button>
+          <div className="flex items-center justify-center gap-3 flex-wrap pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('ALL');
+                setSearchQuery('');
+              }}
+              className="text-xs font-bold text-[#00666b] underline cursor-pointer"
+            >
+              Xem tất cả tài liệu đang mượn
+            </button>
+            {removedLoanIdsCount > 0 && (
+              <button
+                type="button"
+                onClick={handleRestoreAllRemovedLoans}
+                className="text-xs font-bold text-amber-700 underline cursor-pointer"
+              >
+                Khôi phục {removedLoanIdsCount} sách đã xóa
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1042,7 +1409,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
             return (
               <article
                 key={loan.id}
-                className={`bg-white rounded-2xl border p-3.5 sm:p-4 shadow-xs transition-all flex flex-col justify-between gap-3 ${
+                className={`bg-white rounded-2xl border p-3.5 sm:p-4 shadow-sm transition-all flex flex-col justify-between gap-3 ${
                   isSelected ? 'border-[#00666b] ring-2 ring-[#00666b]/15' : badge.accentBorder
                 }`}
               >
@@ -1065,15 +1432,31 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                       <span className="truncate">{loan.orderCode}</span>
                     </button>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${badge.badgeClass}`}>
-                    {badge.label}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${badge.badgeClass}`}>
+                      {badge.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSingleLoan(loan)}
+                      className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        confirmDeleteLoanId === loan.id
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
+                      }`}
+                      aria-label={`Xóa ${loan.title} khỏi phiếu mượn`}
+                      title="Xóa sách khỏi danh sách phiếu mượn"
+                    >
+                      <Trash2 className="w-2.5 h-2.5" />
+                      <span>{confirmDeleteLoanId === loan.id ? 'Xác nhận?' : 'Xóa'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Thông tin sách */}
                 <div className="flex items-start gap-3 min-w-0">
                   <div
-                    className="w-11 h-14 rounded-xl text-white flex items-center justify-center text-[10px] font-black tracking-tight shrink-0 shadow-xs px-1 text-center leading-tight"
+                    className="w-11 h-14 rounded-xl text-white flex items-center justify-center text-[10px] font-black tracking-tight shrink-0 shadow-sm px-1 text-center leading-tight"
                     style={{ backgroundColor: loan.coverBg }}
                   >
                     {loan.code.split('-')[0]}
@@ -1139,31 +1522,44 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
                   <button
                     type="button"
                     onClick={() => handleOpenSinglePickupQr(loan)}
-                    className="min-h-[40px] px-2 py-2 rounded-xl border border-[#00666b] bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-xs"
+                    className="min-h-[40px] px-2 py-2 rounded-xl border border-[#00666b] bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-sm"
                     title="Mở mã QR nhận sách nhanh"
                   >
                     <QrCode className="w-3.5 h-3.5 shrink-0" />
                     <span>Mã QR</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRenew(loan.id)}
-                    disabled={!canRenew}
-                    className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors ${
-                      canRenew
-                        ? 'bg-[#00666b] hover:bg-[#005458] text-white cursor-pointer'
-                        : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                    }`}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {loan.status === 'OVERDUE'
-                        ? 'Khóa'
-                        : loan.renewCount >= MAX_RENEWALS_ALLOWED
-                        ? 'Đã hạn'
-                        : 'Gia hạn'}
-                    </span>
-                  </button>
+                  {loan.status === 'OVERDUE' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSingleLoan(loan)}
+                      className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer border ${
+                        confirmDeleteLoanId === loan.id
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {confirmDeleteLoanId === loan.id ? 'Xác nhận?' : 'Xóa hết hạn'}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleRenew(loan.id)}
+                      disabled={!canRenew}
+                      className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors ${
+                        canRenew
+                          ? 'bg-[#00666b] hover:bg-[#005458] text-white cursor-pointer'
+                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {loan.renewCount >= MAX_RENEWALS_ALLOWED ? 'Đã hạn' : 'Gia hạn'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </article>
             );
@@ -1188,7 +1584,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
 
       {/* Modal Chi tiết tài liệu đang mượn */}
       {selectedDetailLoan && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
             onClick={() => setSelectedDetailLoan(null)}
@@ -1300,7 +1696,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
 
       {/* Modal Đặt lịch hẹn trả (BR06) */}
       {isScheduleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
             onClick={() => setIsScheduleModalOpen(false)}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import authApi from '../services/authApi';
+import { DEFAULT_UTH_CATEGORIES } from '../services/bookApi';
 import {
   BookOpen,
   ArrowLeft,
@@ -105,6 +106,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
   const [regFullName, setRegFullName] = useState('');
   const [regStudentId, setRegStudentId] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regMajor, setRegMajor] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regAgreeTerms, setRegAgreeTerms] = useState(false);
@@ -342,6 +344,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         password: regPassword,
         fullName: regFullName.trim(),
         email: regEmail.trim(),
+        ...(regMajor ? { major: regMajor } : {}),
       });
       setIsSubmitting(false);
       const successMsg = 'Tạo tài khoản bạn đọc thành công! Hãy đăng nhập ngay.';
@@ -430,7 +433,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
             className="flex items-center gap-2.5 cursor-pointer group shrink-0"
             title="Thư viện Đại học UTH"
           >
-            <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-[#00666b] shadow-xs group-hover:scale-105 transition-transform shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-[#00666b] shadow-sm group-hover:scale-105 transition-transform shrink-0">
               <BookOpen className="w-[18px] h-[18px] text-[#00666b]" />
             </div>
             <div className="flex flex-col leading-none">
@@ -496,13 +499,13 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
           <div className="flex items-center justify-between gap-2">
             <Link
               to="/"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-teal-50 text-slate-700 hover:text-[#00666b] border border-slate-200/90 text-xs font-bold shadow-xs transition-all group cursor-pointer select-none"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-teal-50 text-slate-700 hover:text-[#00666b] border border-slate-200/90 text-xs font-bold shadow-sm transition-all group cursor-pointer select-none"
             >
               <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform text-[#00666b]" />
               <span>Về trang chủ thư viện</span>
             </Link>
 
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-teal-200/70 text-[11px] font-semibold text-slate-600 shadow-xs select-none">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-teal-200/70 text-[11px] font-semibold text-slate-600 shadow-sm select-none">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span className="hidden xs:inline">Trực tuyến ·</span>
               <span>3 Cơ sở UTH</span>
@@ -671,7 +674,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                         Mã số sinh viên hoặc email{' '}
                         <span className="text-[#00666b] font-bold">*</span>
                       </label>
-                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-xs">
+                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-sm">
                         <User className="w-4 h-4 text-slate-400 group-focus-within:text-[#00666b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
                         <input
                           ref={loginInputRef}
@@ -714,7 +717,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           </span>
                         )}
                       </div>
-                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-xs">
+                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-sm">
                         <Lock className="w-4 h-4 text-slate-400 group-focus-within:text-[#00666b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
                         <input
                           id="mobileLoginPassword"
@@ -800,7 +803,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                             onClick={() => handleSelectDemoAccount(acc)}
                             className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
                               isSelected
-                                ? 'bg-white border-[#00666b] ring-2 ring-[#00666b]/15 shadow-xs'
+                                ? 'bg-white border-[#00666b] ring-2 ring-[#00666b]/15 shadow-sm'
                                 : 'bg-white/80 hover:bg-white border-slate-200/90 hover:border-teal-300'
                             }`}
                           >
@@ -868,7 +871,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           Họ và tên sinh viên{' '}
                           <span className="text-[#00666b] font-bold">*</span>
                         </label>
-                        <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-xs">
+                        <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-sm">
                           <User className="w-4 h-4 text-slate-400 group-focus-within:text-[#00666b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
                           <input
                             ref={regNameInputRef}
@@ -890,7 +893,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                         >
                           Mã số sinh viên <span className="text-[#00666b] font-bold">*</span>
                         </label>
-                        <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-xs">
+                        <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-sm">
                           <CreditCard className="w-4 h-4 text-slate-400 group-focus-within:text-[#00666b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
                           <input
                             id="mobileRegStudentId"
@@ -924,7 +927,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           </button>
                         )}
                       </div>
-                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-xs">
+                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-sm">
                         <Mail className="w-4 h-4 text-slate-400 group-focus-within:text-[#00666b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
                         <input
                           id="mobileRegEmail"
@@ -935,6 +938,31 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           placeholder="Nhập email trường cấp (@ut.edu.vn)"
                           className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
                         />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="mobileRegMajor"
+                        className="block text-xs sm:text-[13px] font-bold text-slate-800"
+                      >
+                        Chuyên ngành đào tạo
+                      </label>
+                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-sm">
+                        <GraduationCap className="w-4 h-4 text-slate-400 group-focus-within:text-[#00666b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
+                        <select
+                          id="mobileRegMajor"
+                          value={regMajor}
+                          onChange={(e) => setRegMajor(e.target.value)}
+                          className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-transparent rounded-xl focus:outline-none font-medium cursor-pointer"
+                        >
+                          <option value="">-- Chọn chuyên ngành để gợi ý sách (tùy chọn) --</option>
+                          {DEFAULT_UTH_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 
@@ -953,7 +981,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                         )}
                       </div>
 
-                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-xs">
+                      <div className="group relative rounded-xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15 transition-all bg-slate-50/40 focus-within:bg-white shadow-sm">
                         <Lock className="w-4 h-4 text-slate-400 group-focus-within:text-[#00666b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
                         <input
                           id="mobileRegPassword"
@@ -1072,7 +1100,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                         )}
                       </div>
                       <div
-                        className={`group relative rounded-xl border transition-all bg-slate-50/40 focus-within:bg-white shadow-xs ${
+                        className={`group relative rounded-xl border transition-all bg-slate-50/40 focus-within:bg-white shadow-sm ${
                           isConfirmTyped && !isConfirmMatched
                             ? 'border-red-300 focus-within:border-red-500 focus-within:ring-4 focus-within:ring-red-500/15'
                             : 'border-slate-200 hover:border-slate-300 focus-within:border-[#00666b] focus-within:ring-4 focus-within:ring-[#00666b]/15'
