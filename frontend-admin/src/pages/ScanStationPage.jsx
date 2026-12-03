@@ -455,7 +455,7 @@ export default function ScanStationPage() {
             Đã bàn giao sách thành công!
           </h3>
           <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#15803d' }}>
-            Hạn trả mới đã được thiết lập: 14 ngày tới. Trạng thái đơn mượn đã chuyển sang Đang mượn.
+            Hạn trả mới đã được thiết lập: 45 ngày tới. Trạng thái đơn mượn đã chuyển sang Đang mượn.
           </p>
           <button className="button button--primary" onClick={() => setHandoverSuccess(null)}>
             Tiếp tục quét đơn khác

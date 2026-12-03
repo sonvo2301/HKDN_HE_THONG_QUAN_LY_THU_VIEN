@@ -214,7 +214,7 @@ export default function FooterPC({ setActiveTab, onOpenCart }) {
               <li>
                 <span className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer">
                   <ArrowRight className="w-3 h-3 text-teal-400 shrink-0" />
-                  <span>Thời hạn mượn: Tối đa 5 cuốn / 14 ngày</span>
+                  <span>Thời hạn mượn: Tối đa 20 cuốn / 45 ngày</span>
                 </span>
               </li>
               <li>

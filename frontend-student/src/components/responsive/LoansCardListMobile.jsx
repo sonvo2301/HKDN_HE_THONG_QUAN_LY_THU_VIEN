@@ -39,7 +39,7 @@ const INITIAL_LOANS = [
     publishYear: 2024,
     borrowDate: '28/10/2026',
     dueDate: '11/11/2026',
-    totalDurationDays: 14,
+    totalDurationDays: 45,
     elapsedDays: 6,
     renewCount: 0,
     daysLeft: 8,
@@ -63,7 +63,7 @@ const INITIAL_LOANS = [
     publishYear: 2023,
     borrowDate: '25/10/2026',
     dueDate: '10/11/2026',
-    totalDurationDays: 21,
+    totalDurationDays: 52,
     elapsedDays: 19,
     renewCount: 1,
     daysLeft: 2,
@@ -87,7 +87,7 @@ const INITIAL_LOANS = [
     publishYear: 2024,
     borrowDate: '15/10/2026',
     dueDate: '29/10/2026',
-    totalDurationDays: 14,
+    totalDurationDays: 45,
     elapsedDays: 20,
     renewCount: 0,
     daysLeft: -6,
@@ -112,7 +112,7 @@ const INITIAL_LOANS = [
     publishYear: 2023,
     borrowDate: '01/11/2026',
     dueDate: '15/11/2026',
-    totalDurationDays: 14,
+    totalDurationDays: 45,
     elapsedDays: 2,
     renewCount: 0,
     daysLeft: 12,
@@ -684,7 +684,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
               <strong className="text-white font-mono">
                 {primaryPendingOrder?.orderCode || loans[0]?.orderCode || 'DH-UTH-2026-089'}
               </strong>{' '}
-              • Tối đa 5 cuốn / 14 ngày (BR02)
+              • Tối đa 20 cuốn / 45 ngày (BR02)
             </p>
           </div>
           <button
@@ -707,7 +707,7 @@ export default function LoansCardListMobile({ onOpenQrModal, onShowToast, onOpen
           </div>
           <div className="mt-1 flex items-baseline gap-1">
             <strong className="text-lg font-black text-slate-900 tabular-nums">{stats.totalBorrowed}</strong>
-            <span className="text-[11px] text-slate-400 font-semibold">/ 5 cuốn</span>
+            <span className="text-[11px] text-slate-400 font-semibold">/ 20 cuốn</span>
           </div>
         </div>
 

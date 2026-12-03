@@ -164,7 +164,7 @@ export default function CartDrawerMobile({
 
   if (!isOpen) return null;
 
-  const maxSlots = 5;
+  const maxSlots = 20;
   const currentCount = cartItems.length;
   const remainingSlots = Math.max(0, maxSlots - currentCount);
   // Khi giỏ trống luôn hiển thị khung Bước 1 (trạng thái giỏ rỗng + gợi ý sách)
@@ -259,7 +259,7 @@ export default function CartDrawerMobile({
         orderCode,
         orderId: res?.orderId,
         pickupDate: `${pickupDate} (${pickupTime})`,
-        dueDate: '14 ngày kể từ khi nhận sách tại quầy',
+        dueDate: '45 ngày kể từ khi nhận sách tại quầy',
         campus: `${selectedCampusObj.name} - ${selectedCampusObj.address}`,
         books: cartItems,
         status: res?.status || 'READY_FOR_PICKUP',
@@ -322,10 +322,10 @@ export default function CartDrawerMobile({
                 </div>
                 <p className="text-[11px] text-teal-100/90 truncate">
                   {currentCount === 0
-                    ? 'Tối đa 5 cuốn/đợt · Miễn phí cho sinh viên UTH'
+                    ? 'Tối đa 20 cuốn/đợt · Miễn phí cho sinh viên UTH'
                     : remainingSlots > 0
                     ? `Còn thêm được ${remainingSlots} cuốn · Giữ đơn 48h tại quầy`
-                    : 'Đã đạt hạn mức tối đa 5 cuốn (Quy định BR01)'}
+                    : 'Đã đạt hạn mức tối đa 20 cuốn (Quy định BR01)'}
                 </p>
               </div>
             </div>
@@ -357,16 +357,12 @@ export default function CartDrawerMobile({
             </div>
           </div>
 
-          {/* Thanh 5 vạch hạn mức BR01 siêu gọn (tiết kiệm 70px chiều cao so với bản PC) */}
-          <div className="grid grid-cols-5 gap-1.5 mt-3">
-            {[0, 1, 2, 3, 4].map((idx) => (
-              <div
-                key={idx}
-                className={`h-1.5 rounded-full transition-all ${
-                  idx < currentCount ? 'bg-amber-400' : 'bg-white/20'
-                }`}
-              />
-            ))}
+          {/* Thanh đo hạn mức 20 cuốn BR01 siêu gọn */}
+          <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden mt-3">
+            <div
+              className="h-full bg-amber-400 rounded-full transition-all duration-300"
+              style={{ width: `${Math.min(100, (currentCount / maxSlots) * 100)}%` }}
+            />
           </div>
         </div>
 
@@ -456,7 +452,7 @@ export default function CartDrawerMobile({
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold text-slate-900">Giỏ mượn đang trống</h3>
                   <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                    Chọn tối đa 5 cuốn giáo trình để đặt lịch nhận nhanh Pick &amp; Go tại quầy thư viện UTH.
+                    Chọn tối đa 20 cuốn giáo trình để đặt lịch nhận nhanh Pick &amp; Go tại quầy thư viện UTH.
                   </p>
                 </div>
                 {onBrowseCatalog && (
@@ -578,7 +574,7 @@ export default function CartDrawerMobile({
                 })}
               </div>
 
-              {/* Nút chọn thêm tài liệu khi chưa chạm trần 5 cuốn */}
+              {/* Nút chọn thêm tài liệu khi chưa chạm trần 20 cuốn */}
               {remainingSlots > 0 && onBrowseCatalog && (
                 <button
                   type="button"
@@ -798,7 +794,7 @@ export default function CartDrawerMobile({
                 >
                   <span className="flex items-center gap-1.5">
                     <Zap className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                    <span>Quyền lợi Pick &amp; Go: Mượn 14 ngày · Gia hạn 2 lần</span>
+                    <span>Quyền lợi Pick &amp; Go: Mượn 45 ngày · Gia hạn 2 lần</span>
                   </span>
                   <ChevronDown
                     className={`w-4 h-4 shrink-0 transition-transform ${
@@ -809,7 +805,7 @@ export default function CartDrawerMobile({
                 {showRules && (
                   <div className="px-3.5 pb-3 pt-1 text-[11px] text-teal-950/90 space-y-1 border-t border-teal-200/50">
                     <p>• Thủ thư soạn sẵn sách vào khay chờ trước khung giờ hẹn.</p>
-                    <p>• Thời hạn mượn tiêu chuẩn 14 ngày, gia hạn online tối đa 2 lần (+7 ngày/lần).</p>
+                    <p>• Thời hạn mượn tiêu chuẩn 45 ngày, gia hạn online tối đa 2 lần (+7 ngày/lần).</p>
                     <p>• Đơn tự động hủy để hoàn kho nếu quá 48h không đến nhận (BR05).</p>
                   </div>
                 )}
@@ -862,7 +858,7 @@ export default function CartDrawerMobile({
                     Tổng cộng ({currentCount}/{maxSlots} cuốn)
                   </span>
                   <span className="block text-xs font-extrabold text-slate-900 truncate">
-                    Mượn 14 ngày · <span className="text-emerald-600">Miễn phí</span>
+                    Mượn 45 ngày · <span className="text-emerald-600">Miễn phí</span>
                   </span>
                 </div>
 

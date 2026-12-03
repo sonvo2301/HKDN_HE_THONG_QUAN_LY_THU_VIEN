@@ -59,6 +59,45 @@ export function getStoredStudentProfile() {
   return DEFAULT_STUDENT_PROFILE;
 }
 
+export function hasValidAuthToken() {
+  try {
+    if (typeof window === 'undefined') return false;
+    return Boolean(localStorage.getItem('token') || localStorage.getItem('accessToken'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Đọc thông tin sinh viên đang thực sự đăng nhập (trả về null nếu chưa đăng nhập; không gán major giả)
+ */
+export function getAuthenticatedStudent() {
+  try {
+    if (!hasValidAuthToken()) return null;
+    const raw = localStorage.getItem('user');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !(parsed.fullName || parsed.name || parsed.username || parsed.id)) {
+      return null;
+    }
+    const fullName = parsed.fullName || parsed.name || parsed.username || '';
+    const studentId = parsed.studentId || parsed.username || '';
+    const cleanMajor =
+      typeof parsed.major === 'string' && parsed.major.trim() ? parsed.major.trim() : null;
+    return {
+      ...parsed,
+      studentId,
+      fullName,
+      name: fullName,
+      initials: getInitials(fullName),
+      major: cleanMajor,
+    };
+  } catch (err) {
+    console.warn('[studentSession] Không thể đọc thông tin xác thực:', err);
+    return null;
+  }
+}
+
 /**
  * Lưu phiên đăng nhập (JWT token & thông tin user)
  */
@@ -73,8 +112,12 @@ export function saveAuthSession(token, user) {
         ...user,
         studentId: user.studentId || user.username,
         name: user.fullName || user.name || user.username,
+        major: typeof user.major === 'string' && user.major.trim() ? user.major.trim() : null,
       };
       localStorage.setItem('user', JSON.stringify(normalized));
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('uth-auth-changed'));
     }
   } catch (err) {
     console.warn('[studentSession] Không thể lưu phiên đăng nhập:', err);
@@ -89,6 +132,9 @@ export function clearAuthSession() {
     localStorage.removeItem('token');
     localStorage.removeItem('accessToken');
     localStorage.removeItem('user');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('uth-auth-changed'));
+    }
   } catch (err) {
     console.warn('[studentSession] Không thể xóa phiên đăng nhập:', err);
   }
@@ -146,7 +192,7 @@ export function mapLoanFromApi(raw) {
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const dueObj = dueIso ? new Date(dueIso) : new Date(Date.now() + 14 * 86400000);
+  const dueObj = dueIso ? new Date(dueIso) : new Date(Date.now() + 45 * 86400000);
   dueObj.setHours(0, 0, 0, 0);
 
   const daysLeft = Math.round((dueObj.getTime() - today.getTime()) / 86400000);
@@ -160,7 +206,7 @@ export function mapLoanFromApi(raw) {
   }
 
   const overdueDays = daysLeft < 0 ? Math.abs(daysLeft) : 0;
-  const totalDurationDays = 14 + renewCount * 7;
+  const totalDurationDays = 45 + renewCount * 7;
   const elapsedDays = Math.max(0, totalDurationDays - Math.max(0, daysLeft));
   const code = raw.documentCode || raw.code || `UTH-BK-${raw.bookId || id}`;
 

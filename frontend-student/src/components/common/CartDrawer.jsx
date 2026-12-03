@@ -18,7 +18,7 @@ import borrowApi from '../../services/borrowApi';
 /**
  * CartDrawer - Ngăn kéo giỏ mượn sách & Lên lịch hẹn nhận tài liệu Pick & Go
  * Thiết kế chuẩn Impeccable Bolder: Nổi khối xúc giác, đồng bộ nhận diện UTH Academic Teal,
- * trực quan hóa hạn mức 5 cuốn (BR01), cam kết quầy nhanh chóng và bộ chọn cơ sở tương tác cao.
+ * trực quan hóa hạn mức 20 cuốn (BR01), cam kết quầy nhanh chóng và bộ chọn cơ sở tương tác cao.
  */
 export default function CartDrawer({
   isOpen = false,
@@ -78,7 +78,7 @@ export default function CartDrawer({
     { id: 'evening', label: 'Buổi Tối', time: '17:30 – 20:00', desc: 'Chỉ áp dụng CS1' },
   ];
 
-  const maxSlots = 5;
+  const maxSlots = 20;
   const currentCount = cartItems.length;
   const isFull = currentCount >= maxSlots;
 
@@ -120,8 +120,8 @@ export default function CartDrawer({
         orderId: res?.orderId,
         pickupDate: `${pickupDate} (${pickupTime})`,
         dueDate: res?.expectedDueDate
-          ? `${String(res.expectedDueDate).split('-').reverse().join('/')} (14 ngày - BR02)`
-          : '14 ngày kể từ khi nhận sách tại quầy',
+          ? `${String(res.expectedDueDate).split('-').reverse().join('/')} (45 ngày - BR02)`
+          : '45 ngày kể từ khi nhận sách tại quầy',
         campus: `${campusObj?.name} - ${campusObj?.address}`,
         books: cartItems,
         status: res?.status || 'NEW',
@@ -195,7 +195,7 @@ export default function CartDrawer({
             </button>
           </div>
 
-          {/* THANH ĐO HẠN MỨC 5 CUỐN (SLOT ALLOCATION METER - BR01) */}
+          {/* THANH ĐO HẠN MỨC 20 CUỐN (SLOT ALLOCATION METER - BR01) */}
           <div className="mt-5 pt-4 border-t border-white/15 relative z-10">
             <div className="flex items-center justify-between text-xs font-bold mb-2">
               <span className="text-teal-100 flex items-center gap-1.5">
@@ -208,38 +208,21 @@ export default function CartDrawer({
               </span>
             </div>
 
-            {/* 5 Ô Slot Trực quan */}
-            <div className="grid grid-cols-5 gap-2">
-              {[...Array(maxSlots)].map((_, i) => {
-                const isFilled = i < currentCount;
-                const bookInSlot = cartItems[i];
-                return (
-                  <div
-                    key={i}
-                    className={`h-9 rounded-xl border flex items-center justify-center text-[11px] font-bold transition-all relative overflow-hidden ${
-                      isFilled
-                        ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm font-black'
-                        : 'bg-white/10 text-teal-200/60 border-dashed border-white/25'
-                    }`}
-                    title={bookInSlot ? bookInSlot.title : `Slot ${i + 1}: Còn trống`}
-                  >
-                    {isFilled ? (
-                      <div className="flex items-center gap-1">
-                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        <span className="font-mono">#{i + 1}</span>
-                      </div>
-                    ) : (
-                      <span className="text-[10px] font-mono opacity-60">+{i + 1}</span>
-                    )}
-                  </div>
-                );
-              })}
+            <div className="h-2.5 w-full rounded-full bg-white/15 overflow-hidden border border-white/10">
+              <div
+                className="h-full bg-amber-400 rounded-full transition-all duration-300"
+                style={{ width: `${Math.min(100, (currentCount / maxSlots) * 100)}%` }}
+              />
             </div>
 
-            {isFull && (
+            {isFull ? (
               <p className="text-[11px] text-amber-200 font-semibold mt-2 flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Đã đạt tối đa 5 cuốn theo quy định thư viện UTH.</span>
+                <span>Đã đạt tối đa 20 cuốn theo quy định thư viện UTH.</span>
+              </p>
+            ) : (
+              <p className="text-[11px] text-teal-100/80 mt-1.5">
+                Còn có thể chọn thêm <strong className="text-white">{maxSlots - currentCount} cuốn</strong> trong đợt mượn này.
               </p>
             )}
           </div>
@@ -334,7 +317,7 @@ export default function CartDrawer({
                         </span>
                         <span className="text-slate-300">•</span>
                         <span className="text-slate-500 font-medium">
-                          Mượn: <strong className="text-slate-700">14 ngày</strong>
+                          Mượn: <strong className="text-slate-700">45 ngày</strong>
                         </span>
                       </div>
                     </div>
@@ -498,7 +481,7 @@ export default function CartDrawer({
                   • <strong>Bàn giao nhanh chóng:</strong> Thủ thư gom sẵn tài liệu vào khay chờ trước giờ bạn tới.
                 </p>
                 <p className="text-[11px] text-teal-900/90 leading-relaxed">
-                  • <strong>Thời hạn mượn:</strong> 14 ngày (gia hạn trực tuyến tối đa 2 lần, mỗi lần +7 ngày).
+                  • <strong>Thời hạn mượn:</strong> 45 ngày (gia hạn trực tuyến tối đa 2 lần, mỗi lần +7 ngày).
                 </p>
                 <p className="text-[11px] text-teal-900/90 leading-relaxed">
                   • <strong>Bảo lưu đơn:</strong> Hệ thống tự động hủy và phục hồi kho nếu sau 48h không đến lấy.

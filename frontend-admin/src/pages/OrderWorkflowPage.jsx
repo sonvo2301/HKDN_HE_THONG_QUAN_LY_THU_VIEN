@@ -696,7 +696,7 @@ export default function OrderWorkflowPage() {
               <div>
                 <span style={{ color: '#64748b' }}>Hạn trả dự kiến:</span>
                 <strong style={{ display: 'block', color: '#16a34a' }}>
-                  {selectedOrder.dueDate || '14 ngày kể từ khi nhận'}
+                  {selectedOrder.dueDate || '45 ngày kể từ khi nhận'}
                 </strong>
               </div>
             </div>

@@ -6,6 +6,7 @@ import com.library.common.response.ApiResponse;
 import com.library.entity.*;
 import com.library.enums.*;
 import com.library.repository.*;
+import com.library.service.BorrowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -41,7 +42,6 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class OperationController {
 
-    private static final int STANDARD_BORROW_DAYS = 14;
     private static final Pattern QR_CODE_PATTERN = Pattern.compile("((?:OD|ORD|RT|RET|TK)-[A-Z0-9-]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern QR_ORDER_ID_PATTERN = Pattern.compile("orderId:(\\d+)", Pattern.CASE_INSENSITIVE);
 
@@ -55,7 +55,7 @@ public class OperationController {
 
     /**
      * Thủ thư quét QR đơn mượn để bàn giao sách tại quầy:
-     * Chuyển đơn sang BORROWED, ghi nhận actualPickupDate = NOW(), thiết lập hạn trả dueDate = NOW() + 14 ngày
+     * Chuyển đơn sang BORROWED, ghi nhận actualPickupDate = NOW(), thiết lập hạn trả dueDate = NOW() + 45 ngày
      */
     @PostMapping("/handover")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
@@ -75,7 +75,7 @@ public class OperationController {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        LocalDate dueDate = LocalDate.now().plusDays(STANDARD_BORROW_DAYS);
+        LocalDate dueDate = LocalDate.now().plusDays(BorrowService.STANDARD_BORROW_DAYS);
 
         order.setStatus(BorrowOrderStatus.BORROWED);
         order.setActualPickupDate(now);

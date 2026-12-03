@@ -478,7 +478,7 @@ export default function BookListPage({
             </div>
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-300">Hạn mức BR01</span>
-              <span className="text-sm font-black text-amber-300 font-mono">5 cuốn / SV</span>
+              <span className="text-sm font-black text-amber-300 font-mono">20 cuốn / SV</span>
             </div>
           </div>
         </div>

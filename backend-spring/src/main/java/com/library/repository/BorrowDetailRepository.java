@@ -82,5 +82,34 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
            "GROUP BY b.id, b.documentCode, b.title, b.author, b.category " +
            "ORDER BY COUNT(bd.id) DESC")
     List<Object[]> findTopBorrowedBooks(Pageable pageable);
+
+    /**
+     * Lấy danh sách ID sách sinh viên đang giữ/đặt mượn để loại khỏi danh sách đề xuất
+     */
+    @Query("SELECT DISTINCT bd.book.id FROM BorrowDetail bd " +
+           "WHERE bd.borrowOrder.user.id = :userId " +
+           "AND bd.status IN :detailStatuses " +
+           "AND bd.borrowOrder.status NOT IN :excludedOrderStatuses")
+    List<Long> findActiveBorrowedBookIdsByUser(
+            @Param("userId") Long userId,
+            @Param("detailStatuses") Collection<BorrowDetailStatus> detailStatuses,
+            @Param("excludedOrderStatuses") Collection<BorrowOrderStatus> excludedOrderStatuses
+    );
+
+    /**
+     * Xác định các chuyên ngành sinh viên đã mượn nhiều nhất từ lịch sử mượn
+     */
+    @Query("SELECT bd.book.category, COUNT(bd.id) FROM BorrowDetail bd " +
+           "WHERE bd.borrowOrder.user.id = :userId " +
+           "AND bd.book.category IS NOT NULL AND TRIM(bd.book.category) <> '' " +
+           "GROUP BY bd.book.category " +
+           "ORDER BY COUNT(bd.id) DESC")
+    List<Object[]> findTopCategoriesByUser(@Param("userId") Long userId);
+
+    /**
+     * Đếm tổng lượt mượn theo từng đầu sách trên toàn hệ thống
+     */
+    @Query("SELECT bd.book.id, COUNT(bd.id) FROM BorrowDetail bd GROUP BY bd.book.id")
+    List<Object[]> countBorrowsPerBook();
 }
 

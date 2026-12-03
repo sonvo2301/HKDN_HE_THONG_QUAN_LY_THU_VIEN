@@ -53,6 +53,10 @@ public class User {
     @Column(name = "phone", length = 20)
     private String phone;
 
+    @Size(max = 100, message = "Chuyên ngành tối đa 100 ký tự")
+    @Column(name = "major", columnDefinition = "NVARCHAR(100)")
+    private String major;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
     private Role role;

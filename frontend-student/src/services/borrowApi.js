@@ -4,14 +4,14 @@ import axiosClient from './axiosClient';
  * Service API Quản lý Mượn Sách & Quy tắc Nghiệp vụ BR01 - BR08 (TV3 - Desktop & Mobile)
  * Kết nối REST API sang Spring Boot:
  * - Gọi API tạo đơn mượn: POST /api/borrows/create
- * - Kiểm tra điều kiện nợ phạt (BR01) & hạn mức 5 cuốn: GET /api/operations/fines/my-fines & GET /api/borrows/my-loans
+ * - Kiểm tra điều kiện nợ phạt (BR01) & hạn mức 20 cuốn: GET /api/operations/fines/my-fines & GET /api/borrows/my-loans
  * - Khóa tồn kho bi quan PESSIMISTIC_WRITE đảm bảo không bị quá bán khi đồng thời đặt mượn
  * - Sinh mã QR nhận sách quầy Pick & Go trong thời hạn giữ chỗ 48h (BR05)
  * - Tra cứu hồ sơ mượn hiện hành: GET /api/borrows/my-loans & GET /api/borrows/my-orders
  * - Hủy đơn mượn khi chưa nhận sách: POST /api/borrows/{orderId}/cancel
  */
 
-export const MAX_BOOKS_PER_STUDENT = 5; // Quy định BR01
+export const MAX_BOOKS_PER_STUDENT = 20; // Quy định BR01
 
 export const borrowApi = {
   /**
@@ -92,7 +92,7 @@ export const borrowApi = {
   /**
    * Kiểm tra điều kiện đủ điều kiện mượn sách của sinh viên theo quy định BR01:
    * 1. Không có biên lai phạt trễ hạn chưa nộp (UNPAID)
-   * 2. Tổng số sách đang giữ + đang đặt chưa vượt quá 5 cuốn
+   * 2. Tổng số sách đang giữ + đang đặt chưa vượt quá 20 cuốn
    * 
    * @param {Object} [options]
    * @param {number} [options.addingCount=0] - Số cuốn dự kiến mượn thêm

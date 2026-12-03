@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import StudentLayout from '../components/layout/StudentLayout';
 import BookCard from '../components/common/BookCard';
+import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import RecommendationControls from '../components/common/RecommendationControls';
 import CartDrawer from '../components/common/CartDrawer';
 import ReturnQrModal from '../components/common/ReturnQrModal';
 import BookDetailPage from '../components/pages/BookDetailPage';
@@ -39,6 +41,7 @@ import LoanHistoryTableViewPC from '../components/responsive/LoanHistoryTableVie
 import BookListPage from './BookListPage';
 import CheckoutSchedulePage from './CheckoutSchedulePage';
 import bookApi from '../services/bookApi';
+import { useRecommendations } from '../hooks/useRecommendations';
 import { loadCartItems, saveCartItems } from '../utils/studentSession';
 import mockBooks from '../mockPCBooks.json';
 import campusesData from '../data/campusesData';
@@ -127,8 +130,23 @@ export default function DesktopApp() {
   const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [sortBy, setSortBy] = useState('relevant');
 
-  // Tab lọc đề xuất nhanh trên Trang Chủ
-  const [recommendCategory, setRecommendCategory] = useState('ALL');
+  // Xóa sạch bộ lọc kho sách khi chuyển sang trang khác hoặc chọn luồng mới
+  const resetCatalogFilters = (overrides = {}) => {
+    setSearchQuery(overrides.search ?? '');
+    setSelectedCategory(overrides.category ?? 'ALL');
+    setOnlyAvailable(overrides.onlyAvailable ?? false);
+    setSelectedType(overrides.type ?? 'ALL');
+    setSelectedCampus(overrides.campus ?? 'ALL');
+    setSortBy(overrides.sortBy ?? 'relevant');
+  };
+
+  const [prevActiveTab, setPrevActiveTab] = useState(activeTab);
+  if (prevActiveTab !== activeTab) {
+    setPrevActiveTab(activeTab);
+    if (activeTab !== 'catalog') {
+      resetCatalogFilters();
+    }
+  }
 
   // Tính năng chuyển ảnh 3 cơ sở tự động mỗi 3 giây liên tục
   useEffect(() => {
@@ -231,9 +249,12 @@ export default function DesktopApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Đồng bộ tab và URL khi đổi tab
+  // Đồng bộ tab và URL khi đổi tab (tự động xóa bộ lọc khi rời trang Kho sách)
   const setActiveTab = (tab) => {
     setSelectedBookDetail(null);
+    if (tab !== 'catalog') {
+      resetCatalogFilters();
+    }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     if (tab === 'home' && location.pathname !== '/') {
       navigate('/');
@@ -268,8 +289,8 @@ export default function DesktopApp() {
       showToast(`Cuốn "${book.title}" đã có sẵn trong giỏ mượn!`);
       return;
     }
-    if (cartItems.length >= 5) {
-      showToast('Giỏ mượn đã đạt tối đa 5 cuốn theo quy định thư viện UTH.');
+    if (cartItems.length >= 20) {
+      showToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định thư viện UTH.');
       return;
     }
     setCartItems((prev) => [...prev, book]);
@@ -306,14 +327,36 @@ export default function DesktopApp() {
     };
   });
 
-  // Tab lọc đề xuất nhanh trên Trang Chủ (khớp tên chuyên ngành thực tế trong CSDL)
-  const recommendTabs = [
-    { key: 'ALL', label: 'Tất cả đề xuất' },
-    { key: 'Công nghệ thông tin', label: 'Công nghệ thông tin' },
-    { key: 'Kinh tế vận tải & Khai thác vận tải', label: 'Kinh tế vận tải' },
-    { key: 'Logistics & Quản lý chuỗi cung ứng', label: 'Logistics' },
-    { key: 'Ngoại ngữ & Kỹ năng xã hội', label: 'Ngoại ngữ' },
-  ];
+  // Hệ thống đề xuất cá nhân hóa theo chuyên ngành sinh viên / chủ đề quan tâm
+  const departmentCategoryNames = React.useMemo(
+    () => departments.map((d) => d.category),
+    [departmentStats]
+  );
+  const {
+    isAuthenticated,
+    userMajor,
+    allMajors,
+    otherMajors,
+    guestCategory,
+    setGuestCategory,
+    selectedTopic,
+    setSelectedTopic,
+    recommendedBooks,
+    recommendReason,
+    recommendLoading,
+    savingMajor,
+    handleSaveMajor,
+    guestTabs,
+  } = useRecommendations(departmentCategoryNames);
+
+  const handleSaveStudentMajor = async (newMajor) => {
+    const res = await handleSaveMajor(newMajor);
+    if (res.ok) {
+      showToast(`Đã cập nhật chuyên ngành của bạn: ${res.major}`);
+    } else if (res.message) {
+      showToast(res.message);
+    }
+  };
 
   // Sách mới (isNew hoặc xuất bản năm 2023 trở lại đây)
   const newBooks = books
@@ -324,17 +367,9 @@ export default function DesktopApp() {
   const featuredBook = newBooks[0];
   const otherNewBooks = newBooks.slice(1, 4);
 
-  // Sách đề xuất trên Trang Chủ (lọc theo tab chuyên ngành, sắp xếp theo lượt mượn & đánh giá)
-  const recommendedBooks = books
-    .filter((b) => {
-      if (recommendCategory === 'ALL') return true;
-      return b.category === recommendCategory;
-    })
-    .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
-    .slice(0, 4);
-
   const handleSearchFromHero = (e) => {
     e.preventDefault();
+    resetCatalogFilters({ search: searchQuery });
     setActiveTab('catalog');
   };
 
@@ -393,7 +428,7 @@ export default function DesktopApp() {
                     <div className="flex items-center gap-4 pt-1 text-xs text-teal-200/90 flex-wrap font-medium">
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                        Thời hạn mượn: 14 ngày (BR02)
+                        Thời hạn mượn: 45 ngày (BR02)
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
@@ -441,7 +476,7 @@ export default function DesktopApp() {
                   if (matchedCatalogBook) {
                     handleAddToCart(matchedCatalogBook);
                   } else {
-                    setSearchQuery(record.title || '');
+                    resetCatalogFilters({ search: record.title || '' });
                     setActiveTab('catalog');
                     showToast(`Đang tìm "${record.title}" trong kho sách UTH...`);
                   }
@@ -520,8 +555,7 @@ export default function DesktopApp() {
                       key={kw}
                       type="button"
                       onClick={() => {
-                        setSelectedCategory('ALL');
-                        setSearchQuery(kw);
+                        resetCatalogFilters({ search: kw });
                         setActiveTab('catalog');
                       }}
                       className="text-xs font-semibold bg-white/10 hover:bg-white/20 text-teal-100 px-3 py-1 rounded-lg border border-white/15 backdrop-blur-xs transition-colors cursor-pointer"
@@ -679,7 +713,7 @@ export default function DesktopApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCategory('ALL');
+                  resetCatalogFilters();
                   setActiveTab('catalog');
                 }}
                 className="text-xs sm:text-sm font-bold text-[#00666B] hover:text-[#004f53] flex items-center gap-1.5 transition-colors cursor-pointer group"
@@ -696,7 +730,7 @@ export default function DesktopApp() {
                   <div
                     key={dept.category}
                     onClick={() => {
-                      setSelectedCategory(dept.category);
+                      resetCatalogFilters({ category: dept.category });
                       setActiveTab('catalog');
                     }}
                     className={`${dept.theme.cardClass} hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4`}
@@ -882,43 +916,42 @@ export default function DesktopApp() {
                     Đề Xuất Cho Bạn
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Những đầu sách được sinh viên UTH mượn nhiều nhất và có phản hồi học tập tích cực
+                    {recommendReason}
                   </p>
                 </div>
               </div>
 
-              {/* Bộ lọc chuyên ngành nhanh cho Đề xuất ngay trên Trang chủ */}
-              <div className="flex items-center flex-wrap gap-1.5 py-0.5">
-                {recommendTabs.map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setRecommendCategory(tab.key)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                      recommendCategory === tab.key
-                        ? 'bg-[#00666B] text-white shadow-xs'
-                        : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              {/* Bộ lọc đề xuất: chỉ hiện ngành SV + nút chọn chủ đề khi đã đăng nhập có ngành; 4 tab khi chưa đăng nhập */}
+              <RecommendationControls
+                isAuthenticated={isAuthenticated}
+                userMajor={userMajor}
+                allMajors={allMajors}
+                otherMajors={otherMajors}
+                guestTabs={guestTabs}
+                guestCategory={guestCategory}
+                onSelectGuestCategory={setGuestCategory}
+                selectedTopic={selectedTopic}
+                onSelectTopic={setSelectedTopic}
+                savingMajor={savingMajor}
+                onSaveMajor={handleSaveStudentMajor}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
-              {recommendedBooks.map((book) => {
-                const isInCart = cartItems.some((item) => item.id === book.id);
-                return (
-                  <BookCard
-                    key={book.id}
-                    book={book}
-                    onAddToCart={handleAddToCart}
-                    onViewDetail={(item) => handleViewBookDetail(item || book)}
-                    isInCart={isInCart}
-                  />
-                );
-              })}
+              {recommendLoading && recommendedBooks.length === 0
+                ? [1, 2, 3, 4].map((idx) => <BookCardSkeleton key={idx} />)
+                : recommendedBooks.map((book) => {
+                    const isInCart = cartItems.some((item) => item.id === book.id);
+                    return (
+                      <BookCard
+                        key={book.id}
+                        book={book}
+                        onAddToCart={handleAddToCart}
+                        onViewDetail={(item) => handleViewBookDetail(item || book)}
+                        isInCart={isInCart}
+                      />
+                    );
+                  })}
             </div>
           </section>
 
@@ -944,7 +977,7 @@ export default function DesktopApp() {
                   </div>
                   <strong className="block text-sm font-bold text-white">Thêm vào giỏ mượn</strong>
                   <p className="text-[11px] text-teal-200/80 leading-normal">
-                    Chọn tối đa 5 đầu sách trực tuyến mọi lúc.
+                    Chọn tối đa 20 đầu sách trực tuyến mọi lúc.
                   </p>
                 </div>
 
@@ -974,7 +1007,7 @@ export default function DesktopApp() {
           {/* MỤC: HỆ THỐNG THƯ VIỆN 3 CƠ SỞ UTH */}
           <CampusExplorerSection
             onSelectCampusCatalog={(campusCode) => {
-              setSelectedCampus(campusCode || 'ALL');
+              resetCatalogFilters({ campus: campusCode || 'ALL' });
               setActiveTab('catalog');
             }}
           />
@@ -1101,7 +1134,7 @@ export default function DesktopApp() {
               </div>
               <div className="text-xs font-black tracking-tight flex items-center gap-1.5 mt-0.5">
                 <span>Giỏ mượn:</span>
-                <span className="text-amber-300 font-mono text-sm">{cartItems.length}/5</span>
+                <span className="text-amber-300 font-mono text-sm">{cartItems.length}/20</span>
                 <span>cuốn</span>
               </div>
             </div>

@@ -59,9 +59,10 @@ export const authApi = {
 
   /**
    * Đăng ký tài khoản Sinh viên mới
-   * @param {{ username: string, password: string, fullName: string, email: string, phone?: string }} payload
+   * @param {{ username: string, password: string, fullName: string, email: string, phone?: string, major?: string | null }} payload
    */
-  async register({ username, password, fullName, email, phone = '' }) {
+  async register({ username, password, fullName, email, phone = '', major = null }) {
+    const cleanMajor = typeof major === 'string' && major.trim() ? major.trim() : null;
     try {
       const response = await axiosClient.post('/auth/register', {
         username: username.trim(),
@@ -69,6 +70,7 @@ export const authApi = {
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim() || null,
+        major: cleanMajor,
       });
       const data = response?.data || response;
       if (data?.token) {
@@ -91,6 +93,7 @@ export const authApi = {
         studentId: username.trim(),
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
+        major: cleanMajor,
       };
       saveAuthSession('demo-offline-jwt-token', demoUser);
       return {
@@ -107,6 +110,20 @@ export const authApi = {
    */
   async getMe() {
     const response = await axiosClient.get('/auth/me');
+    const user = response?.data || response;
+    if (user) {
+      saveAuthSession(null, user);
+    }
+    return user;
+  },
+
+  /**
+   * Cập nhật chuyên ngành đào tạo của sinh viên hiện tại
+   * @param {string | null} major
+   */
+  async updateMyMajor(major) {
+    const cleanMajor = typeof major === 'string' && major.trim() ? major.trim() : null;
+    const response = await axiosClient.patch('/auth/me/major', { major: cleanMajor });
     const user = response?.data || response;
     if (user) {
       saveAuthSession(null, user);

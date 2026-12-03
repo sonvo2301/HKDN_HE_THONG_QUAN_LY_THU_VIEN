@@ -1269,7 +1269,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                 <div>
                   <strong className="block text-slate-900 font-bold">Đặt lịch hẹn trực tuyến</strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
-                    Chọn tối đa <span className="font-bold tabular-nums">5</span> cuốn mỗi đợt mượn tại cơ sở thuận tiện nhất.
+                    Chọn tối đa <span className="font-bold tabular-nums">20</span> cuốn mỗi đợt mượn tại cơ sở thuận tiện nhất.
                   </p>
                 </div>
               </div>
@@ -1437,7 +1437,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                   1. Định mức mượn tài liệu (BR01 - BR05)
                 </h4>
                 <p>
-                  Sinh viên được mượn tối đa <strong className="tabular-nums">5</strong> cuốn trong <strong className="tabular-nums">14</strong> ngày (BR02), gia hạn trực tuyến thêm <strong className="tabular-nums">7</strong> ngày (BR03). Đơn đặt trước được giữ tại quầy <strong className="tabular-nums">48h</strong> (BR05).
+                  Sinh viên được mượn tối đa <strong className="tabular-nums">20</strong> cuốn trong <strong className="tabular-nums">45</strong> ngày (BR02), gia hạn trực tuyến thêm <strong className="tabular-nums">7</strong> ngày (BR03). Đơn đặt trước được giữ tại quầy <strong className="tabular-nums">48h</strong> (BR05).
                 </p>
               </div>
               <div className="p-3.5 bg-[#f4f8f7] rounded-2xl border border-teal-100 space-y-1">
