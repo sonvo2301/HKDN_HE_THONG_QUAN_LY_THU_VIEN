@@ -139,6 +139,22 @@ export default function MobileApp() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [selectedType, setSelectedType] = useState('ALL');
   const [sortBy, setSortBy] = useState('default');
+
+  const resetMobileFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('ALL');
+    setOnlyAvailable(false);
+    setSelectedType('ALL');
+    setSortBy('default');
+  };
+
+  const [prevActiveTab, setPrevActiveTab] = useState(activeTab);
+  if (prevActiveTab !== activeTab) {
+    setPrevActiveTab(activeTab);
+    if (activeTab !== 'search') {
+      resetMobileFilters();
+    }
+  }
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState(() =>
     loadCartItems([mockBooks[0], mockBooks[1]])
@@ -149,9 +165,12 @@ export default function MobileApp() {
   const [latestPendingOrder, setLatestPendingOrder] = useState(null);
   const [scheduleData, setScheduleData] = useState(null); // { mode: 'pickup' | 'return', items: [] }
 
-  // Đồng bộ URL khi chuyển tab trên Mobile <-> Desktop
+  // Đồng bộ URL khi chuyển tab trên Mobile <-> Desktop (xóa bộ lọc khi rời Kho sách)
   const setActiveTab = (tab) => {
     const normalized = tab === 'catalog' ? 'search' : tab;
+    if (normalized !== 'search') {
+      resetMobileFilters();
+    }
     const targetPath =
       normalized === 'search'
         ? '/books'

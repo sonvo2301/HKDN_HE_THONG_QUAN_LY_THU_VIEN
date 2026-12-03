@@ -127,6 +127,24 @@ export default function DesktopApp() {
   const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [sortBy, setSortBy] = useState('relevant');
 
+  // Xóa sạch bộ lọc kho sách khi chuyển sang trang khác hoặc chọn luồng mới
+  const resetCatalogFilters = (overrides = {}) => {
+    setSearchQuery(overrides.search ?? '');
+    setSelectedCategory(overrides.category ?? 'ALL');
+    setOnlyAvailable(overrides.onlyAvailable ?? false);
+    setSelectedType(overrides.type ?? 'ALL');
+    setSelectedCampus(overrides.campus ?? 'ALL');
+    setSortBy(overrides.sortBy ?? 'relevant');
+  };
+
+  const [prevActiveTab, setPrevActiveTab] = useState(activeTab);
+  if (prevActiveTab !== activeTab) {
+    setPrevActiveTab(activeTab);
+    if (activeTab !== 'catalog') {
+      resetCatalogFilters();
+    }
+  }
+
   // Tab lọc đề xuất nhanh trên Trang Chủ
   const [recommendCategory, setRecommendCategory] = useState('ALL');
 
@@ -231,9 +249,12 @@ export default function DesktopApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Đồng bộ tab và URL khi đổi tab
+  // Đồng bộ tab và URL khi đổi tab (tự động xóa bộ lọc khi rời trang Kho sách)
   const setActiveTab = (tab) => {
     setSelectedBookDetail(null);
+    if (tab !== 'catalog') {
+      resetCatalogFilters();
+    }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     if (tab === 'home' && location.pathname !== '/') {
       navigate('/');
@@ -335,6 +356,7 @@ export default function DesktopApp() {
 
   const handleSearchFromHero = (e) => {
     e.preventDefault();
+    resetCatalogFilters({ search: searchQuery });
     setActiveTab('catalog');
   };
 
@@ -441,7 +463,7 @@ export default function DesktopApp() {
                   if (matchedCatalogBook) {
                     handleAddToCart(matchedCatalogBook);
                   } else {
-                    setSearchQuery(record.title || '');
+                    resetCatalogFilters({ search: record.title || '' });
                     setActiveTab('catalog');
                     showToast(`Đang tìm "${record.title}" trong kho sách UTH...`);
                   }
@@ -520,8 +542,7 @@ export default function DesktopApp() {
                       key={kw}
                       type="button"
                       onClick={() => {
-                        setSelectedCategory('ALL');
-                        setSearchQuery(kw);
+                        resetCatalogFilters({ search: kw });
                         setActiveTab('catalog');
                       }}
                       className="text-xs font-semibold bg-white/10 hover:bg-white/20 text-teal-100 px-3 py-1 rounded-lg border border-white/15 backdrop-blur-xs transition-colors cursor-pointer"
@@ -679,7 +700,7 @@ export default function DesktopApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCategory('ALL');
+                  resetCatalogFilters();
                   setActiveTab('catalog');
                 }}
                 className="text-xs sm:text-sm font-bold text-[#00666B] hover:text-[#004f53] flex items-center gap-1.5 transition-colors cursor-pointer group"
@@ -696,7 +717,7 @@ export default function DesktopApp() {
                   <div
                     key={dept.category}
                     onClick={() => {
-                      setSelectedCategory(dept.category);
+                      resetCatalogFilters({ category: dept.category });
                       setActiveTab('catalog');
                     }}
                     className={`${dept.theme.cardClass} hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4`}
@@ -974,7 +995,7 @@ export default function DesktopApp() {
           {/* MỤC: HỆ THỐNG THƯ VIỆN 3 CƠ SỞ UTH */}
           <CampusExplorerSection
             onSelectCampusCatalog={(campusCode) => {
-              setSelectedCampus(campusCode || 'ALL');
+              resetCatalogFilters({ campus: campusCode || 'ALL' });
               setActiveTab('catalog');
             }}
           />
