@@ -31,7 +31,7 @@ import { bookApi } from '../services/bookApi';
  * 2. Bìa sách 3D vật lý chuẩn nhận diện Thư viện UTH kết hợp thông số tài liệu tra cứu.
  * 3. Thẻ vị trí kệ sách cụ thể (Khu vực, Kệ A1-A2, Tầng) và tình trạng khả dụng liên thông 3 cơ sở UTH.
  * 4. Hệ thống 4 tab nội dung trực quan: Tổng quan, Mục lục, Bản sao tại 3 cơ sở, Đánh giá sinh viên.
- * 5. Danh mục 4 quy định cốt lõi UTH (BR01 tối đa 5 cuốn, BR02 14 ngày, BR03 gia hạn +7 ngày, BR04 phạt quá hạn).
+ * 5. Danh mục 4 quy định cốt lõi UTH (BR01 tối đa 20 cuốn, BR02 45 ngày, BR03 gia hạn +7 ngày, BR04 phạt quá hạn).
  * 6. Khối sách cùng chuyên ngành đề xuất (Related Books).
  * 7. NÚT THÊM GIỎ MƯỢN DÍNH ĐÁY (Sticky Bottom Bar) luôn nổi ở đáy màn hình kèm nút Mượn ngay và xem giỏ.
  */
@@ -569,7 +569,7 @@ export default function BookDetailPage({
             </div>
             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               <span className="text-[10px] text-slate-400 block font-medium">Hạn mức mượn BR01:</span>
-              <strong className="text-sm font-black text-[#00666B] font-mono">5 cuốn / SV</strong>
+              <strong className="text-sm font-black text-[#00666B] font-mono">20 cuốn / SV</strong>
             </div>
           </div>
 
@@ -597,7 +597,7 @@ export default function BookDetailPage({
                 <Clock className="w-3.5 h-3.5" />
                 <span>Thời hạn (BR02)</span>
               </div>
-              <strong className="block text-slate-900 font-black">14 ngày</strong>
+              <strong className="block text-slate-900 font-black">45 ngày</strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
                 Áp dụng cho mọi giáo trình chính quy.
               </span>

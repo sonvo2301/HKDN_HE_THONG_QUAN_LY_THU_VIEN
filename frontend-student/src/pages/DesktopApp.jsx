@@ -289,8 +289,8 @@ export default function DesktopApp() {
       showToast(`Cuốn "${book.title}" đã có sẵn trong giỏ mượn!`);
       return;
     }
-    if (cartItems.length >= 5) {
-      showToast('Giỏ mượn đã đạt tối đa 5 cuốn theo quy định thư viện UTH.');
+    if (cartItems.length >= 20) {
+      showToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định thư viện UTH.');
       return;
     }
     setCartItems((prev) => [...prev, book]);
@@ -428,7 +428,7 @@ export default function DesktopApp() {
                     <div className="flex items-center gap-4 pt-1 text-xs text-teal-200/90 flex-wrap font-medium">
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                        Thời hạn mượn: 14 ngày (BR02)
+                        Thời hạn mượn: 45 ngày (BR02)
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
@@ -977,7 +977,7 @@ export default function DesktopApp() {
                   </div>
                   <strong className="block text-sm font-bold text-white">Thêm vào giỏ mượn</strong>
                   <p className="text-[11px] text-teal-200/80 leading-normal">
-                    Chọn tối đa 5 đầu sách trực tuyến mọi lúc.
+                    Chọn tối đa 20 đầu sách trực tuyến mọi lúc.
                   </p>
                 </div>
 
@@ -1134,7 +1134,7 @@ export default function DesktopApp() {
               </div>
               <div className="text-xs font-black tracking-tight flex items-center gap-1.5 mt-0.5">
                 <span>Giỏ mượn:</span>
-                <span className="text-amber-300 font-mono text-sm">{cartItems.length}/5</span>
+                <span className="text-amber-300 font-mono text-sm">{cartItems.length}/20</span>
                 <span>cuốn</span>
               </div>
             </div>

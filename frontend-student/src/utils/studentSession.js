@@ -192,7 +192,7 @@ export function mapLoanFromApi(raw) {
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const dueObj = dueIso ? new Date(dueIso) : new Date(Date.now() + 14 * 86400000);
+  const dueObj = dueIso ? new Date(dueIso) : new Date(Date.now() + 45 * 86400000);
   dueObj.setHours(0, 0, 0, 0);
 
   const daysLeft = Math.round((dueObj.getTime() - today.getTime()) / 86400000);
@@ -206,7 +206,7 @@ export function mapLoanFromApi(raw) {
   }
 
   const overdueDays = daysLeft < 0 ? Math.abs(daysLeft) : 0;
-  const totalDurationDays = 14 + renewCount * 7;
+  const totalDurationDays = 45 + renewCount * 7;
   const elapsedDays = Math.max(0, totalDurationDays - Math.max(0, daysLeft));
   const code = raw.documentCode || raw.code || `UTH-BK-${raw.bookId || id}`;
 

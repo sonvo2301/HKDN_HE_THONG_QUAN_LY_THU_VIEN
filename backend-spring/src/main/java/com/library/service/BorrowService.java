@@ -29,16 +29,16 @@ import java.util.*;
 
 /**
  * Service xử lý toàn bộ nghiệp vụ Mượn sách, Tính hạn trả và Gia hạn trực tuyến
- * - Kiểm tra nợ phạt UNPAID, hạn mức tối đa 5 cuốn/sinh viên và chống đặt trùng đầu sách
+ * - Kiểm tra nợ phạt UNPAID, hạn mức tối đa 20 cuốn/sinh viên và chống đặt trùng đầu sách
  * - Phối hợp với BookService thực hiện khóa bi quan (Pessimistic Lock) trừ/hoàn tồn kho
- * - Tính toán hạn trả tiêu chuẩn (14 ngày) và gia hạn trực tuyến (+7 ngày, tối đa 2 lần)
+ * - Tính toán hạn trả tiêu chuẩn (45 ngày) và gia hạn trực tuyến (+7 ngày, tối đa 2 lần)
  */
 @Service
 @RequiredArgsConstructor
 public class BorrowService {
 
-    public static final int MAX_ACTIVE_BOOKS_PER_STUDENT = 5;
-    public static final int STANDARD_BORROW_DAYS = 14;
+    public static final int MAX_ACTIVE_BOOKS_PER_STUDENT = 20;
+    public static final int STANDARD_BORROW_DAYS = 45;
     public static final int MAX_RENEWAL_COUNT = 2;
     public static final int RENEWAL_EXTENSION_DAYS = 7;
 
@@ -79,7 +79,7 @@ public class BorrowService {
 
         List<Long> distinctBookIds = bookIds.stream().distinct().toList();
 
-        // 3. Kiểm tra hạn mức mượn tối đa 5 cuốn cùng lúc của sinh viên
+        // 3. Kiểm tra hạn mức mượn tối đa 20 cuốn cùng lúc của sinh viên
         long currentActiveCount = borrowDetailRepository.countActiveBorrowsByUser(
                 currentUser.getId(),
                 List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),

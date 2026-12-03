@@ -429,8 +429,8 @@ export default function MobileApp() {
       showMobileToast(`"${normalizedBook.title}" đã có sẵn trong giỏ sách!`);
       return;
     }
-    if (cartItems.length >= 5) {
-      showMobileToast('Giỏ mượn đã đạt tối đa 5 cuốn theo quy định UTH (BR01).');
+    if (cartItems.length >= 20) {
+      showMobileToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định UTH (BR01).');
       return;
     }
     setCartItems((prev) => [...prev, normalizedBook]);
@@ -439,9 +439,9 @@ export default function MobileApp() {
 
   const handleAddBatchToCart = (batchBooks = [], comboTitle = '') => {
     if (!Array.isArray(batchBooks) || batchBooks.length === 0) return;
-    const remainingSlots = Math.max(0, 5 - cartItems.length);
+    const remainingSlots = Math.max(0, 20 - cartItems.length);
     if (remainingSlots === 0) {
-      showMobileToast('Giỏ mượn đã đạt tối đa 5 cuốn theo quy định UTH (BR01).');
+      showMobileToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định UTH (BR01).');
       return;
     }
     const newItems = batchBooks
@@ -462,7 +462,7 @@ export default function MobileApp() {
     }
     const added = newItems.slice(0, remainingSlots);
     setCartItems((prev) => [...prev, ...added]);
-    const cappedNote = newItems.length > remainingSlots ? ' (đạt trần 5 cuốn BR01)' : '';
+    const cappedNote = newItems.length > remainingSlots ? ' (đạt trần 20 cuốn BR01)' : '';
     showMobileToast(
       `Đã thêm ${added.length} cuốn từ ${comboTitle || 'combo học phần'} vào giỏ mượn${cappedNote}!`
     );
@@ -825,8 +825,8 @@ export default function MobileApp() {
             <div className="bg-white/5 border border-white/10 rounded-2xl p-3 space-y-1.5">
               <p className="text-[10px] font-bold text-teal-400 uppercase tracking-wider">Quy định nhanh</p>
               <div className="grid grid-cols-2 gap-1.5 text-[11px] text-teal-100/70">
-                <span>📚 Tối đa <strong className="text-white">5 cuốn</strong>/lần</span>
-                <span>⏱ Mượn tối đa <strong className="text-white">14 ngày</strong></span>
+                <span>📚 Tối đa <strong className="text-white">20 cuốn</strong>/lần</span>
+                <span>⏱ Mượn tối đa <strong className="text-white">45 ngày</strong></span>
                 <span>🔄 Gia hạn <strong className="text-white">2 lần</strong> (+7 ngày)</span>
                 <span>💰 Phạt <strong className="text-white">5.000đ</strong>/ngày/cuốn</span>
               </div>
@@ -1092,7 +1092,7 @@ export default function MobileApp() {
             <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/15 text-center">
               <div className="bg-white/10 rounded-xl py-1.5 px-1">
                 <div className="text-[10px] text-teal-200">Giỏ mượn</div>
-                <div className="text-xs font-bold text-white mt-0.5">{cartItems.length} / 5 cuốn</div>
+                <div className="text-xs font-bold text-white mt-0.5">{cartItems.length} / 20 cuốn</div>
               </div>
               <div className="bg-white/10 rounded-xl py-1.5 px-1">
                 <div className="text-[10px] text-teal-200">Tiền phạt</div>
@@ -1201,7 +1201,7 @@ export default function MobileApp() {
               type="button"
               onClick={() => {
                 setIsDrawerOpen(false);
-                showMobileToast('Quy định UTH: Tối đa 5 cuốn · 14 ngày · Gia hạn 2 lần (+7 ngày) · Phạt 5.000đ/ngày.');
+                showMobileToast('Quy định UTH: Tối đa 20 cuốn · 45 ngày · Gia hạn 2 lần (+7 ngày) · Phạt 5.000đ/ngày.');
               }}
               className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-white active:bg-slate-100 transition-colors text-left cursor-pointer"
             >

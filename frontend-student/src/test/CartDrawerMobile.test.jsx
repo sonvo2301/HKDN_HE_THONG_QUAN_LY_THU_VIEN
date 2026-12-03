@@ -50,7 +50,7 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
     );
 
     expect(screen.getByText('Giỏ Mượn Giáo Trình')).toBeInTheDocument();
-    expect(screen.getByText('2/5')).toBeInTheDocument();
+    expect(screen.getByText('2/20')).toBeInTheDocument();
 
     const removeBtn = screen.getByRole('button', {
       name: /Xóa Nhập môn Trí tuệ nhân tạo khỏi giỏ/i,

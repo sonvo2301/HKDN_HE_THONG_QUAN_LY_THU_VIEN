@@ -26,8 +26,8 @@ import ReturnQrModal from '../components/common/ReturnQrModal';
  * Mục đích: Sinh viên chọn ngày hẹn nhận sách (Pick & Go) hoặc hẹn trả sớm.
  * Phạm vi: 375px – 1023px · Không chỉnh sửa code Desktop TV3 / Admin TV6 / Backend TV4-5.
  * Quy tắc nghiệp vụ:
- *   BR01 – Tối đa 5 cuốn / lần mượn.
- *   BR02 – Thời hạn mượn 14 ngày kể từ khi nhận tại quầy.
+ *   BR01 – Tối đa 20 cuốn / lần mượn.
+ *   BR02 – Thời hạn mượn 45 ngày kể từ khi nhận tại quầy.
  *   BR05 – Hệ thống tự động hủy đơn và phục hồi kho sau 48h không đến lấy.
  */
 
@@ -294,7 +294,7 @@ export default function CheckoutSchedulePageMobile({
       campus: `${campusObj.name} – ${campusObj.address}`,
       isoDate: effectivePickupDate,
       pickupDate: `${formatDate(effectivePickupDate)} (${slotObj.time})`,
-      dueDate: isReturn ? '' : '14 ngày kể từ khi nhận sách tại quầy',
+      dueDate: isReturn ? '' : '45 ngày kể từ khi nhận sách tại quầy',
       books: cartItems,
       status: isReturn ? 'PENDING_VERIFICATION' : 'READY_FOR_PICKUP',
       qrCodeBase64,
@@ -538,7 +538,7 @@ export default function CheckoutSchedulePageMobile({
             {/* Thanh slot BR01 */}
             {!isReturn && (
               <span className="text-[10px] font-mono font-bold text-amber-300">
-                {bookCount} / 5 cuốn
+                {bookCount} / 20 cuốn
               </span>
             )}
           </div>
@@ -775,7 +775,7 @@ export default function CheckoutSchedulePageMobile({
                   <strong>Bàn giao nhanh:</strong> Thủ thư gom sẵn tài liệu vào khay chờ trước giờ bạn tới.
                 </li>
                 <li>
-                  • <strong>Thời hạn mượn (BR02):</strong> 14 ngày kể từ khi nhận tại quầy.
+                  • <strong>Thời hạn mượn (BR02):</strong> 45 ngày kể từ khi nhận tại quầy.
                 </li>
                 <li>
                   • <strong>Bảo lưu đơn (BR05):</strong> Hủy tự động & phục hồi kho sau 48h không đến lấy.

@@ -39,19 +39,17 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(result.reason).toContain('BR01');
   });
 
-  it('chặn mượn khi tổng sách đang giữ + sách đặt thêm vượt quá 5 cuốn (BR01)', async () => {
+  it('chặn mượn khi tổng sách đang giữ + sách đặt thêm vượt quá 20 cuốn (BR01)', async () => {
     axiosClient.get.mockImplementation((url) => {
       if (url === '/operations/fines/my-fines') {
         return Promise.resolve({ data: [] });
       }
       if (url === '/borrows/my-loans') {
         return Promise.resolve({
-          data: [
-            { id: 1, status: 'BORROWING' },
-            { id: 2, status: 'BORROWING' },
-            { id: 3, status: 'OVERDUE' },
-            { id: 4, status: 'BORROWING' },
-          ],
+          data: Array.from({ length: 19 }, (_, idx) => ({
+            id: idx + 1,
+            status: idx === 2 ? 'OVERDUE' : 'BORROWING',
+          })),
         });
       }
       return Promise.resolve({ data: [] });
@@ -59,9 +57,9 @@ describe('borrowApi (TV3 Student Frontend)', () => {
 
     const result = await borrowApi.checkStudentBorrowEligibility({ addingCount: 2 });
 
-    expect(MAX_BOOKS_PER_STUDENT).toBe(5);
+    expect(MAX_BOOKS_PER_STUDENT).toBe(20);
     expect(result.eligible).toBe(false);
-    expect(result.activeBorrowCount).toBe(4);
+    expect(result.activeBorrowCount).toBe(19);
     expect(result.remainingQuota).toBe(1);
     expect(result.reason).toContain('Vượt hạn mức');
   });

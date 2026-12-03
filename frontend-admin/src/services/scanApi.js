@@ -269,7 +269,7 @@ const scanApi = {
         orderCode,
         status: 'BORROWED',
         actualPickupDate: new Date().toISOString(),
-        dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
+        dueDate: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString()
       }
     }
   },

@@ -43,8 +43,8 @@ export const FAQ_DATA = [
   {
     keywords: ['quy định', 'mượn bao nhiêu', 'mượn mấy cuốn', 'hạn mức', 'br01', 'br02'],
     answer: `📚 **Quy định mượn sách Thư viện UTH:**
-- **Hạn mức mượn (BR01):** Tối đa **5 cuốn sách** cùng lúc.
-- **Thời hạn mượn (BR02):** **14 ngày** kể từ ngày nhận sách tại quầy.
+- **Hạn mức mượn (BR01):** Tối đa **20 cuốn sách** cùng lúc.
+- **Thời hạn mượn (BR02):** **45 ngày** kể từ ngày nhận sách tại quầy.
 - **Gia hạn (BR03):** Được gia hạn trực tuyến tối đa **2 lần (+7 ngày/lần)** nếu sách chưa quá hạn.
 - **Lưu ý:** Sinh viên có khoản phạt chưa thanh toán (\`UNPAID\`) sẽ bị khóa quyền mượn sách mới.`,
   },
@@ -82,7 +82,7 @@ export const FAQ_DATA = [
   {
     keywords: ['pick & go', 'pick and go', 'lấy sách', 'nhận sách', 'qr', '30 giây', 'br05'],
     answer: `⚡ **Quy trình nhận sách siêu tốc Pick & Go (< 30 giây):**
-1. Duyệt kho sách và thêm tối đa 5 cuốn vào **"Giỏ mượn"**.
+1. Duyệt kho sách và thêm tối đa 20 cuốn vào **"Giỏ mượn"**.
 2. Vào mục **"Hẹn lịch"** (\`/checkout\`), chọn Cơ sở và Khung giờ bạn sẽ đến lấy sách.
 3. Bấm xác nhận để nhận **Mã QR Đơn mượn** (\`OD-UTH-...\`).
 4. Thủ thư sẽ gom sẵn sách ra kệ chờ. Khi đến giờ hẹn, bạn chỉ cần mở điện thoại quét mã QR tại quầy tiếp nhận và nhận sách ngay!

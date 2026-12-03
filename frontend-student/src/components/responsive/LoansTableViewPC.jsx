@@ -26,8 +26,8 @@ import ReturnScheduleModal from './ReturnScheduleModal';
 /**
  * LoansTableViewPC - Bảng quản lý hồ sơ tài liệu đang mượn & Chi tiết tài liệu mượn (Desktop Web - TV3)
  * Tuân thủ đầy đủ các quy tắc nghiệp vụ BR01 - BR08:
- * - BR01: Tối đa 5 tài liệu/sinh viên. Chặn mượn nếu có tiền phạt chưa thanh toán.
- * - BR02: Thời gian mượn mặc định 14 ngày.
+ * - BR01: Tối đa 20 tài liệu/sinh viên. Chặn mượn nếu có tiền phạt chưa thanh toán.
+ * - BR02: Thời gian mượn mặc định 45 ngày.
  * - BR03: Tối đa 2 lần gia hạn trực tuyến (+7 ngày/lần), chỉ cho phép khi chưa quá hạn.
  * - BR04: Phạt trễ hạn 5.000 VNĐ / ngày / cuốn.
  * - BR05: Đơn giữ quầy tối đa 48h.
@@ -50,7 +50,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       borrowDate: '28/10/2026',
       dueDate: '11/11/2026',
       dueTimestamp: new Date('2026-11-11').getTime(),
-      totalDurationDays: 14,
+      totalDurationDays: 45,
       elapsedDays: 6,
       renewCount: 0,
       daysLeft: 8,
@@ -75,7 +75,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       borrowDate: '25/10/2026',
       dueDate: '10/11/2026',
       dueTimestamp: new Date('2026-11-10').getTime(),
-      totalDurationDays: 21, // Đã gia hạn +7 ngày
+      totalDurationDays: 52, // Đã gia hạn +7 ngày
       elapsedDays: 19,
       renewCount: 1,
       daysLeft: 2,
@@ -100,7 +100,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       borrowDate: '15/10/2026',
       dueDate: '29/10/2026',
       dueTimestamp: new Date('2026-10-29').getTime(),
-      totalDurationDays: 14,
+      totalDurationDays: 45,
       elapsedDays: 20,
       renewCount: 0,
       daysLeft: -6, // Quá hạn 6 ngày
@@ -126,7 +126,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       borrowDate: '01/11/2026',
       dueDate: '15/11/2026',
       dueTimestamp: new Date('2026-11-15').getTime(),
-      totalDurationDays: 14,
+      totalDurationDays: 45,
       elapsedDays: 2,
       renewCount: 0,
       daysLeft: 12,
@@ -485,7 +485,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                 <strong className="text-2xl font-black text-slate-900 tabular-nums">
                   {stats.totalBorrowed}
                 </strong>
-                <span className="text-xs text-slate-400 font-bold">/ 5 cuốn</span>
+                <span className="text-xs text-slate-400 font-bold">/ 20 cuốn</span>
               </div>
             </div>
             <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#00666B] flex items-center justify-center shrink-0">
@@ -495,7 +495,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-500">Hạn mức quy định:</span>
             <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-              Còn được mượn {Math.max(0, 5 - stats.totalBorrowed)} cuốn
+              Còn được mượn {Math.max(0, 20 - stats.totalBorrowed)} cuốn
             </span>
           </div>
         </div>

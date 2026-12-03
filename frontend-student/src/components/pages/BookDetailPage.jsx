@@ -673,7 +673,7 @@ export default function BookDetailPage({
                 <div className="p-3.5 rounded-xl bg-sky-50/90 border border-sky-200 flex items-start gap-2.5">
                   <Clock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
                   <div>
-                    <strong className="block text-sky-950 font-bold">Thời hạn: 14 ngày (BR02)</strong>
+                    <strong className="block text-sky-950 font-bold">Thời hạn: 45 ngày (BR02)</strong>
                     <span className="text-[11px] text-sky-700">Tính từ lúc nhận tại quầy</span>
                   </div>
                 </div>

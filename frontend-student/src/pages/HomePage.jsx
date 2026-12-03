@@ -703,7 +703,7 @@ export default function HomePage({
                   <span>Combo Giáo Trình Học Phần UTH</span>
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Thêm trọn bộ tài liệu trọng tâm vào giỏ chỉ với 1 chạm (tối đa 5 cuốn BR01).
+                  Thêm trọn bộ tài liệu trọng tâm vào giỏ chỉ với 1 chạm (tối đa 20 cuốn BR01).
                 </p>
               </div>
             </div>
@@ -773,7 +773,7 @@ export default function HomePage({
               </div>
               <strong className="block text-xs sm:text-sm font-bold text-white">Thêm vào giỏ mượn</strong>
               <p className="text-[11px] text-teal-200/80 leading-normal">
-                Chọn tối đa 5 đầu sách trực tuyến mọi lúc.
+                Chọn tối đa 20 đầu sách trực tuyến mọi lúc.
               </p>
             </div>
 

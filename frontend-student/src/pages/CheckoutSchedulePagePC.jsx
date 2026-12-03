@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import {
   MapPin,
   CheckCircle2,
@@ -15,8 +15,8 @@ import borrowApi from '../services/borrowApi';
 /**
  * CheckoutSchedulePage - Màn hình Xác nhận Đơn mượn & Đặt lịch hẹn Pick & Go (TV3 - Desktop)
  * Tuân thủ đầy đủ các quy tắc nghiệp vụ BR01 - BR08 của Thư viện UTH:
- * - BR01: Quản lý hạn mức tối đa 5 cuốn / sinh viên. Chặn nếu có nợ phạt.
- * - BR02: Thời hạn mượn mặc định 14 ngày kể từ khi nhận sách tại quầy.
+ * - BR01: Quản lý hạn mức tối đa 20 cuốn / sinh viên. Chặn nếu có nợ phạt.
+ * - BR02: Thời hạn mượn mặc định 45 ngày kể từ khi nhận sách tại quầy.
  * - BR03: Quy định gia hạn online tối đa 2 lần (+7 ngày/lần).
  * - BR04: Minh bạch tiền phạt 5.000 VNĐ / ngày / cuốn nếu trễ hạn.
  * - BR05: Cảnh báo thời gian giữ sách tối đa 48 giờ tại quầy trước khi tự động hủy.
@@ -162,8 +162,8 @@ export default function CheckoutSchedulePagePC({
         pickupAddress: selectedCampusObj.address,
         pickupCounter: selectedCampusObj.counter,
         dueDate: result.expectedDueDate
-          ? `${String(result.expectedDueDate).split('-').reverse().join('/')} (14 ngày - BR02)`
-          : '14 ngày kể từ khi ký nhận tại quầy (BR02)',
+          ? `${String(result.expectedDueDate).split('-').reverse().join('/')} (45 ngày - BR02)`
+          : '45 ngày kể từ khi ký nhận tại quầy (BR02)',
         books: [...cartItems],
         totalBooks: cartItems.length,
         status: result.status || 'NEW',
@@ -202,7 +202,7 @@ export default function CheckoutSchedulePagePC({
             Giỏ Mượn Của Bạn Đang Trống
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
-            Bạn chưa chọn cuốn sách nào vào giỏ mượn Pick &amp; Go. Hãy khám phá kho giáo trình UTH để chọn tối đa 5 đầu sách mượn về nhà.
+            Bạn chưa chọn cuốn sách nào vào giỏ mượn Pick &amp; Go. Hãy khám phá kho giáo trình UTH để chọn tối đa 20 đầu sách mượn về nhà.
           </p>
         </div>
         <button
@@ -252,11 +252,11 @@ export default function CheckoutSchedulePagePC({
           <div className="flex items-center gap-3 shrink-0">
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 text-center">
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-200/80 block">Số lượng</span>
-              <strong className="text-sm font-black text-amber-300 font-mono">{cartItems.length} / 5 cuốn (BR01)</strong>
+              <strong className="text-sm font-black text-amber-300 font-mono">{cartItems.length} / 20 cuốn (BR01)</strong>
             </div>
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 text-center">
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-200/80 block">Thời hạn</span>
-              <strong className="text-sm font-black text-white font-mono">14 ngày (BR02)</strong>
+              <strong className="text-sm font-black text-white font-mono">45 ngày (BR02)</strong>
             </div>
           </div>
         </div>
@@ -376,7 +376,7 @@ export default function CheckoutSchedulePagePC({
             <div className="p-4 bg-slate-50/70 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Thời hạn mượn: <strong>14 ngày</strong> (BR02)</span>
+                <span>Thời hạn mượn: <strong>45 ngày</strong> (BR02)</span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#00666B] shrink-0" />

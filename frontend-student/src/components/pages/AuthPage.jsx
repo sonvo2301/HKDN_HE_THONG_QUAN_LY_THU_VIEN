@@ -958,7 +958,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                 <div>
                   <strong className="block text-slate-900 font-bold">Tìm sách & Thêm vào giỏ mượn</strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
-                    Lựa chọn tối đa 5 giáo trình cho mỗi đợt học, kiểm tra tình trạng khả dụng tại 3 cơ sở trường.
+                    Lựa chọn tối đa 20 giáo trình cho mỗi đợt học, kiểm tra tình trạng khả dụng tại 3 cơ sở trường.
                   </p>
                 </div>
               </div>
@@ -1117,7 +1117,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <h4 className="font-bold text-slate-900 text-sm">1. Quy định mượn tài liệu (BR01 - BR05)</h4>
                 <p>
-                  Sinh viên được mượn tối đa 5 cuốn giáo trình trong thời hạn 14 ngày (BR02). Được gia hạn trực tuyến tối đa 2 lần, mỗi lần thêm 7 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy trong 48h (BR05).
+                  Sinh viên được mượn tối đa 20 cuốn giáo trình trong thời hạn 45 ngày (BR02). Được gia hạn trực tuyến tối đa 2 lần, mỗi lần thêm 7 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy trong 48h (BR05).
                 </p>
               </div>
 
