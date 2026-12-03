@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 import BookCard from '../components/common/BookCard';
 import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import RecommendationControls from '../components/common/RecommendationControls';
 import { bookApi } from '../services/bookApi';
+import { useRecommendations } from '../hooks/useRecommendations';
 import mockPCBooks from '../mockPCBooks.json';
 
 /**
@@ -55,14 +57,6 @@ const QUICK_KEYWORDS = [
   'Tiếng Anh giao tiếp',
 ];
 
-const RECOMMEND_TABS = [
-  { key: 'ALL', label: 'Tất cả đề xuất' },
-  { key: 'CÔNG NGHỆ THÔNG TIN', label: 'Công nghệ thông tin' },
-  { key: 'KINH TẾ', label: 'Kinh tế & Quản trị' },
-  { key: 'LOGISTICS & VẬN TẢI', label: 'Logistics & Vận tải' },
-  { key: 'NGOẠI NGỮ', label: 'Ngoại ngữ' },
-];
-
 export default function HomePage({
   onAddToCart,
   onAddBatchToCart,
@@ -76,9 +70,36 @@ export default function HomePage({
   const [books, setBooks] = useState(mockPCBooks);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [recommendCategory, setRecommendCategory] = useState('ALL');
   const [heroCampus, setHeroCampus] = useState(1);
   const [toastMessage, setToastMessage] = useState('');
+
+  const {
+    isAuthenticated,
+    userMajor,
+    allMajors,
+    otherMajors,
+    guestCategory,
+    setGuestCategory,
+    selectedTopic,
+    setSelectedTopic,
+    recommendedBooks,
+    recommendReason,
+    recommendLoading,
+    savingMajor,
+    handleSaveMajor,
+    guestTabs,
+  } = useRecommendations();
+
+  const handleSaveStudentMajor = async (newMajor) => {
+    const res = await handleSaveMajor(newMajor);
+    if (res.ok) {
+      setToastMessage(`Đã cập nhật chuyên ngành: ${res.major}`);
+      setTimeout(() => setToastMessage(''), 2500);
+    } else if (res.message) {
+      setToastMessage(res.message);
+      setTimeout(() => setToastMessage(''), 2500);
+    }
+  };
 
   // Kết nối API động bookApi.getBooks() + Fallback mượt mà
   useEffect(() => {
@@ -147,15 +168,6 @@ export default function HomePage({
 
   const featuredBook = newBooks[0];
   const otherNewBooks = newBooks.slice(1, 4);
-
-  const recommendedBooks = useMemo(
-    () =>
-      books
-        .filter((b) => recommendCategory === 'ALL' || b.category === recommendCategory)
-        .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
-        .slice(0, 4),
-    [books, recommendCategory]
-  );
 
   const courseCombos = useMemo(() => {
     const pickBooks = (cat) =>
@@ -641,32 +653,30 @@ export default function HomePage({
                   Đề Xuất Cho Bạn
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Những đầu sách được sinh viên UTH mượn nhiều nhất
+                  {recommendReason}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 md:flex-wrap">
-              {RECOMMEND_TABS.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setRecommendCategory(tab.key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                    recommendCategory === tab.key
-                      ? 'bg-[#00666B] text-white shadow-xs'
-                      : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <RecommendationControls
+              compact
+              isAuthenticated={isAuthenticated}
+              userMajor={userMajor}
+              allMajors={allMajors}
+              otherMajors={otherMajors}
+              guestTabs={guestTabs}
+              guestCategory={guestCategory}
+              onSelectGuestCategory={setGuestCategory}
+              selectedTopic={selectedTopic}
+              onSelectTopic={setSelectedTopic}
+              savingMajor={savingMajor}
+              onSaveMajor={handleSaveStudentMajor}
+            />
           </div>
 
           {/* Mobile: 2 thẻ/hàng; ẩn nút "Xem chi tiết" (bấm bìa/tên sách để xem chi tiết) */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 [&_button+button]:hidden">
-            {isLoading
+            {(recommendLoading && recommendedBooks.length === 0) || (isLoading && recommendedBooks.length === 0)
               ? [1, 2, 3, 4].map((i) => <BookCardSkeleton key={i} />)
               : recommendedBooks.map((book) => (
                   <BookCard

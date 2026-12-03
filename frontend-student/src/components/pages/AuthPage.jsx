@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import authApi from '../../services/authApi';
+import { DEFAULT_UTH_CATEGORIES } from '../../services/bookApi';
 import {
   BookOpen,
   ArrowLeft,
@@ -68,6 +69,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   const [regFullName, setRegFullName] = useState('');
   const [regStudentId, setRegStudentId] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regMajor, setRegMajor] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regAgreeTerms, setRegAgreeTerms] = useState(false);
@@ -175,6 +177,10 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       setErrorMsg('Vui lòng điền đầy đủ các thông tin sinh viên bắt buộc (*).');
       return;
     }
+    if (!regMajor.trim()) {
+      setErrorMsg('Vui lòng chọn chuyên ngành đào tạo của bạn (*).');
+      return;
+    }
     if (!regEmail.includes('@')) {
       setErrorMsg('Địa chỉ email sinh viên không hợp lệ (ví dụ: ten@ut.edu.vn).');
       return;
@@ -199,6 +205,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
         password: regPassword,
         fullName: regFullName.trim(),
         email: regEmail.trim(),
+        major: regMajor || null,
       });
       setIsSubmitting(false);
       showToast('Tạo tài khoản thư viện thành công! Hãy đăng nhập để bắt đầu.');
@@ -691,6 +698,33 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                       <span className="block text-[11px] text-slate-500">
                         Email này được dùng để xác thực tài khoản và nhận thông báo mượn sách.
                       </span>
+                    </div>
+
+                    {/* Trường: Chuyên ngành đào tạo */}
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="regMajor"
+                        className="block text-xs sm:text-[13px] font-bold text-slate-800"
+                      >
+                        Chuyên ngành đào tạo <span className="text-[#00666B] font-bold">*</span>
+                      </label>
+                      <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                        <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          id="regMajor"
+                          required
+                          value={regMajor}
+                          onChange={(e) => setRegMajor(e.target.value)}
+                          className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-transparent rounded-xl focus:outline-none font-medium cursor-pointer"
+                        >
+                          <option value="">-- Chọn chuyên ngành để nhận đề xuất giáo trình --</option>
+                          {DEFAULT_UTH_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
 
                     {/* Trường: Mật khẩu */}

@@ -2,7 +2,7 @@ import axiosClient from './axiosClient';
 import mockPCBooks from '../mockPCBooks.json';
 import { matchBookSmart } from './aiSearchService';
 
-const DEFAULT_UTH_CATEGORIES = [
+export const DEFAULT_UTH_CATEGORIES = [
   'Công nghệ thông tin',
   'Kỹ thuật điện, Điện tử & Tự động hóa',
   'Kỹ thuật cơ khí & Ô tô - Tàu thủy',
@@ -393,6 +393,57 @@ export const bookApi = {
         { code: 'D2', groupCode: 'NN', categoryName: 'Ngoại ngữ & Kỹ năng xã hội', description: 'Kệ D2 - Tầng 4 (Ngoại ngữ & Kỹ năng xã hội)' },
         { code: 'D3', groupCode: 'LLCT', categoryName: 'Lý luận chính trị & Pháp luật', description: 'Kệ D3 - Tầng 4 (Lý luận chính trị & Pháp luật)' },
       ];
+    }
+  },
+
+  /**
+   * Lấy danh sách sách đề xuất theo chuyên ngành sinh viên hoặc chủ đề quan tâm
+   * @param {{ category?: string, size?: number }} params
+   */
+  async getRecommendedBooks({ category, size = 4 } = {}) {
+    const cleanCategory =
+      category && category !== 'ALL' ? String(category).trim() : null;
+    try {
+      const params = { size };
+      if (cleanCategory) {
+        params.category = cleanCategory;
+      }
+      const response = await axiosClient.get('/books/recommended', { params });
+      const data = response?.data || response || {};
+      const list = Array.isArray(data.content) ? data.content.map(normalizeBook) : [];
+      return {
+        content: list,
+        reason:
+          data.reason ||
+          (cleanCategory
+            ? `Những giáo trình và tài liệu nổi bật ngành ${cleanCategory}`
+            : 'Những đầu sách tiêu biểu, có sẵn trên toàn hệ thống thư viện UTH'),
+        effectiveCategory: data.effectiveCategory || cleanCategory || null,
+        userMajor: data.userMajor || null,
+        isPersonalized: Boolean(data.isPersonalized),
+        isFallback: false,
+      };
+    } catch (error) {
+      console.warn('[bookApi.getRecommendedBooks] Backend chưa phản hồi, dùng dữ liệu mẫu:', error.message);
+      const pool = mockPCBooks
+        .map(normalizeBook)
+        .filter((b) => {
+          if (!cleanCategory) return true;
+          return (b.category || '').toLowerCase() === cleanCategory.toLowerCase();
+        })
+        .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
+        .slice(0, size);
+
+      return {
+        content: pool,
+        reason: cleanCategory
+          ? `Những giáo trình và tài liệu nổi bật ngành ${cleanCategory}`
+          : 'Những đầu sách tiêu biểu tại Thư viện UTH',
+        effectiveCategory: cleanCategory,
+        userMajor: null,
+        isPersonalized: false,
+        isFallback: true,
+      };
     }
   },
 

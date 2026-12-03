@@ -3,8 +3,12 @@ package com.library.service;
 import com.library.common.exception.BadRequestException;
 import com.library.common.exception.ResourceNotFoundException;
 import com.library.entity.Book;
+import com.library.entity.User;
+import com.library.enums.BorrowDetailStatus;
+import com.library.enums.BorrowOrderStatus;
 import com.library.enums.ShelfLocation;
 import com.library.repository.BookRepository;
+import com.library.repository.BorrowDetailRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -13,7 +17,11 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +46,7 @@ public class BookService {
     private static final Set<String> ALLOWED_CAMPUSES = Set.of("CS1", "CS2", "CS3");
 
     private final BookRepository bookRepository;
+    private final BorrowDetailRepository borrowDetailRepository;
 
     /**
      * Tra cứu sách đa điều kiện kết hợp phân trang và sắp xếp
@@ -186,6 +195,175 @@ public class BookService {
         stats.put("documentTypes", documentTypes);
         stats.put("campuses", campuses);
         return stats;
+    }
+
+    /**
+     * Đề xuất đầu sách cá nhân hóa theo chuyên ngành sinh viên / chủ đề quan tâm / lịch sử mượn
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getRecommendedBooks(User currentUser, String requestedCategory, int size) {
+        int limit = Math.max(1, Math.min(size, 12));
+        String userMajor = currentUser != null ? trimToNull(currentUser.getMajor()) : null;
+        String trimmedReq = trimToNull(requestedCategory);
+        if ("ALL".equalsIgnoreCase(trimmedReq)) {
+            trimmedReq = null;
+        }
+
+        Set<Long> excludedBookIds = new HashSet<>();
+        if (currentUser != null && currentUser.getId() != null) {
+            List<Long> activeIds = borrowDetailRepository.findActiveBorrowedBookIdsByUser(
+                    currentUser.getId(),
+                    List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
+                    List.of(BorrowOrderStatus.CANCELLED, BorrowOrderStatus.RETURNED)
+            );
+            if (activeIds != null) {
+                excludedBookIds.addAll(activeIds);
+            }
+        }
+
+        Map<Long, Long> borrowCountMap = new HashMap<>();
+        for (Object[] row : borrowDetailRepository.countBorrowsPerBook()) {
+            if (row[0] != null && row[1] != null) {
+                borrowCountMap.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+            }
+        }
+
+        String effectiveCategory = null;
+        String mode;
+        boolean isPersonalized;
+
+        if (trimmedReq != null) {
+            effectiveCategory = trimmedReq;
+            if (userMajor != null && trimmedReq.equalsIgnoreCase(userMajor)) {
+                mode = "USER_MAJOR";
+                isPersonalized = true;
+            } else if (currentUser != null) {
+                mode = "TOPIC_OVERRIDE";
+                isPersonalized = true;
+            } else {
+                mode = "GUEST_CATEGORY";
+                isPersonalized = false;
+            }
+        } else if (userMajor != null) {
+            effectiveCategory = userMajor;
+            mode = "USER_MAJOR";
+            isPersonalized = true;
+        } else if (currentUser != null && currentUser.getId() != null) {
+            List<Object[]> topCategories = borrowDetailRepository.findTopCategoriesByUser(currentUser.getId());
+            if (topCategories != null && !topCategories.isEmpty() && topCategories.get(0)[0] != null) {
+                effectiveCategory = String.valueOf(topCategories.get(0)[0]);
+                mode = "BORROW_HISTORY";
+                isPersonalized = true;
+            } else {
+                mode = "GENERAL";
+                isPersonalized = false;
+            }
+        } else {
+            mode = "GENERAL";
+            isPersonalized = false;
+        }
+
+        List<Book> candidates = effectiveCategory != null
+                ? bookRepository.findByCategoryIgnoreCase(effectiveCategory)
+                : bookRepository.findAll();
+
+        if (candidates.isEmpty() && effectiveCategory != null) {
+            candidates = bookRepository.findAll();
+            effectiveCategory = null;
+            mode = "GENERAL";
+        }
+
+        Comparator<Book> scoreComparator = Comparator
+                .comparingLong((Book b) -> computeRecommendationScore(b, borrowCountMap))
+                .reversed()
+                .thenComparing(Book::getId, Comparator.nullsLast(Long::compareTo));
+
+        List<Book> freshCandidates = candidates.stream()
+                .filter(b -> b.getId() == null || !excludedBookIds.contains(b.getId()))
+                .sorted(scoreComparator)
+                .toList();
+
+        List<Book> pool = new ArrayList<>(freshCandidates);
+        if (pool.size() < limit && !excludedBookIds.isEmpty()) {
+            candidates.stream()
+                    .filter(b -> b.getId() != null && excludedBookIds.contains(b.getId()))
+                    .sorted(scoreComparator)
+                    .forEach(pool::add);
+        }
+
+        List<Book> selected = effectiveCategory == null
+                ? diversifyRecommendations(pool, limit)
+                : pool.stream().limit(limit).toList();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", selected);
+        result.put("reason", buildRecommendationReason(mode, effectiveCategory));
+        result.put("effectiveCategory", effectiveCategory);
+        result.put("userMajor", userMajor);
+        result.put("isPersonalized", isPersonalized);
+        return result;
+    }
+
+    private long computeRecommendationScore(Book book, Map<Long, Long> borrowCountMap) {
+        long availableBonus = (book.getAvailableQuantity() != null && book.getAvailableQuantity() > 0) ? 10_000L : 0L;
+        String docType = book.getDocumentType() != null ? book.getDocumentType().trim() : "";
+        long docTypeBonus = "Giáo trình chính".equalsIgnoreCase(docType)
+                ? 500L
+                : ("Sách chuyên ngành".equalsIgnoreCase(docType) ? 200L : 0L);
+        long borrowBonus = (book.getId() != null ? borrowCountMap.getOrDefault(book.getId(), 0L) : 0L) * 100L;
+        int totalQty = book.getTotalQuantity() != null ? book.getTotalQuantity() : 0;
+        long stockBonus = Math.min(Math.max(totalQty, 0), 200) * 2L;
+        long recencyBonus = book.getPublishYear() != null ? Math.max(0, book.getPublishYear() - 1990) : 0L;
+        return availableBonus + docTypeBonus + borrowBonus + stockBonus + recencyBonus;
+    }
+
+    private List<Book> diversifyRecommendations(List<Book> sortedPool, int limit) {
+        List<Book> picked = new ArrayList<>();
+        Set<String> seenCategories = new HashSet<>();
+        Set<Long> pickedIds = new HashSet<>();
+
+        for (Book book : sortedPool) {
+            if (picked.size() >= limit) {
+                break;
+            }
+            String categoryKey = book.getCategory() != null ? book.getCategory().trim().toLowerCase() : "";
+            if (!categoryKey.isEmpty() && seenCategories.add(categoryKey)) {
+                picked.add(book);
+                if (book.getId() != null) {
+                    pickedIds.add(book.getId());
+                }
+            }
+        }
+
+        if (picked.size() < limit) {
+            for (Book book : sortedPool) {
+                if (picked.size() >= limit) {
+                    break;
+                }
+                if (book.getId() == null || !pickedIds.contains(book.getId())) {
+                    picked.add(book);
+                }
+            }
+        }
+        return picked;
+    }
+
+    private String buildRecommendationReason(String mode, String effectiveCategory) {
+        return switch (mode) {
+            case "USER_MAJOR" -> "Đề xuất riêng theo chuyên ngành " + effectiveCategory + " của bạn";
+            case "TOPIC_OVERRIDE" -> "Đề xuất theo chủ đề bạn đang quan tâm: " + effectiveCategory;
+            case "BORROW_HISTORY" -> "Gợi ý dựa trên lịch sử mượn sách ngành " + effectiveCategory + " của bạn";
+            case "GUEST_CATEGORY" -> "Những giáo trình và tài liệu nổi bật ngành " + effectiveCategory;
+            default -> "Những đầu sách tiêu biểu, có sẵn trên toàn hệ thống thư viện UTH";
+        };
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private Map<String, Object> buildCampusStat(String code, String label, long count) {

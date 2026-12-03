@@ -2,6 +2,7 @@ package com.library.controller;
 
 import com.library.common.response.ApiResponse;
 import com.library.entity.Book;
+import com.library.entity.User;
 import com.library.enums.ShelfLocation;
 import com.library.service.BookService;
 import jakarta.validation.Valid;
@@ -9,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -47,6 +49,19 @@ public class BookController {
                 search, keyword, category, shelfLocation, documentType, campus, onlyAvailable, page, size, sortBy, sortDir
         );
         return ResponseEntity.ok(ApiResponse.success("Lấy danh mục sách thành công", responseData));
+    }
+
+    /**
+     * Đề xuất sách cá nhân hóa theo chuyên ngành sinh viên hoặc chủ đề quan tâm
+     */
+    @GetMapping("/recommended")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getRecommendedBooks(
+            @AuthenticationPrincipal User currentUser,
+            @RequestParam(required = false) String category,
+            @RequestParam(defaultValue = "4") int size
+    ) {
+        Map<String, Object> responseData = bookService.getRecommendedBooks(currentUser, category, size);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách sách đề xuất thành công", responseData));
     }
 
     /**

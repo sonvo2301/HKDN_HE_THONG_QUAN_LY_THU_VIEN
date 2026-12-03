@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import StudentLayout from '../components/layout/StudentLayout';
 import BookCard from '../components/common/BookCard';
+import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import RecommendationControls from '../components/common/RecommendationControls';
 import CartDrawer from '../components/common/CartDrawer';
 import ReturnQrModal from '../components/common/ReturnQrModal';
 import BookDetailPage from '../components/pages/BookDetailPage';
@@ -39,6 +41,7 @@ import LoanHistoryTableViewPC from '../components/responsive/LoanHistoryTableVie
 import BookListPage from './BookListPage';
 import CheckoutSchedulePage from './CheckoutSchedulePage';
 import bookApi from '../services/bookApi';
+import { useRecommendations } from '../hooks/useRecommendations';
 import { loadCartItems, saveCartItems } from '../utils/studentSession';
 import mockBooks from '../mockPCBooks.json';
 import campusesData from '../data/campusesData';
@@ -144,9 +147,6 @@ export default function DesktopApp() {
       resetCatalogFilters();
     }
   }
-
-  // Tab lọc đề xuất nhanh trên Trang Chủ
-  const [recommendCategory, setRecommendCategory] = useState('ALL');
 
   // Tính năng chuyển ảnh 3 cơ sở tự động mỗi 3 giây liên tục
   useEffect(() => {
@@ -327,14 +327,36 @@ export default function DesktopApp() {
     };
   });
 
-  // Tab lọc đề xuất nhanh trên Trang Chủ (khớp tên chuyên ngành thực tế trong CSDL)
-  const recommendTabs = [
-    { key: 'ALL', label: 'Tất cả đề xuất' },
-    { key: 'Công nghệ thông tin', label: 'Công nghệ thông tin' },
-    { key: 'Kinh tế vận tải & Khai thác vận tải', label: 'Kinh tế vận tải' },
-    { key: 'Logistics & Quản lý chuỗi cung ứng', label: 'Logistics' },
-    { key: 'Ngoại ngữ & Kỹ năng xã hội', label: 'Ngoại ngữ' },
-  ];
+  // Hệ thống đề xuất cá nhân hóa theo chuyên ngành sinh viên / chủ đề quan tâm
+  const departmentCategoryNames = React.useMemo(
+    () => departments.map((d) => d.category),
+    [departmentStats]
+  );
+  const {
+    isAuthenticated,
+    userMajor,
+    allMajors,
+    otherMajors,
+    guestCategory,
+    setGuestCategory,
+    selectedTopic,
+    setSelectedTopic,
+    recommendedBooks,
+    recommendReason,
+    recommendLoading,
+    savingMajor,
+    handleSaveMajor,
+    guestTabs,
+  } = useRecommendations(departmentCategoryNames);
+
+  const handleSaveStudentMajor = async (newMajor) => {
+    const res = await handleSaveMajor(newMajor);
+    if (res.ok) {
+      showToast(`Đã cập nhật chuyên ngành của bạn: ${res.major}`);
+    } else if (res.message) {
+      showToast(res.message);
+    }
+  };
 
   // Sách mới (isNew hoặc xuất bản năm 2023 trở lại đây)
   const newBooks = books
@@ -344,15 +366,6 @@ export default function DesktopApp() {
 
   const featuredBook = newBooks[0];
   const otherNewBooks = newBooks.slice(1, 4);
-
-  // Sách đề xuất trên Trang Chủ (lọc theo tab chuyên ngành, sắp xếp theo lượt mượn & đánh giá)
-  const recommendedBooks = books
-    .filter((b) => {
-      if (recommendCategory === 'ALL') return true;
-      return b.category === recommendCategory;
-    })
-    .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
-    .slice(0, 4);
 
   const handleSearchFromHero = (e) => {
     e.preventDefault();
@@ -903,43 +916,42 @@ export default function DesktopApp() {
                     Đề Xuất Cho Bạn
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Những đầu sách được sinh viên UTH mượn nhiều nhất và có phản hồi học tập tích cực
+                    {recommendReason}
                   </p>
                 </div>
               </div>
 
-              {/* Bộ lọc chuyên ngành nhanh cho Đề xuất ngay trên Trang chủ */}
-              <div className="flex items-center flex-wrap gap-1.5 py-0.5">
-                {recommendTabs.map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setRecommendCategory(tab.key)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                      recommendCategory === tab.key
-                        ? 'bg-[#00666B] text-white shadow-xs'
-                        : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              {/* Bộ lọc đề xuất: chỉ hiện ngành SV + nút chọn chủ đề khi đã đăng nhập có ngành; 4 tab khi chưa đăng nhập */}
+              <RecommendationControls
+                isAuthenticated={isAuthenticated}
+                userMajor={userMajor}
+                allMajors={allMajors}
+                otherMajors={otherMajors}
+                guestTabs={guestTabs}
+                guestCategory={guestCategory}
+                onSelectGuestCategory={setGuestCategory}
+                selectedTopic={selectedTopic}
+                onSelectTopic={setSelectedTopic}
+                savingMajor={savingMajor}
+                onSaveMajor={handleSaveStudentMajor}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
-              {recommendedBooks.map((book) => {
-                const isInCart = cartItems.some((item) => item.id === book.id);
-                return (
-                  <BookCard
-                    key={book.id}
-                    book={book}
-                    onAddToCart={handleAddToCart}
-                    onViewDetail={(item) => handleViewBookDetail(item || book)}
-                    isInCart={isInCart}
-                  />
-                );
-              })}
+              {recommendLoading && recommendedBooks.length === 0
+                ? [1, 2, 3, 4].map((idx) => <BookCardSkeleton key={idx} />)
+                : recommendedBooks.map((book) => {
+                    const isInCart = cartItems.some((item) => item.id === book.id);
+                    return (
+                      <BookCard
+                        key={book.id}
+                        book={book}
+                        onAddToCart={handleAddToCart}
+                        onViewDetail={(item) => handleViewBookDetail(item || book)}
+                        isInCart={isInCart}
+                      />
+                    );
+                  })}
             </div>
           </section>
 

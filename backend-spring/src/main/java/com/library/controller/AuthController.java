@@ -46,7 +46,8 @@ public class AuthController {
                 request.getPassword(),
                 request.getFullName(),
                 request.getEmail(),
-                request.getPhone()
+                request.getPhone(),
+                request.getMajor()
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Đăng ký tài khoản thành công", responseData));
@@ -61,6 +62,18 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Thông tin tài khoản hiện tại", userSummary));
     }
 
+    /**
+     * Cập nhật chuyên ngành đào tạo của sinh viên đang đăng nhập
+     */
+    @PatchMapping("/me/major")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateCurrentUserMajor(
+            @AuthenticationPrincipal User currentUser,
+            @Valid @RequestBody UpdateMajorRequest request
+    ) {
+        Map<String, Object> userSummary = authService.updateMajor(currentUser, request.getMajor());
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật chuyên ngành thành công", userSummary));
+    }
+
     // ==================== DTO Request Classes ====================
 
     @Data
@@ -70,6 +83,13 @@ public class AuthController {
 
         @NotBlank(message = "Mật khẩu không được để trống")
         private String password;
+    }
+
+    @Data
+    public static class UpdateMajorRequest {
+        @NotBlank(message = "Chuyên ngành đào tạo không được để trống")
+        @Size(max = 100, message = "Chuyên ngành tối đa 100 ký tự")
+        private String major;
     }
 
     @Data
@@ -90,5 +110,9 @@ public class AuthController {
         private String email;
 
         private String phone;
+
+        @NotBlank(message = "Chuyên ngành đào tạo không được để trống")
+        @Size(max = 100, message = "Chuyên ngành tối đa 100 ký tự")
+        private String major;
     }
 }
