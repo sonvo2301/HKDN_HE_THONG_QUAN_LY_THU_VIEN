@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
+  Filter,
   LayoutGrid,
   List,
   RotateCcw,
@@ -10,16 +11,12 @@ import {
   ChevronsLeft,
   ChevronsRight,
   X,
-  BookOpen,
-  Filter,
-  ArrowUpDown,
-  CheckCircle2,
-  Bookmark
 } from 'lucide-react';
 import BookCard from '../common/BookCard';
 import FilterSidebarPC from '../responsive/FilterSidebarPC';
 import defaultMockBooks from '../../mockPCBooks.json';
 import bookApi from '../../services/bookApi';
+import { matchBookSmart, expandQueryWithAI } from '../../services/aiSearchService';
 
 /**
  * Component Skeleton Loader hiển thị khung xương khi tải dữ liệu từ API (Session 18 - TV3)
@@ -29,7 +26,7 @@ function BookCardSkeleton({ viewMode = 'grid' }) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between gap-4 animate-pulse">
         <div className="flex items-center gap-4 flex-1">
-          <div className="w-16 h-22 rounded-r-md rounded-l-xs bg-slate-200 shrink-0" />
+          <div className="w-16 h-[88px] rounded-r-md rounded-l-xs bg-slate-200 shrink-0" />
           <div className="space-y-2 flex-1">
             <div className="h-4 bg-slate-200 rounded-full w-24" />
             <div className="h-5 bg-slate-200 rounded-md w-3/4" />
@@ -84,6 +81,8 @@ export default function BookListPage({
   setSelectedType: externalSetSelectedType,
   selectedCampus: externalSelectedCampus,
   setSelectedCampus: externalSetSelectedCampus,
+  sortBy: externalSortBy,
+  setSortBy: externalSetSortBy,
   onNavigateHome,
 }) {
   // Quản lý state tìm kiếm & bộ lọc (hỗ trợ cả mode controlled từ ngoài và uncontrolled)
@@ -92,6 +91,8 @@ export default function BookListPage({
   const [internalOnlyAvailable, setInternalOnlyAvailable] = useState(false);
   const [internalSelectedType, setInternalSelectedType] = useState('ALL');
   const [internalCampus, setInternalCampus] = useState('ALL');
+  const [internalSortBy, setInternalSortBy] = useState('relevant');
+  const [isTabletFilterOpen, setIsTabletFilterOpen] = useState(false);
 
   const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : internalSearchQuery;
   const setSearchQuery = externalSetSearchQuery || setInternalSearchQuery;
@@ -110,25 +111,107 @@ export default function BookListPage({
 
   // Chế độ xem & Sắp xếp
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'compact'
-  const [sortBy, setSortBy] = useState('relevant');
+  const sortBy = externalSortBy !== undefined ? externalSortBy : internalSortBy;
+  const setSortBy = externalSetSortBy || setInternalSortBy;
+
+  // State hỗ trợ tìm kiếm thông minh AI (Gemini Semantic Expansion & Typo Hint)
+  const [aiSuggestion, setAiSuggestion] = useState(null);
+
+  // Kích hoạt AI phân tích câu truy vấn tự nhiên hoặc sửa lỗi chính tả
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed || trimmed.length < 3) {
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await expandQueryWithAI(trimmed);
+        if (res && res.success) {
+          const isCorrected = res.correctedQuery.toLowerCase() !== trimmed.toLowerCase();
+          const hasExpansion = res.keywords && res.keywords.length > 1;
+          if (isCorrected || hasExpansion) {
+            setAiSuggestion({ ...res, originalQuery: trimmed });
+          } else {
+            setAiSuggestion(null);
+          }
+        } else {
+          setAiSuggestion(null);
+        }
+      } catch {
+        setAiSuggestion(null);
+      }
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Phân trang Pagination (Desktop)
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(12); // 8, 12, 16, 24 cuốn / trang
 
+  // Reset trang về 1 ngay khi điều kiện lọc thay đổi (tránh setState đồng bộ trong useEffect)
+  const filterKey = `${searchQuery}|${selectedCategory}|${onlyAvailable}|${selectedType}|${selectedCampus}|${sortBy}|${pageSize}`;
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
+    setCurrentPage(1);
+  }
+
   // Trạng thái dữ liệu thời gian thực từ Spring Boot REST API (/api/books)
   const [liveBooks, setLiveBooks] = useState(null);
   const [liveTotalElements, setLiveTotalElements] = useState(null);
   const [isLoadingApi, setIsLoadingApi] = useState(false);
+  const [categoryStats, setCategoryStats] = useState(null);
 
   useEffect(() => {
     let active = true;
-    setIsLoadingApi(true);
+    const loader =
+      typeof bookApi?.getFilterStats === 'function'
+        ? bookApi.getFilterStats()
+        : typeof bookApi?.getCategoryStats === 'function'
+          ? bookApi.getCategoryStats().then((res) =>
+              res
+                ? {
+                    totalBooks: res.totalCount,
+                    categories: res.items,
+                    hasCategoryCounts: res.hasCounts,
+                  }
+                : null
+            )
+          : null;
+    if (!loader) return;
+
+    loader
+      .then((res) => {
+        if (active && res && Array.isArray(res.categories) && res.categories.length > 0) {
+          setCategoryStats({
+            items: res.categories,
+            totalCount: res.totalBooks,
+            hasCounts: res.hasCategoryCounts,
+            documentTypes: res.documentTypes,
+            campuses: res.campuses,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loaderTimer = setTimeout(() => {
+      if (active) setIsLoadingApi(true);
+    }, 120);
 
     bookApi
       .getBooks({
         search: searchQuery,
         category: selectedCategory,
+        documentType: selectedType,
+        campus: selectedCampus,
         onlyAvailable,
         page: currentPage - 1,
         size: pageSize,
@@ -137,64 +220,126 @@ export default function BookListPage({
             ? 'publishYear'
             : sortBy === 'available'
               ? 'availableQuantity'
-              : sortBy === 'borrowCount'
-                ? 'borrowCount'
-                : sortBy === 'title'
-                  ? 'title'
-                  : 'id',
-        sortDir: sortBy === 'title' ? 'asc' : 'desc',
+              : sortBy === 'title'
+                ? 'title'
+                : 'id',
+        sortDir: sortBy === 'newest' || sortBy === 'available' ? 'desc' : 'asc',
       })
       .then((res) => {
-        if (active && res && Array.isArray(res.content)) {
+        if (active && res && Array.isArray(res.content) && !res.isFallback) {
           setLiveBooks(res.content);
           setLiveTotalElements(res.totalElements);
+        } else if (active) {
+          setLiveBooks(null);
+          setLiveTotalElements(null);
         }
       })
       .catch((err) => {
         console.warn('[BookListPage] API connection notice, using local books:', err.message);
+        if (active) {
+          setLiveBooks(null);
+          setLiveTotalElements(null);
+        }
       })
       .finally(() => {
+        clearTimeout(loaderTimer);
         if (active) setIsLoadingApi(false);
       });
 
     return () => {
       active = false;
+      clearTimeout(loaderTimer);
     };
-  }, [searchQuery, selectedCategory, onlyAvailable, currentPage, pageSize, sortBy]);
+  }, [searchQuery, selectedCategory, selectedType, selectedCampus, onlyAvailable, currentPage, pageSize, sortBy]);
 
-  // Danh mục thống kê từ kho sách
+  // Danh mục thống kê toàn bộ chuyên ngành từ Backend (fallback sang books prop khi offline/test)
   const categories = useMemo(() => {
+    if (categoryStats?.items?.length > 0) {
+      return [
+        {
+          id: 'ALL',
+          key: 'ALL',
+          label: 'Tất cả chuyên ngành',
+          ...(categoryStats.hasCounts ? { count: categoryStats.totalCount } : {}),
+        },
+        ...categoryStats.items.map((item) => ({
+          id: item.category,
+          key: item.category,
+          label: item.category,
+          ...(item.count !== undefined ? { count: item.count } : {}),
+        })),
+      ];
+    }
+
     const rawCategories = Array.from(new Set(books.map((b) => b.category).filter(Boolean)));
     return [
-      { id: 'ALL', label: 'Tất cả chuyên ngành', count: books.length },
+      { id: 'ALL', key: 'ALL', label: 'Tất cả chuyên ngành', count: books.length },
       ...rawCategories.map((cat) => ({
         id: cat,
+        key: cat,
         label: cat,
         count: books.filter((b) => b.category === cat).length,
       })),
     ];
-  }, [books]);
+  }, [categoryStats, books]);
 
-  // Bộ lọc danh mục sách
+  const documentTypeOptions = useMemo(() => {
+    const items = Array.isArray(categoryStats?.documentTypes) && categoryStats.documentTypes.length > 0
+      ? categoryStats.documentTypes
+      : [
+          { key: 'Giáo trình chính', label: 'Giáo trình chính' },
+          { key: 'Sách tham khảo', label: 'Sách tham khảo' },
+          { key: 'Sách chuyên ngành', label: 'Sách chuyên ngành' },
+        ];
+    return [{ key: 'ALL', label: 'Tất cả loại hình' }, ...items];
+  }, [categoryStats]);
+
+  const campusOptions = useMemo(() => {
+    const items = Array.isArray(categoryStats?.campuses) && categoryStats.campuses.length > 0
+      ? categoryStats.campuses
+      : [
+          { key: 'CS1', label: 'Cơ sở 1 (Bình Thạnh)' },
+          { key: 'CS2', label: 'Cơ sở 2 (Thủ Đức)' },
+          { key: 'CS3', label: 'Cơ sở 3 (Quận 12)' },
+        ];
+    return [{ key: 'ALL', label: 'Tất cả cơ sở UTH' }, ...items];
+  }, [categoryStats]);
+
+  // Bộ lọc danh mục sách kết hợp AI & Fuzzy Matching (Phương án 1)
   const filteredBooks = useMemo(() => {
+    const rawQuery = searchQuery.trim();
+
     return books
+      .map((book) => {
+        const smartMatch = matchBookSmart(book, rawQuery);
+        return {
+          ...book,
+          _searchScore: smartMatch.score,
+          _isMatched: smartMatch.matched,
+        };
+      })
       .filter((book) => {
         const matchCategory = selectedCategory === 'ALL' || book.category === selectedCategory;
-        const matchType = selectedType === 'ALL' || book.type === selectedType;
+        const matchType =
+          selectedType === 'ALL' || (book.documentType || book.type) === selectedType;
         const matchAvailable = !onlyAvailable || (book.availableQuantity || 0) > 0;
-        const matchCampus = selectedCampus === 'ALL' || book.campusCode === selectedCampus;
+        const matchCampus =
+          selectedCampus === 'ALL' ||
+          (book.campusStock
+            ? (book.campusStock[selectedCampus] || 0) > 0
+            : (book.campusCode || book.campus || 'CS1') === selectedCampus);
 
-        const query = searchQuery.trim().toLowerCase();
-        const matchQuery =
-          !query ||
-          book.title.toLowerCase().includes(query) ||
-          book.author.toLowerCase().includes(query) ||
-          (book.code && book.code.toLowerCase().includes(query)) ||
-          (book.publisher && book.publisher.toLowerCase().includes(query));
+        const matchQuery = !rawQuery || book._isMatched;
 
         return matchCategory && matchType && matchAvailable && matchCampus && matchQuery;
       })
       .sort((a, b) => {
+        // Nếu có tìm kiếm và ở chế độ Phù hợp nhất, xếp sách có điểm AI khớp cao lên đầu
+        if (rawQuery && sortBy === 'relevant') {
+          if (b._searchScore !== a._searchScore) {
+            return b._searchScore - a._searchScore;
+          }
+        }
         if (sortBy === 'newest') return (b.publishYear || 0) - (a.publishYear || 0);
         if (sortBy === 'available') return (b.availableQuantity || 0) - (a.availableQuantity || 0);
         if (sortBy === 'borrowCount') return (b.borrowCount || 0) - (a.borrowCount || 0);
@@ -203,20 +348,25 @@ export default function BookListPage({
       });
   }, [books, selectedCategory, selectedType, onlyAvailable, selectedCampus, searchQuery, sortBy]);
 
-  // Reset về trang 1 mỗi khi đổi điều kiện lọc hoặc tìm kiếm
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, selectedCategory, selectedType, onlyAvailable, selectedCampus, sortBy, pageSize]);
+  const visibleAiSuggestion =
+    aiSuggestion &&
+    searchQuery.trim().length >= 3 &&
+    aiSuggestion.originalQuery === searchQuery.trim()
+      ? aiSuggestion
+      : null;
 
-  // Tính toán chỉ số phân trang
-  const totalResults = liveTotalElements !== null ? liveTotalElements : filteredBooks.length;
+  // Khi Backend trả về dữ liệu thật (liveBooks !== null), toàn bộ điều kiện lọc & phân trang do server xử lý
+  const totalResults =
+    liveBooks !== null
+      ? (liveTotalElements ?? liveBooks.length)
+      : filteredBooks.length;
   const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
   const startIndex = (safeCurrentPage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, totalResults);
   const currentBooks = useMemo(() => {
-    if (liveBooks && liveBooks.length > 0) {
+    if (liveBooks !== null) {
       return liveBooks;
     }
     return filteredBooks.slice(startIndex, endIndex);
@@ -242,7 +392,7 @@ export default function BookListPage({
   const handlePageChange = (page) => {
     if (page < 1 || page > totalPages || page === safeCurrentPage) return;
     setCurrentPage(page);
-    window.scrollTo({ top: 380, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Tạo mảng số trang hiển thị thông minh (có dấu ...)
@@ -263,12 +413,12 @@ export default function BookListPage({
   };
 
   const quickKeywords = [
-    'Lập trình Python',
+    'Lập trình',
     'Kinh tế vi mô',
-    'Logistics & Vận tải',
-    'Trí tuệ nhân tạo',
-    'Cơ học ứng dụng',
-    'Tiếng Anh chuyên ngành',
+    'Kỹ thuật điện',
+    'Hàng hải',
+    'Xây dựng cầu đường',
+    'Kế toán',
   ];
 
   return (
@@ -318,7 +468,9 @@ export default function BookListPage({
           <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap relative z-10">
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-teal-200/80">Tài liệu</span>
-              <span className="text-sm font-black text-white font-mono">{books.length} đầu sách</span>
+              <span className="text-sm font-black text-white font-mono">
+                {(categoryStats?.totalCount ?? (!hasActiveFilters && liveTotalElements ? liveTotalElements : books.length)).toLocaleString('vi-VN')} đầu sách
+              </span>
             </div>
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-teal-200/80">Mạng lưới</span>
@@ -326,7 +478,7 @@ export default function BookListPage({
             </div>
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xs text-center min-w-[100px]">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-300">Hạn mức BR01</span>
-              <span className="text-sm font-black text-amber-300 font-mono">5 cuốn / SV</span>
+              <span className="text-sm font-black text-amber-300 font-mono">20 cuốn / SV</span>
             </div>
           </div>
         </div>
@@ -355,22 +507,48 @@ export default function BookListPage({
       </section>
 
       {/* 2. BỐ CỤC 2 CỘT CHÍNH: BỘ LỌC BÊN TRÁI + NỘI DUNG KHO SÁCH */}
-      <div className="flex items-start gap-5 lg:gap-8">
-        {/* Cột trái: Bộ lọc Desktop cố định */}
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-start gap-5 lg:gap-8">
+        {/* Cột trái: Bộ lọc Desktop cố định (>= 1024px) */}
         <FilterSidebarPC
+          className="hidden lg:block"
           categories={categories}
           selectedCategory={selectedCategory}
           onSelectCategory={(cat) => setSelectedCategory(cat)}
           onlyAvailable={onlyAvailable}
           onToggleOnlyAvailable={(val) => setOnlyAvailable(val)}
+          documentTypes={documentTypeOptions}
           selectedType={selectedType}
           onSelectType={(type) => setSelectedType(type)}
+          campuses={campusOptions}
           selectedCampus={selectedCampus}
           onSelectCampus={(camp) => setSelectedCampus(camp)}
           onResetFilters={handleResetFilters}
           hasActiveFilters={hasActiveFilters}
           totalResults={totalResults}
         />
+
+        {/* Bộ lọc xổ xuống cho Tablet (< 1024px) */}
+        {isTabletFilterOpen && (
+          <div className="lg:hidden">
+            <FilterSidebarPC
+              className="!w-full !static !max-h-none"
+              categories={categories}
+              selectedCategory={selectedCategory}
+              onSelectCategory={(cat) => setSelectedCategory(cat)}
+              onlyAvailable={onlyAvailable}
+              onToggleOnlyAvailable={(val) => setOnlyAvailable(val)}
+              documentTypes={documentTypeOptions}
+              selectedType={selectedType}
+              onSelectType={(type) => setSelectedType(type)}
+              campuses={campusOptions}
+              selectedCampus={selectedCampus}
+              onSelectCampus={(camp) => setSelectedCampus(camp)}
+              onResetFilters={handleResetFilters}
+              hasActiveFilters={hasActiveFilters}
+              totalResults={totalResults}
+            />
+          </div>
+        )}
 
         {/* Cột phải: Thanh công cụ, Grid sách & Thanh phân trang */}
         <div className="flex-1 space-y-5 min-w-0">
@@ -425,7 +603,7 @@ export default function BookListPage({
 
               {selectedType !== 'ALL' && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-white rounded-lg border border-teal-200 text-slate-800 font-medium shadow-2xs">
-                  <span>Loại: <strong>{selectedType === 'PRINT' ? 'Sách in tại quầy' : 'E-Book / Số'}</strong></span>
+                  <span>Loại: <strong>{selectedType === 'PRINT' ? 'Sách in tại quầy' : selectedType === 'EBOOK' ? 'E-Book / Số' : selectedType}</strong></span>
                   <button
                     type="button"
                     onClick={() => setSelectedType('ALL')}
@@ -461,36 +639,121 @@ export default function BookListPage({
             </div>
           )}
 
-          {/* Thanh điều khiển catalog: Sắp xếp, Số lượng & View Mode */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[#e0eff0] text-[#00666B] flex items-center justify-center font-black text-xs font-mono">
-                {totalResults}
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 block leading-tight">
-                  Kết quả danh mục
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  {totalResults > 0 ? (
-                    <>
-                      Hiển thị <strong>{startIndex + 1} – {endIndex}</strong> trên tổng số <strong>{totalResults}</strong> giáo trình
-                    </>
-                  ) : (
-                    'Không có giáo trình phù hợp'
+          {/* AI Search Assistance Banner (Gợi ý chính tả & Mở rộng ngữ nghĩa tự nhiên) */}
+          {visibleAiSuggestion && (
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-[#003336] via-[#00474b] to-[#002f32] text-white border border-teal-500/40 shadow-sm animate-in fade-in slide-in-from-top-2 duration-300">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start sm:items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-xs">
+                    <Sparkles className="w-4 h-4 fill-slate-950" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 bg-amber-400/20 px-2 py-0.5 rounded-full border border-amber-400/30">
+                        ✨ AI Gợi ý tìm kiếm
+                      </span>
+                      {visibleAiSuggestion.category && visibleAiSuggestion.category !== 'ALL' && (
+                        <span className="text-[10px] font-bold text-teal-200 bg-white/10 px-2 py-0.5 rounded-full">
+                          Ngành: {visibleAiSuggestion.category}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-teal-100 font-medium mt-1">
+                      {visibleAiSuggestion.explanation || `Có phải bạn muốn tìm: "${visibleAiSuggestion.correctedQuery}"?`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {visibleAiSuggestion.correctedQuery && visibleAiSuggestion.correctedQuery.toLowerCase() !== searchQuery.toLowerCase() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery(visibleAiSuggestion.correctedQuery);
+                        if (visibleAiSuggestion.category && visibleAiSuggestion.category !== 'ALL') {
+                          setSelectedCategory(visibleAiSuggestion.category);
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs active:scale-95"
+                    >
+                      Áp dụng "{visibleAiSuggestion.correctedQuery}"
+                    </button>
                   )}
-                </span>
+                  <button
+                    type="button"
+                    onClick={() => setAiSuggestion(null)}
+                    className="p-1.5 text-teal-200 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+                    title="Đóng gợi ý AI"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
+
+              {/* Các từ khóa mở rộng */}
+              {visibleAiSuggestion.keywords && visibleAiSuggestion.keywords.length > 1 && (
+                <div className="flex items-center gap-1.5 mt-2.5 pt-2.5 border-t border-white/10 flex-wrap text-xs">
+                  <span className="text-[11px] text-teal-300 font-semibold">Chủ đề mở rộng:</span>
+                  {visibleAiSuggestion.keywords.map((kw, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setSearchQuery(kw)}
+                      className="px-2 py-0.5 bg-white/15 hover:bg-white/25 text-white rounded-lg text-[11px] font-medium transition-colors cursor-pointer border border-white/10"
+                    >
+                      {kw}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Thanh điều khiển catalog: Sắp xếp, Số lượng & View Mode */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#e0eff0] text-[#00666B] flex items-center justify-center font-black text-xs font-mono shrink-0">
+                  {totalResults}
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-slate-900 block leading-tight">
+                    Kết quả danh mục
+                  </span>
+                  <span className="text-[11px] text-slate-500 block">
+                    {totalResults > 0 ? (
+                      <>
+                        Hiển thị <strong>{startIndex + 1} – {endIndex}</strong> trên tổng số <strong>{totalResults}</strong> giáo trình
+                      </>
+                    ) : (
+                      'Không có giáo trình phù hợp'
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsTabletFilterOpen((prev) => !prev)}
+                className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  isTabletFilterOpen || hasActiveFilters
+                    ? 'bg-[#e0eff0] border-[#00666B] text-[#00666B]'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>{isTabletFilterOpen ? 'Ẩn bộ lọc' : 'Bộ lọc'}</span>
+              </button>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {/* Dropdown Sắp xếp */}
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-500 font-medium hidden sm:inline">Sắp xếp:</span>
+              <div className="flex items-center gap-1.5 text-xs shrink-0">
+                <span className="text-slate-500 font-medium hidden sm:inline whitespace-nowrap">Sắp xếp:</span>
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer"
+                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer whitespace-nowrap"
                 >
                   <option value="relevant">Phù hợp nhất</option>
                   <option value="newest">Mới nhất (Năm xuất bản)</option>
@@ -501,12 +764,12 @@ export default function BookListPage({
               </div>
 
               {/* Tùy chọn số lượng mỗi trang */}
-              <div className="flex items-center gap-1.5 text-xs hidden md:flex">
-                <span className="text-slate-500 font-medium">Hiện:</span>
+              <div className="flex items-center gap-1.5 text-xs hidden md:flex shrink-0">
+                <span className="text-slate-500 font-medium whitespace-nowrap">Hiện:</span>
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer"
+                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#00666B] cursor-pointer whitespace-nowrap"
                 >
                   <option value={8}>8 / trang</option>
                   <option value={12}>12 / trang</option>
@@ -516,31 +779,31 @@ export default function BookListPage({
               </div>
 
               {/* Chuyển chế độ xem */}
-              <div className="flex items-center border border-slate-200 rounded-xl p-0.5 bg-slate-50 shadow-2xs">
+              <div className="flex items-center border border-slate-200 rounded-xl p-0.5 bg-slate-50 shadow-2xs shrink-0">
                 <button
                   type="button"
                   onClick={() => setViewMode('grid')}
-                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
                     viewMode === 'grid'
                       ? 'bg-white text-[#00666B] shadow-2xs'
                       : 'text-slate-400 hover:text-slate-700'
                   }`}
                   title="Xem dạng lưới 3D"
                 >
-                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden md:inline">Lưới 3D</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('compact')}
-                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+                  className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
                     viewMode === 'compact'
                       ? 'bg-white text-[#00666B] shadow-2xs'
                       : 'text-slate-400 hover:text-slate-700'
                   }`}
                   title="Xem dạng danh sách gọn"
                 >
-                  <List className="w-3.5 h-3.5" />
+                  <List className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden md:inline">Danh sách</span>
                 </button>
               </div>
@@ -552,7 +815,7 @@ export default function BookListPage({
             <div
               className={
                 viewMode === 'grid'
-                  ? 'grid grid-cols-1 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
+                  ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
                   : 'space-y-3.5'
               }
             >
@@ -564,7 +827,7 @@ export default function BookListPage({
             <div
               className={
                 viewMode === 'grid'
-                  ? 'grid grid-cols-1 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
+                  ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5 lg:gap-6'
                   : 'space-y-3.5'
               }
             >
@@ -594,6 +857,28 @@ export default function BookListPage({
                   Không có giáo trình nào khớp với từ khóa "{searchQuery}" hoặc tiêu chí lọc hiện tại. Bạn có thể xóa bộ lọc hoặc tìm bằng từ khóa khác.
                 </p>
               </div>
+
+              {aiSuggestion?.correctedQuery && aiSuggestion.correctedQuery.toLowerCase() !== searchQuery.toLowerCase() && (
+                <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 max-w-md mx-auto text-xs text-amber-900 space-y-2">
+                  <p className="font-semibold flex items-center justify-center gap-1.5 text-amber-950">
+                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    <span>Gợi ý từ AI: Có phải bạn muốn tìm "{aiSuggestion.correctedQuery}"?</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery(aiSuggestion.correctedQuery);
+                      if (aiSuggestion.category && aiSuggestion.category !== 'ALL') {
+                        setSelectedCategory(aiSuggestion.category);
+                      }
+                    }}
+                    className="px-4 py-2 bg-[#00666B] hover:bg-[#005458] text-white font-bold rounded-xl text-xs transition-all cursor-pointer shadow-xs active:scale-95"
+                  >
+                    Tìm theo từ khóa "{aiSuggestion.correctedQuery}"
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={handleResetFilters}

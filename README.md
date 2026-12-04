@@ -10,9 +10,9 @@ Hệ thống hoạt động tương tự mô hình mua sắm online: Sinh viên 
 
 | Mục tiêu                                      | Chỉ số đo lường (KPI)                                                |
 | :---------------------------------------------- | :------------------------------------------------------------------------ |
-| Giảm thời gian nhận sách tại quầy         | Thời gian giao sách trung bình**< 30 giây/đơn**               |
+| Giảm thời gian nhận sách tại quầy         | Thời gian giao sách trung bình**< 30 giây/đơn**                     |
 | Giảm tải cho thủ thư                        | Thời gian xử lý 1 đơn (soạn + bàn giao)**< 3 phút**         |
-| Tăng tỷ lệ sinh viên đến lấy đúng hẹn | Tỷ lệ no-show**< 5%**                                             |
+| Tăng tỷ lệ sinh viên đến lấy đúng hẹn | Tỷ lệ no-show**< 5%**                                                   |
 | Giảm thất lạc sách                          | Tỷ lệ sách "không tìm thấy trên kệ"**< 2%**                 |
 | Minh bạch phạt                                | **100%** khoản phạt có công thức và lịch sử tính rõ ràng |
 

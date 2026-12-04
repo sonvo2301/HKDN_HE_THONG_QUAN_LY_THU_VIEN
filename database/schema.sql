@@ -35,7 +35,8 @@ CREATE TABLE dbo.users (
     full_name NVARCHAR(100) NOT NULL,
     email VARCHAR(100) NOT NULL UNIQUE,
     phone VARCHAR(20) NULL,
-    role VARCHAR(20) NOT NULL CONSTRAINT chk_user_role CHECK (role IN ('STUDENT', 'LIBRARIAN')),
+    major NVARCHAR(100) NULL,
+    role VARCHAR(20) NOT NULL CONSTRAINT chk_user_role CHECK (role IN ('STUDENT', 'LIBRARIAN', 'ADMIN')),
     status VARCHAR(20) NOT NULL CONSTRAINT df_user_status DEFAULT 'ACTIVE' CONSTRAINT chk_user_status CHECK (status IN ('ACTIVE', 'LOCKED')),
     created_at DATETIME NOT NULL CONSTRAINT df_user_created_at DEFAULT GETDATE(),
     updated_at DATETIME NULL
@@ -53,6 +54,7 @@ CREATE TABLE dbo.books (
     author NVARCHAR(150) NOT NULL,
     category NVARCHAR(100) NOT NULL,
     document_code VARCHAR(50) NULL,
+    document_type NVARCHAR(50) NOT NULL CONSTRAINT df_book_document_type DEFAULT N'Giáo trình chính',
     shelf_location VARCHAR(50) NULL,
     publisher NVARCHAR(150) NULL,
     publish_year INT NULL,
@@ -60,6 +62,9 @@ CREATE TABLE dbo.books (
     cover_image VARCHAR(500) NULL,
     total_quantity INT NOT NULL CONSTRAINT df_book_total_qty DEFAULT 0,
     available_quantity INT NOT NULL CONSTRAINT df_book_avail_qty DEFAULT 0,
+    cs1_quantity INT NOT NULL CONSTRAINT df_book_cs1_qty DEFAULT 0,
+    cs2_quantity INT NOT NULL CONSTRAINT df_book_cs2_qty DEFAULT 0,
+    cs3_quantity INT NOT NULL CONSTRAINT df_book_cs3_qty DEFAULT 0,
 created_at DATETIME NOT NULL CONSTRAINT df_book_created_at DEFAULT GETDATE(),
     updated_at DATETIME NULL
 );
@@ -67,6 +72,7 @@ CREATE NONCLUSTERED INDEX idx_book_title ON dbo.books (title);
 CREATE NONCLUSTERED INDEX idx_book_author ON dbo.books (author);
 CREATE NONCLUSTERED INDEX idx_book_category ON dbo.books (category);
 CREATE NONCLUSTERED INDEX idx_book_document_code ON dbo.books (document_code);
+CREATE NONCLUSTERED INDEX idx_book_document_type ON dbo.books (document_type);
 GO
 
 -- ==============================================================================
@@ -184,16 +190,37 @@ GO
 -- ==============================================================================
 -- 10. THÊM DỮ LIỆU MẪU (SEED DATA ĐỂ TEST THỬ)
 -- ==============================================================================
--- Tài khoản thủ thư (mật khẩu mẫu: 123456)
-INSERT INTO dbo.users (username, password, full_name, email, phone, role, status)
+-- Tài khoản Quản trị viên, Thủ thư và Sinh viên (mật khẩu mẫu: 123456)
+INSERT INTO dbo.users (username, password, full_name, email, phone, major, role, status)
 VALUES 
-('admin', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Thủ Thư Trưởng', 'admin@uth.edu.vn', '0901234567', 'LIBRARIAN', 'ACTIVE'),
-('sv2026', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Võ Hoàng Phúc', 'sv2026@uth.edu.vn', '0912345678', 'STUDENT', 'ACTIVE');
+('admin', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Quản Trị Viên Hệ Thống', 'admin@uth.edu.vn', '0901234567', NULL, 'ADMIN', 'ACTIVE'),
+('librarian', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Thủ Thư Trưởng', 'thuthu@uth.edu.vn', '0902345678', NULL, 'LIBRARIAN', 'ACTIVE'),
+('sv2026', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Võ Hoàng Phúc', 'sv2026@uth.edu.vn', '0912345678', N'Công nghệ thông tin', 'STUDENT', 'ACTIVE');
 
 -- Kho sách mẫu
 INSERT INTO dbo.books (title, author, category, document_code, shelf_location, publisher, publish_year, total_quantity, available_quantity)
 VALUES 
-(N'Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật', N'Nguyễn Văn A', N'Công nghệ thông tin', 'IT-001', 'A1', N'ĐHQG TP.HCM', 2023, 10, 10),
-(N'Lập Trình Web với Spring Boot & React', N'Trần Thị B', N'Công nghệ thông tin', 'IT-002', 'A2', N'Bách Khoa', 2024, 8, 8),
-(N'Kỹ Thuật Giao Thông Đô Thị Hiện Đại', N'Lê Văn C', N'Kỹ thuật giao thông', 'GT-001', 'B1', N'GTVT', 2022, 5, 5);
+(N'Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật', N'Nguyễn Văn A', N'Công nghệ thông tin', 'IT-001', 'A1', N'ĐHQG TP.HCM', 2023, 10, 9),
+(N'Lập Trình Web với Spring Boot & React', N'Trần Thị B', N'Công nghệ thông tin', 'IT-002', 'A1', N'Bách Khoa', 2024, 8, 7),
+(N'Kỹ Thuật Giao Thông Đô Thị Hiện Đại', N'Lê Văn C', N'Kỹ thuật giao thông', 'GT-001', 'C1', N'GTVT', 2022, 5, 5);
+
+-- Đơn mượn sách mẫu (mã quét ORD-2026-1001, gán cho sinh viên sv2026 id=3)
+INSERT INTO dbo.borrow_orders (order_code, user_id, pickup_date, actual_pickup_date, status, note, created_at)
+VALUES ('ORD-2026-1001', 3, '2026-03-01', '2026-03-01 09:15:00', 'BORROWED', N'Đơn mượn sách mẫu demo quét QR', GETDATE());
+
+-- Chi tiết 2 cuốn sách trong đơn mượn
+INSERT INTO dbo.borrow_details (borrow_order_id, book_id, due_date, status, renewal_count, created_at)
+VALUES 
+(1, 1, '2026-03-04', 'BORROWING', 0, GETDATE()),
+(1, 2, '2026-03-05', 'BORROWING', 0, GETDATE());
+
+-- Phiếu hẹn trả sách mẫu có mã QR (mã quét RT-2026-001, gán cho sinh viên sv2026 id=3)
+INSERT INTO dbo.return_tickets (ticket_code, user_id, scheduled_return_date, status, librarian_note, created_at)
+VALUES ('RT-2026-001', 3, '2026-03-05', 'PENDING_RETURN', N'Phiếu hẹn trả sách mẫu demo quét QR quầy', GETDATE());
+
+-- Chi tiết sách cần trả trong phiếu hẹn
+INSERT INTO dbo.return_details (return_ticket_id, borrow_detail_id, book_condition, damage_fee, note, created_at)
+VALUES 
+(1, 1, 'NORMAL', 0.00, N'Sách tình trạng tốt', GETDATE()),
+(1, 2, 'NORMAL', 0.00, N'Sách tình trạng tốt', GETDATE());
 GO

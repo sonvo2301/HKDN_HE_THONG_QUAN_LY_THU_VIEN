@@ -26,10 +26,10 @@ public interface FineRepository extends JpaRepository<Fine, Long> {
 
     boolean existsByFineCode(String fineCode);
 
-    @EntityGraph(attributePaths = {"borrowDetail", "borrowDetail.book", "returnTicket"})
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
     List<Fine> findByUserIdOrderByCreatedAtDesc(Long userId);
 
-    @EntityGraph(attributePaths = {"borrowDetail", "borrowDetail.book", "returnTicket"})
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
     List<Fine> findByUserIdAndStatus(Long userId, FineStatus status);
 
     /**
@@ -45,6 +45,7 @@ public interface FineRepository extends JpaRepository<Fine, Long> {
     /**
      * Tìm kiếm biên lai phạt cho màn hình Quản lý tiền phạt của Thủ thư
      */
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
     @Query("SELECT f FROM Fine f WHERE " +
            "(:keyword IS NULL OR :keyword = '' OR " +
            "LOWER(f.fineCode) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +

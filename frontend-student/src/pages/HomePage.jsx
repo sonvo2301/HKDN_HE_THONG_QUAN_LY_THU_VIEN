@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -7,6 +7,8 @@ import {
   Laptop,
   Layers,
   MapPin,
+  Navigation,
+  Phone,
   Search,
   ShieldCheck,
   Sparkles,
@@ -15,6 +17,11 @@ import {
   Zap,
 } from 'lucide-react';
 import BookCard from '../components/common/BookCard';
+import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import RecommendationControls from '../components/common/RecommendationControls';
+import { bookApi } from '../services/bookApi';
+import { useRecommendations } from '../hooks/useRecommendations';
+import campusesData from '../data/campusesData';
 import mockPCBooks from '../mockPCBooks.json';
 
 /**
@@ -47,32 +54,128 @@ const HERO_CAMPUSES = [
 
 const QUICK_KEYWORDS = [
   'Lập trình Python',
-  'Trí tuệ nhân tạo',
-  'Chuỗi cung ứng',
   'Kinh tế vi mô',
-  'Tiếng Anh giao tiếp',
+  'Trí tuệ nhân tạo',
+  'Logistics',
+  'Tiếng Anh',
 ];
 
-const RECOMMEND_TABS = [
-  { key: 'ALL', label: 'Tất cả đề xuất' },
-  { key: 'CÔNG NGHỆ THÔNG TIN', label: 'Công nghệ thông tin' },
-  { key: 'KINH TẾ', label: 'Kinh tế & Quản trị' },
-  { key: 'LOGISTICS & VẬN TẢI', label: 'Logistics & Vận tải' },
-  { key: 'NGOẠI NGỮ', label: 'Ngoại ngữ' },
-];
+function matchCategoryGroup(bookCat = '', groupKey = 'ALL') {
+  if (!groupKey || groupKey === 'ALL') return true;
+  const cat = String(bookCat || '').toLowerCase();
+  const key = String(groupKey || '').toLowerCase();
+  if (cat === key || cat.includes(key) || key.includes(cat)) return true;
+  if (key.includes('công nghệ thông tin') || key === 'cntt' || key.includes('điện')) {
+    return cat.includes('công nghệ thông tin') || cat.includes('cntt') || cat.includes('điện tử');
+  }
+  if (key.includes('kinh tế')) {
+    return cat.includes('kinh tế');
+  }
+  if (key.includes('logistics') || key.includes('vận tải') || key.includes('hàng hải')) {
+    return cat.includes('logistics') || cat.includes('vận tải') || cat.includes('hàng hải');
+  }
+  if (key.includes('ngoại ngữ')) {
+    return cat.includes('ngoại ngữ');
+  }
+  return false;
+}
 
 export default function HomePage({
   onAddToCart,
+  onRemoveFromCart,
+  onAddBatchToCart,
   onViewDetail,
   cartItems = [],
+  onClearCart,
+  onOpenCart,
+  recentlyViewedBooks = [],
   onNavigateTab,
   onQuickSearch,
   onSelectCategory,
+  onSelectCampus,
 }) {
+  const [books, setBooks] = useState(mockPCBooks);
+  const [categoryStats, setCategoryStats] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [recommendCategory, setRecommendCategory] = useState('ALL');
   const [heroCampus, setHeroCampus] = useState(1);
   const [toastMessage, setToastMessage] = useState('');
+  const toastTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Kết nối API thống kê chuyên ngành UTH (12 chuyên ngành từ DB)
+  useEffect(() => {
+    if (typeof bookApi?.getCategoryStats !== 'function') return;
+    let cancelled = false;
+    bookApi
+      .getCategoryStats()
+      .then((res) => {
+        if (!cancelled && res && Array.isArray(res.items) && res.items.length > 0) {
+          setCategoryStats(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const {
+    isAuthenticated,
+    userMajor,
+    allMajors,
+    otherMajors,
+    guestCategory,
+    setGuestCategory,
+    selectedTopic,
+    setSelectedTopic,
+    recommendedBooks,
+    recommendReason,
+    recommendLoading,
+    savingMajor,
+    handleSaveMajor,
+    guestTabs,
+  } = useRecommendations();
+
+  const handleSaveStudentMajor = async (newMajor) => {
+    const res = await handleSaveMajor(newMajor);
+    if (res.ok) {
+      setToastMessage(`Đã cập nhật chuyên ngành: ${res.major}`);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToastMessage(''), 2500);
+    } else if (res.message) {
+      setToastMessage(res.message);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToastMessage(''), 2500);
+    }
+  };
+
+  // Kết nối API động bookApi.getBooks() + Fallback mượt mà
+  useEffect(() => {
+    let cancelled = false;
+    bookApi
+      .getBooks({ size: 50 })
+      .then((res) => {
+        if (cancelled) return;
+        const list = res?.content;
+        setBooks(Array.isArray(list) && list.length > 0 ? list : mockPCBooks);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBooks(mockPCBooks);
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -81,53 +184,113 @@ export default function HomePage({
     return () => clearInterval(timer);
   }, []);
 
-  const categories = useMemo(
-    () => [
-      { id: 'ALL', label: 'Tất cả tài liệu', count: mockPCBooks.length },
+  const categories = useMemo(() => {
+    if (categoryStats?.hasCounts && categoryStats?.items?.length > 0) {
+      return [
+        {
+          id: 'ALL',
+          label: 'Tất cả tài liệu',
+          count: categoryStats.totalCount,
+        },
+        ...categoryStats.items.map((item) => ({
+          id: item.category,
+          label: item.category,
+          ...(item.count !== undefined ? { count: item.count } : {}),
+        })),
+      ];
+    }
+
+    return [
+      { id: 'ALL', label: 'Tất cả tài liệu', count: books.length },
       {
         id: 'CÔNG NGHỆ THÔNG TIN',
         label: 'Công nghệ thông tin',
-        count: mockPCBooks.filter((b) => b.category === 'CÔNG NGHỆ THÔNG TIN').length,
+        count: books.filter((b) => matchCategoryGroup(b.category, 'CÔNG NGHỆ THÔNG TIN')).length,
       },
       {
         id: 'KINH TẾ',
         label: 'Kinh tế & Quản trị',
-        count: mockPCBooks.filter((b) => b.category === 'KINH TẾ').length,
+        count: books.filter((b) => matchCategoryGroup(b.category, 'KINH TẾ')).length,
       },
       {
         id: 'LOGISTICS & VẬN TẢI',
         label: 'Logistics & Vận tải',
-        count: mockPCBooks.filter((b) => b.category === 'LOGISTICS & VẬN TẢI').length,
+        count: books.filter((b) => matchCategoryGroup(b.category, 'LOGISTICS & VẬN TẢI')).length,
       },
       {
         id: 'NGOẠI NGỮ',
         label: 'Ngoại ngữ chuyên ngành',
-        count: mockPCBooks.filter((b) => b.category === 'NGOẠI NGỮ').length,
+        count: books.filter((b) => matchCategoryGroup(b.category, 'NGOẠI NGỮ')).length,
       },
-    ],
-    []
-  );
+    ];
+  }, [categoryStats, books]);
 
   const newBooks = useMemo(
     () =>
-      mockPCBooks
+      books
         .filter((b) => b.isNew || (b.publishYear && b.publishYear >= 2023))
         .sort((a, b) => (b.publishYear || 0) - (a.publishYear || 0))
         .slice(0, 4),
-    []
+    [books]
   );
 
   const featuredBook = newBooks[0];
   const otherNewBooks = newBooks.slice(1, 4);
 
-  const recommendedBooks = useMemo(
-    () =>
-      mockPCBooks
-        .filter((b) => recommendCategory === 'ALL' || b.category === recommendCategory)
-        .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
-        .slice(0, 4),
-    [recommendCategory]
-  );
+  const effectiveRecommendCategory =
+    isAuthenticated && userMajor ? selectedTopic || userMajor : guestCategory;
+
+  const displayRecommendedBooks = useMemo(() => {
+    if (recommendedBooks.length > 0) return recommendedBooks;
+    const matched = books
+      .filter((b) => matchCategoryGroup(b.category, effectiveRecommendCategory))
+      .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
+      .slice(0, 4);
+    if (matched.length > 0) return matched;
+    return books
+      .slice()
+      .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
+      .slice(0, 4);
+  }, [recommendedBooks, books, effectiveRecommendCategory]);
+
+  const courseCombos = useMemo(() => {
+    const pickBooks = (cat) =>
+      books
+        .filter((b) => matchCategoryGroup(b.category, cat) && (b.availableQuantity ?? 1) > 0)
+        .slice(0, 3);
+    const defs = [
+      {
+        id: 'combo-cntt',
+        title: 'Combo CNTT & AI',
+        major: 'Công nghệ thông tin',
+        accent: 'from-teal-700 to-[#00474b]',
+        books: pickBooks('CÔNG NGHỆ THÔNG TIN'),
+      },
+      {
+        id: 'combo-kinhte',
+        title: 'Combo Kinh tế & Quản trị',
+        major: 'Kinh tế vận tải',
+        accent: 'from-amber-600 to-orange-700',
+        books: pickBooks('KINH TẾ'),
+      },
+      {
+        id: 'combo-logistics',
+        title: 'Combo Logistics & Vận tải',
+        major: 'Chuỗi cung ứng UTH',
+        accent: 'from-sky-700 to-indigo-800',
+        books: pickBooks('LOGISTICS & VẬN TẢI'),
+      },
+    ];
+    return defs.filter((c) => c.books.length > 0);
+  }, [books]);
+
+  const handleBorrowCombo = (combo) => {
+    if (onAddBatchToCart) {
+      onAddBatchToCart(combo.books, combo.title);
+      return;
+    }
+    combo.books.forEach((b) => handleAdd(b));
+  };
 
   const currentCampus = HERO_CAMPUSES.find((c) => c.id === heroCampus) || HERO_CAMPUSES[0];
 
@@ -136,7 +299,8 @@ export default function HomePage({
       onAddToCart(book);
     } else {
       setToastMessage(`Đã thêm "${book.title}" vào giỏ sách!`);
-      setTimeout(() => setToastMessage(''), 2500);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToastMessage(''), 2500);
     }
   };
 
@@ -155,6 +319,14 @@ export default function HomePage({
   const triggerCategoryOpen = (categoryId) => {
     if (onSelectCategory) {
       onSelectCategory(categoryId);
+    } else if (onNavigateTab) {
+      onNavigateTab('search');
+    }
+  };
+
+  const triggerCampusOpen = (campusCode) => {
+    if (onSelectCampus) {
+      onSelectCampus(campusCode);
     } else if (onNavigateTab) {
       onNavigateTab('search');
     }
@@ -333,7 +505,7 @@ export default function HomePage({
       {/* NỘI DUNG CHÍNH */}
       <main className="w-full max-w-4xl mx-auto px-3.5 sm:px-6 mt-4 sm:mt-6 space-y-6">
         {/* DẢI TRẠNG THÁI & CHỈ SỐ THƯ VIỆN */}
-        <section className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:px-5 shadow-xs space-y-2.5 text-xs">
+        <section className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:px-5 shadow-sm space-y-2.5 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -346,7 +518,14 @@ export default function HomePage({
           <div className="grid grid-cols-1 xs:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600">
             <div className="flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
-              <span>Tài liệu in: <strong className="text-slate-900">50.000+</strong></span>
+              <span>
+                Tài liệu in:{' '}
+                <strong className="text-slate-900">
+                  {categoryStats?.totalCount
+                    ? `${categoryStats.totalCount.toLocaleString('vi-VN')}+`
+                    : '50.000+'}
+                </strong>
+              </span>
             </div>
             <div className="flex items-center gap-1.5">
               <Laptop className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
@@ -387,21 +566,67 @@ export default function HomePage({
                 key={cat.id}
                 type="button"
                 onClick={() => triggerCategoryOpen(cat.id)}
-                className="px-3.5 py-2 rounded-xl bg-white text-slate-700 border border-slate-200/90 hover:border-[#00666b] hover:text-[#00666b] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
+                className="px-3.5 py-2 rounded-xl bg-white text-slate-700 border border-slate-200/90 hover:border-[#00666b] hover:text-[#00666b] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
               >
                 <span>{cat.label}</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-bold bg-slate-100 text-slate-600">
-                  {cat.count}
-                </span>
+                {cat.count !== undefined && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600">
+                    {cat.count}
+                  </span>
+                )}
               </button>
             ))}
           </div>
         </section>
 
+        {/* SÁCH VỪA XEM GẦN ĐÂY (RECENTLY VIEWED) */}
+        {recentlyViewedBooks.length > 0 && (
+          <section
+            aria-label="Sách vừa xem gần đây"
+            className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[#00666B]" />
+                <h2 className="text-xs sm:text-sm font-black text-slate-900 font-heading">
+                  Sách vừa xem gần đây
+                </h2>
+              </div>
+              <span className="text-[10px] font-bold text-slate-400">
+                {recentlyViewedBooks.length} cuốn
+              </span>
+            </div>
+
+            <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+              {recentlyViewedBooks.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleDetail(item)}
+                  className="w-44 shrink-0 text-left p-2.5 rounded-xl bg-slate-50 hover:bg-teal-50/70 border border-slate-200/80 hover:border-[#00666B]/40 transition-all flex items-center gap-2.5 cursor-pointer"
+                >
+                  <div
+                    style={{ backgroundColor: item.coverTheme?.bg || '#00666B' }}
+                    className="w-9 h-12 rounded-md text-white text-[8px] font-black p-1 flex items-center justify-center text-center leading-tight shrink-0 shadow-sm"
+                  >
+                    {(item.code || 'UTH').split('-')[0]}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-bold text-slate-900 line-clamp-2 leading-tight">
+                      {item.title}
+                    </p>
+                    <p className="text-[10px] text-slate-500 truncate mt-0.5">{item.author}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* TIÊU ĐIỂM & SÁCH MỚI CẬP NHẬT */}
         <section
           aria-label="Tiêu điểm và sách mới cập nhật"
-          className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-xs space-y-4"
+          className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-sm space-y-4"
         >
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
             <div className="flex items-start gap-2.5 min-w-0">
@@ -444,9 +669,9 @@ export default function HomePage({
                 <div
                   onClick={() => handleDetail(featuredBook)}
                   style={{ backgroundColor: featuredBook.coverTheme?.bg || '#0f4c81' }}
-                  className="w-24 h-32 sm:w-28 sm:h-36 rounded-r-md rounded-l-xs text-white p-2.5 flex flex-col justify-between shadow-xl relative shrink-0 cursor-pointer"
+                  className="w-24 h-32 sm:w-28 sm:h-36 rounded-r-md rounded-l-sm text-white p-2.5 flex flex-col justify-between shadow-xl relative shrink-0 cursor-pointer"
                 >
-                  <div className="absolute inset-y-0 left-0 w-2 bg-black/25 rounded-l-xs border-r border-white/10" />
+                  <div className="absolute inset-y-0 left-0 w-2 bg-black/25 rounded-l-sm border-r border-white/10" />
                   <p className="text-[8px] text-center text-white/90 truncate pl-1.5">
                     {featuredBook.coverTheme?.author || featuredBook.author}
                   </p>
@@ -475,18 +700,37 @@ export default function HomePage({
                     {featuredBook.description}
                   </p>
                   <div className="pt-2 flex flex-wrap sm:flex-nowrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleAdd(featuredBook)}
-                      className="flex-1 min-w-[130px] bg-amber-400 hover:bg-amber-300 text-slate-900 text-xs font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                    >
-                      <Check className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {cartItems.some((i) => i.id === featuredBook.id)
-                          ? 'Đã trong giỏ'
-                          : 'Thêm vào giỏ'}
-                      </span>
-                    </button>
+                    {(() => {
+                      const isFeaturedSelected = cartItems.some((i) => i.id === featuredBook.id);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isFeaturedSelected && onRemoveFromCart
+                              ? onRemoveFromCart(featuredBook)
+                              : handleAdd(featuredBook)
+                          }
+                          className={`flex-1 min-w-[130px] text-xs font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                            isFeaturedSelected && onRemoveFromCart
+                              ? 'bg-rose-500 hover:bg-rose-600 text-white'
+                              : 'bg-amber-400 hover:bg-amber-300 text-slate-900'
+                          }`}
+                        >
+                          {isFeaturedSelected && onRemoveFromCart ? (
+                            <X className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span className="truncate">
+                            {isFeaturedSelected
+                              ? onRemoveFromCart
+                                ? 'Hủy chọn'
+                                : 'Đã trong giỏ'
+                              : 'Thêm vào giỏ'}
+                          </span>
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => handleDetail(featuredBook)}
@@ -501,23 +745,41 @@ export default function HomePage({
           )}
 
           {/* 3 cuốn sách mới đi kèm */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
-            {otherNewBooks.map((book) => (
-              <BookCard
-                key={book.id}
-                book={book}
-                onAddToCart={handleAdd}
-                onViewDetail={(item) => handleDetail(item || book)}
-                isInCart={cartItems.some((c) => c.id === book.id)}
-              />
-            ))}
+          {/* Mobile: 2 thẻ/hàng; ẩn nút "Xem chi tiết" (bấm bìa/tên sách để xem chi tiết) */}
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 [&_button+button]:hidden">
+            {isLoading
+              ? [1, 2, 3].map((i) => <BookCardSkeleton key={i} />)
+              : otherNewBooks.map((book) => {
+                  const isSelected = cartItems.some((c) => c.id === book.id);
+                  return (
+                    <div key={book.id} className="relative">
+                      <BookCard
+                        book={book}
+                        onAddToCart={handleAdd}
+                        onViewDetail={(item) => handleDetail(item || book)}
+                        isInCart={isSelected}
+                      />
+                      {isSelected && onRemoveFromCart && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveFromCart(book)}
+                          className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600/95 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
+                          aria-label={`Hủy chọn ${book.title}`}
+                        >
+                          <X className="w-3 h-3" />
+                          <span>Hủy chọn</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
           </div>
         </section>
 
         {/* ĐỀ XUẤT CHO BẠN */}
         <section
           aria-label="Đề xuất cho bạn"
-          className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-xs space-y-4"
+          className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-sm space-y-4"
         >
           <div className="space-y-3 pb-3 border-b border-slate-100">
             <div className="flex items-start gap-2.5">
@@ -529,38 +791,214 @@ export default function HomePage({
                   Đề Xuất Cho Bạn
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Những đầu sách được sinh viên UTH mượn nhiều nhất
+                  {recommendReason}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 md:flex-wrap">
-              {RECOMMEND_TABS.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setRecommendCategory(tab.key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                    recommendCategory === tab.key
-                      ? 'bg-[#00666B] text-white shadow-xs'
-                      : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
-                  }`}
+            <RecommendationControls
+              compact
+              isAuthenticated={isAuthenticated}
+              userMajor={userMajor}
+              allMajors={allMajors}
+              otherMajors={otherMajors}
+              guestTabs={guestTabs}
+              guestCategory={guestCategory}
+              onSelectGuestCategory={setGuestCategory}
+              selectedTopic={selectedTopic}
+              onSelectTopic={setSelectedTopic}
+              savingMajor={savingMajor}
+              onSaveMajor={handleSaveStudentMajor}
+            />
+          </div>
+
+          {/* Mobile: 2 thẻ/hàng; ẩn nút "Xem chi tiết" (bấm bìa/tên sách để xem chi tiết) */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 [&_button+button]:hidden">
+            {(recommendLoading && displayRecommendedBooks.length === 0) ||
+            (isLoading && displayRecommendedBooks.length === 0)
+              ? [1, 2, 3, 4].map((i) => <BookCardSkeleton key={i} />)
+              : displayRecommendedBooks.map((book) => {
+                  const isSelected = cartItems.some((c) => c.id === book.id);
+                  return (
+                    <div key={book.id} className="relative">
+                      <BookCard
+                        book={book}
+                        onAddToCart={handleAdd}
+                        onViewDetail={(item) => handleDetail(item || book)}
+                        isInCart={isSelected}
+                      />
+                      {isSelected && onRemoveFromCart && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveFromCart(book)}
+                          className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600/95 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
+                          aria-label={`Hủy chọn ${book.title}`}
+                        >
+                          <X className="w-3 h-3" />
+                          <span>Hủy chọn</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+          </div>
+          {cartItems.length > 0 && (onClearCart || onOpenCart) && (
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#00666B]">
+                Đang chọn {cartItems.length}/20 sách trong giỏ
+              </span>
+              <div className="flex items-center gap-2">
+                {onClearCart && (
+                  <button
+                    type="button"
+                    onClick={onClearCart}
+                    className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 font-bold text-[11px] cursor-pointer"
+                  >
+                    Bỏ chọn tất cả
+                  </button>
+                )}
+                {onOpenCart && (
+                  <button
+                    type="button"
+                    onClick={onOpenCart}
+                    className="px-2.5 py-1 rounded-lg bg-[#00666B] text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    Mở giỏ mượn
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* COMBO GIÁO TRÌNH THEO HỌC PHẦN (MƯỢN TRỌN BỘ 1 CHẠM) */}
+        {courseCombos.length > 0 && (
+          <section
+            aria-label="Combo giáo trình theo học phần"
+            className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm sm:text-base font-black text-slate-900 font-heading flex items-center gap-1.5">
+                  <Zap className="w-4 h-4 text-amber-500" />
+                  <span>Combo Giáo Trình Học Phần UTH</span>
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Thêm trọn bộ tài liệu trọng tâm vào giỏ chỉ với 1 chạm (tối đa 20 cuốn BR01).
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {courseCombos.map((combo) => (
+                <div
+                  key={combo.id}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-3"
                 >
-                  {tab.label}
-                </button>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full bg-gradient-to-r ${combo.accent}`}
+                      >
+                        {combo.major}
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-slate-500">
+                        {combo.books.length} cuốn
+                      </span>
+                    </div>
+                    <h3 className="text-xs sm:text-sm font-black text-slate-900">{combo.title}</h3>
+                    <ul className="space-y-1 text-[11px] text-slate-600">
+                      {combo.books.map((b) => (
+                        <li key={b.id} className="truncate">
+                          • {b.title}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleBorrowCombo(combo)}
+                    className="w-full py-2 px-3 rounded-xl bg-[#00666B] hover:bg-[#005256] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Mượn trọn bộ</span>
+                  </button>
+                </div>
               ))}
+            </div>
+          </section>
+        )}
+
+        {/* HỆ THỐNG 3 CƠ SỞ THƯ VIỆN UTH */}
+        <section
+          aria-label="Hệ thống 3 cơ sở thư viện UTH"
+          className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-sm space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-slate-900 font-heading flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-[#00666B]" />
+                <span>Hệ Thống 3 Cơ Sở Thư Viện UTH</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Tra cứu tồn kho, xem chỉ đường và gọi trực tiếp quầy phục vụ gần bạn.
+              </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
-            {recommendedBooks.map((book) => (
-              <BookCard
-                key={book.id}
-                book={book}
-                onAddToCart={handleAdd}
-                onViewDetail={(item) => handleDetail(item || book)}
-                isInCart={cartItems.some((c) => c.id === book.id)}
-              />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {campusesData.map((campus) => (
+              <div
+                key={campus.code}
+                className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs sm:text-sm font-black text-slate-900">{campus.name}</h3>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#00666B]/10 text-[#00666B] border border-[#00666B]/20">
+                      {campus.code}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">{campus.address}</p>
+                  <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500 pt-0.5">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-[#00666B]" />
+                      {campus.hours} ({campus.schedule})
+                    </span>
+                    <span className="font-semibold text-teal-800">{campus.seats}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => triggerCampusOpen(campus.code)}
+                    className="flex-1 py-2 px-2.5 rounded-xl bg-[#00666B] hover:bg-[#005256] text-white text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span>Xem sách tại {campus.code}</span>
+                  </button>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${campus.lat},${campus.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-[#00666B] hover:text-[#00666B] transition-colors flex items-center justify-center"
+                    aria-label={`Chỉ đường tới ${campus.name}`}
+                    title="Chỉ đường Google Maps"
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={`tel:${campus.phone.replace(/[^\d+]/g, '')}`}
+                    className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-[#00666B] hover:text-[#00666B] transition-colors flex items-center justify-center"
+                    aria-label={`Gọi quầy ${campus.name}`}
+                    title={campus.phone}
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
             ))}
           </div>
         </section>
@@ -583,17 +1021,17 @@ export default function HomePage({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-white/10 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10 space-y-1">
+            <div className="bg-white/10 backdrop-blur-sm p-3.5 rounded-2xl border border-white/10 space-y-1">
               <div className="w-7 h-7 rounded-lg bg-teal-500/25 text-teal-200 flex items-center justify-center text-xs font-bold font-mono">
                 01
               </div>
               <strong className="block text-xs sm:text-sm font-bold text-white">Thêm vào giỏ mượn</strong>
               <p className="text-[11px] text-teal-200/80 leading-normal">
-                Chọn tối đa 5 đầu sách trực tuyến mọi lúc.
+                Chọn tối đa 20 đầu sách trực tuyến mọi lúc.
               </p>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10 space-y-1">
+            <div className="bg-white/10 backdrop-blur-sm p-3.5 rounded-2xl border border-white/10 space-y-1">
               <div className="w-7 h-7 rounded-lg bg-teal-500/25 text-teal-200 flex items-center justify-center text-xs font-bold font-mono">
                 02
               </div>
@@ -603,7 +1041,7 @@ export default function HomePage({
               </p>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10 space-y-1">
+            <div className="bg-white/10 backdrop-blur-sm p-3.5 rounded-2xl border border-white/10 space-y-1">
               <div className="w-7 h-7 rounded-lg bg-teal-500/25 text-teal-200 flex items-center justify-center text-xs font-bold font-mono">
                 03
               </div>
@@ -619,7 +1057,8 @@ export default function HomePage({
       {toastMessage && (
         <aside
           role="status"
-          className="fixed bottom-6 left-4 right-4 z-50 max-w-sm mx-auto bg-slate-900/95 text-white p-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-2.5 text-xs font-bold"
+          aria-live="polite"
+          className="fixed top-20 inset-x-4 sm:inset-x-auto sm:right-6 z-[60] sm:max-w-sm bg-slate-900/95 text-white p-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-2.5 text-xs font-bold select-none"
         >
           <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
             <Check className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -629,6 +1068,7 @@ export default function HomePage({
             type="button"
             onClick={() => setToastMessage('')}
             className="text-slate-400 hover:text-white p-1"
+            aria-label="Đóng thông báo"
           >
             <X className="w-3.5 h-3.5" />
           </button>

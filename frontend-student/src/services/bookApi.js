@@ -1,5 +1,58 @@
 import axiosClient from './axiosClient';
 import mockPCBooks from '../mockPCBooks.json';
+import { matchBookSmart } from './aiSearchService';
+
+export const DEFAULT_UTH_CATEGORIES = [
+  'Công nghệ thông tin',
+  'Kỹ thuật điện, Điện tử & Tự động hóa',
+  'Kỹ thuật cơ khí & Ô tô - Tàu thủy',
+  'Logistics & Quản lý chuỗi cung ứng',
+  'Kinh tế vận tải & Khai thác vận tải',
+  'Hàng hải & Khoa học hàng hải',
+  'Công trình giao thông & Xây dựng',
+  'Kinh tế xây dựng & Quản lý dự án',
+  'Kỹ thuật & Quản lý môi trường',
+  'Khoa học cơ bản & Tài liệu khác',
+  'Ngoại ngữ & Kỹ năng xã hội',
+  'Lý luận chính trị & Pháp luật',
+];
+
+const DEFAULT_DOCUMENT_TYPES = [
+  'Giáo trình chính',
+  'Sách tham khảo',
+  'Sách chuyên ngành',
+];
+
+const DEFAULT_CAMPUSES = [
+  { key: 'CS1', label: 'Cơ sở 1 (Bình Thạnh)' },
+  { key: 'CS2', label: 'Cơ sở 2 (Thủ Đức)' },
+  { key: 'CS3', label: 'Cơ sở 3 (Quận 12)' },
+];
+
+// Đồng bộ tồn kho 3 cơ sở (ưu tiên số liệu thật cs1Quantity/cs2Quantity/cs3Quantity từ DB)
+function computeCampusStock(book) {
+  const hasRealCampusData =
+    book.cs1Quantity !== undefined && book.cs1Quantity !== null ||
+    book.cs2Quantity !== undefined && book.cs2Quantity !== null ||
+    book.cs3Quantity !== undefined && book.cs3Quantity !== null;
+
+  if (hasRealCampusData) {
+    return {
+      CS1: Math.max(0, Number(book.cs1Quantity) || 0),
+      CS2: Math.max(0, Number(book.cs2Quantity) || 0),
+      CS3: Math.max(0, Number(book.cs3Quantity) || 0),
+    };
+  }
+
+  const avail = Math.max(0, Number(book.availableQuantity ?? 0));
+  const base = Math.floor(avail / 3);
+  const rem = avail % 3;
+  return {
+    CS1: base + (rem >= 1 ? 1 : 0),
+    CS2: base + (rem >= 2 ? 1 : 0),
+    CS3: base,
+  };
+}
 
 /**
  * Service API Kho Sách & Giáo Trình Học Thuật UTH (TV3 - Desktop & Mobile)
@@ -14,26 +67,45 @@ import mockPCBooks from '../mockPCBooks.json';
 // Hàm chuẩn hóa dữ liệu đầu sách từ Backend sang giao diện UI
 export const normalizeBook = (book) => {
   if (!book) return null;
+  const shelfLoc = book.shelfLocation || 'A1';
+  const inferredCampus =
+    book.campusCode ||
+    book.campus ||
+    (typeof shelfLoc === 'string' && shelfLoc.startsWith('CS') ? shelfLoc.slice(0, 3) : 'CS1');
+  const resolvedDocType =
+    book.documentType ||
+    (DEFAULT_DOCUMENT_TYPES.includes(book.type) ? book.type : 'Giáo trình chính');
+  const campusStock = computeCampusStock(book);
+
   return {
     id: book.id,
     title: book.title || 'Chưa có tiêu đề',
     author: book.author || 'Chưa rõ tác giả',
     category: book.category || 'TỔNG HỢP',
-    type: book.type || (book.isEbook ? 'EBOOK' : 'PRINT'),
+    documentType: resolvedDocType,
+    type: resolvedDocType,
     code: book.documentCode || book.code || `UTH-BK-${book.id}`,
     documentCode: book.documentCode || book.code || `UTH-BK-${book.id}`,
-    totalQuantity: book.totalQuantity ?? 1,
+    totalQuantity: book.totalQuantity ?? book.quantity ?? 1,
+    quantity: book.quantity ?? book.totalQuantity ?? 1,
     availableQuantity: book.availableQuantity ?? 1,
+    cs1Quantity: campusStock.CS1,
+    cs2Quantity: campusStock.CS2,
+    cs3Quantity: campusStock.CS3,
+    campusStock,
     coverImage:
       book.coverImage ||
       'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=400',
+    coverTheme: book.coverTheme,
     publishYear: book.publishYear || 2024,
     publisher: book.publisher || 'NXB Đại học Giao thông Vận tải',
-    shelfLocation: book.shelfLocation || 'CS1_A1_01',
+    shelfLocation: shelfLoc,
+    location: book.location || shelfLoc,
     description: book.description || 'Tài liệu giáo trình chính quy phục vụ đào tạo tại Thư viện UTH.',
     borrowCount: book.borrowCount || 0,
-    pageCount: book.pageCount || 250,
-    campus: book.campus || 'CS1',
+    pageCount: book.pageCount || book.pages || 250,
+    campus: inferredCampus,
+    campusCode: inferredCampus,
     isNew: book.isNew ?? (book.publishYear >= 2023),
   };
 };
@@ -50,11 +122,14 @@ export const bookApi = {
       keyword = '',
       category = 'ALL',
       shelfLocation,
+      documentType = 'ALL',
+      type,
+      campus = 'ALL',
       onlyAvailable = false,
       page = 0,
       size = 12,
       sortBy = 'id',
-      sortDir = 'desc',
+      sortDir = 'asc',
     } = params;
 
     // Chuẩn bị query params gửi lên Spring Boot
@@ -78,6 +153,15 @@ export const bookApi = {
       queryParams.shelfLocation = shelfLocation;
     }
 
+    const effectiveDocType = documentType !== 'ALL' ? documentType : (type || 'ALL');
+    if (effectiveDocType && effectiveDocType !== 'ALL') {
+      queryParams.documentType = effectiveDocType;
+    }
+
+    if (campus && campus !== 'ALL') {
+      queryParams.campus = campus;
+    }
+
     if (onlyAvailable) {
       queryParams.onlyAvailable = true;
     }
@@ -94,6 +178,7 @@ export const bookApi = {
           size: data.size ?? size,
           totalElements: data.totalElements ?? data.content.length,
           totalPages: data.totalPages ?? Math.ceil((data.totalElements || data.content.length) / size),
+          isFallback: false,
         };
       }
       
@@ -104,6 +189,7 @@ export const bookApi = {
           size: data.length,
           totalElements: data.length,
           totalPages: 1,
+          isFallback: false,
         };
       }
 
@@ -115,18 +201,19 @@ export const bookApi = {
       let filtered = [...mockPCBooks];
 
       if (effectiveSearch) {
-        const kw = effectiveSearch.toLowerCase();
-        filtered = filtered.filter(
-          (b) =>
-            b.title?.toLowerCase().includes(kw) ||
-            b.author?.toLowerCase().includes(kw) ||
-            b.code?.toLowerCase().includes(kw) ||
-            b.documentCode?.toLowerCase().includes(kw)
-        );
+        filtered = filtered.filter((b) => matchBookSmart(b, effectiveSearch).matched);
       }
 
       if (category && category !== 'ALL') {
         filtered = filtered.filter((b) => b.category === category);
+      }
+
+      if (effectiveDocType && effectiveDocType !== 'ALL') {
+        filtered = filtered.filter((b) => (b.documentType || b.type || 'Giáo trình chính') === effectiveDocType);
+      }
+
+      if (campus && campus !== 'ALL') {
+        filtered = filtered.filter((b) => computeCampusStock(b)[campus] > 0);
       }
 
       if (onlyAvailable) {
@@ -153,6 +240,7 @@ export const bookApi = {
         size,
         totalElements,
         totalPages,
+        isFallback: true,
       };
     }
   },
@@ -190,10 +278,96 @@ export const bookApi = {
     } catch (error) {
       console.warn('[bookApi.getCategories] Dùng mock categories:', error.message);
       const uniqueCats = Array.from(new Set(mockPCBooks.map((b) => b.category).filter(Boolean)));
-      return uniqueCats.length > 0
-        ? uniqueCats
-        : ['CÔNG NGHỆ THÔNG TIN', 'KINH TẾ', 'LOGISTICS & VẬN TẢI', 'NGOẠI NGỮ'];
+      return uniqueCats.length > 0 ? uniqueCats : DEFAULT_UTH_CATEGORIES;
     }
+  },
+
+  /**
+   * Lấy thống kê số lượng sách theo toàn bộ chuyên ngành từ Backend (/api/books/categories/stats)
+   * Fallback lần lượt sang /api/books/categories rồi danh sách 12 chuyên ngành chuẩn UTH
+   */
+  async getCategoryStats() {
+    try {
+      const response = await axiosClient.get('/books/categories/stats');
+      const items = response?.data || response;
+      if (Array.isArray(items) && items.length > 0) {
+        const normalized = items
+          .filter((item) => item && item.category)
+          .map((item) => ({
+            category: item.category,
+            count: Number(item.count) || 0,
+          }));
+        if (normalized.length > 0) {
+          const totalCount = normalized.reduce((sum, item) => sum + item.count, 0);
+          return { items: normalized, totalCount, hasCounts: true };
+        }
+      }
+    } catch (error) {
+      console.warn('[bookApi.getCategoryStats] Không lấy được stats, chuyển sang /books/categories:', error.message);
+    }
+
+    try {
+      const response = await axiosClient.get('/books/categories');
+      const list = response?.data || response;
+      if (Array.isArray(list) && list.length > 0) {
+        return {
+          items: list.filter(Boolean).map((category) => ({ category })),
+          totalCount: undefined,
+          hasCounts: false,
+        };
+      }
+    } catch (error) {
+      console.warn('[bookApi.getCategoryStats] Dùng danh sách chuyên ngành chuẩn UTH:', error.message);
+    }
+
+    return {
+      items: DEFAULT_UTH_CATEGORIES.map((category) => ({ category })),
+      totalCount: undefined,
+      hasCounts: false,
+    };
+  },
+
+  /**
+   * Lấy thống kê tổng hợp bộ lọc (chuyên ngành, hình thức tài liệu, 3 cơ sở UTH)
+   */
+  async getFilterStats() {
+    try {
+      const response = await axiosClient.get('/books/filter-stats');
+      const data = response?.data || response;
+      if (data && Array.isArray(data.categories)) {
+        const categories = data.categories
+          .filter((item) => item && item.category)
+          .map((item) => ({
+            category: item.category,
+            count: Number(item.count) || 0,
+          }));
+        const totalBooks = Number(data.totalBooks) || categories.reduce((s, c) => s + c.count, 0);
+        const documentTypes = Array.isArray(data.documentTypes) && data.documentTypes.length > 0
+          ? data.documentTypes
+          : DEFAULT_DOCUMENT_TYPES.map((t) => ({ key: t, label: t }));
+        const campuses = Array.isArray(data.campuses) && data.campuses.length > 0
+          ? data.campuses
+          : DEFAULT_CAMPUSES;
+        return {
+          totalBooks,
+          categories,
+          hasCategoryCounts: categories.length > 0,
+          documentTypes,
+          campuses,
+        };
+      }
+    } catch (error) {
+      console.warn('[bookApi.getFilterStats] Fallback sang getCategoryStats:', error.message);
+    }
+
+    const catStats = await this.getCategoryStats();
+    return {
+      totalBooks: catStats.totalCount,
+      categories: catStats.items,
+      hasCategoryCounts: catStats.hasCounts,
+      documentTypes: DEFAULT_DOCUMENT_TYPES.map((t) => ({ key: t, label: t })),
+      campuses: DEFAULT_CAMPUSES,
+    };
   },
 
   /**
@@ -206,11 +380,70 @@ export const bookApi = {
     } catch (error) {
       console.warn('[bookApi.getShelves] Dùng mock shelves:', error.message);
       return [
-        { code: 'CS1_A1_01', description: 'Cơ sở 1 - Tầng 1 - Kệ A1 (CNTT & Phần mềm)' },
-        { code: 'CS1_B2_03', description: 'Cơ sở 1 - Tầng 2 - Kệ B2 (Kinh tế & Quản trị)' },
-        { code: 'CS2_C1_05', description: 'Cơ sở 2 - Tầng 1 - Kệ C1 (Kỹ thuật & Cơ khí)' },
-        { code: 'CS3_D2_02', description: 'Cơ sở 3 - Tầng 2 - Kệ D2 (Logistics & Đa phương tiện)' },
+        { code: 'A1', groupCode: 'CNTT', categoryName: 'Công nghệ thông tin', description: 'Kệ A1 - Tầng 1 (Công nghệ thông tin)' },
+        { code: 'A2', groupCode: 'DDT', categoryName: 'Kỹ thuật điện, Điện tử & Tự động hóa', description: 'Kệ A2 - Tầng 1 (Kỹ thuật điện, Điện tử & Tự động hóa)' },
+        { code: 'A3', groupCode: 'CK', categoryName: 'Kỹ thuật cơ khí & Ô tô - Tàu thủy', description: 'Kệ A3 - Tầng 1 (Kỹ thuật cơ khí & Ô tô - Tàu thủy)' },
+        { code: 'B1', groupCode: 'LOG', categoryName: 'Logistics & Quản lý chuỗi cung ứng', description: 'Kệ B1 - Tầng 2 (Logistics & Quản lý chuỗi cung ứng)' },
+        { code: 'B2', groupCode: 'KTVT', categoryName: 'Kinh tế vận tải & Khai thác vận tải', description: 'Kệ B2 - Tầng 2 (Kinh tế vận tải & Khai thác vận tải)' },
+        { code: 'B3', groupCode: 'HH', categoryName: 'Hàng hải & Khoa học hàng hải', description: 'Kệ B3 - Tầng 2 (Hàng hải & Khoa học hàng hải)' },
+        { code: 'C1', groupCode: 'CT', categoryName: 'Công trình giao thông & Xây dựng', description: 'Kệ C1 - Tầng 3 (Công trình giao thông & Xây dựng)' },
+        { code: 'C2', groupCode: 'KTXD', categoryName: 'Kinh tế xây dựng & Quản lý dự án', description: 'Kệ C2 - Tầng 3 (Kinh tế xây dựng & Quản lý dự án)' },
+        { code: 'C3', groupCode: 'MT', categoryName: 'Kỹ thuật & Quản lý môi trường', description: 'Kệ C3 - Tầng 3 (Kỹ thuật & Quản lý môi trường)' },
+        { code: 'D1', groupCode: 'KHCB', categoryName: 'Khoa học cơ bản & Tài liệu khác', description: 'Kệ D1 - Tầng 4 (Khoa học cơ bản & Tài liệu khác)' },
+        { code: 'D2', groupCode: 'NN', categoryName: 'Ngoại ngữ & Kỹ năng xã hội', description: 'Kệ D2 - Tầng 4 (Ngoại ngữ & Kỹ năng xã hội)' },
+        { code: 'D3', groupCode: 'LLCT', categoryName: 'Lý luận chính trị & Pháp luật', description: 'Kệ D3 - Tầng 4 (Lý luận chính trị & Pháp luật)' },
       ];
+    }
+  },
+
+  /**
+   * Lấy danh sách sách đề xuất theo chuyên ngành sinh viên hoặc chủ đề quan tâm
+   * @param {{ category?: string, size?: number }} params
+   */
+  async getRecommendedBooks({ category, size = 4 } = {}) {
+    const cleanCategory =
+      category && category !== 'ALL' ? String(category).trim() : null;
+    try {
+      const params = { size };
+      if (cleanCategory) {
+        params.category = cleanCategory;
+      }
+      const response = await axiosClient.get('/books/recommended', { params });
+      const data = response?.data || response || {};
+      const list = Array.isArray(data.content) ? data.content.map(normalizeBook) : [];
+      return {
+        content: list,
+        reason:
+          data.reason ||
+          (cleanCategory
+            ? `Những giáo trình và tài liệu nổi bật ngành ${cleanCategory}`
+            : 'Những đầu sách tiêu biểu, có sẵn trên toàn hệ thống thư viện UTH'),
+        effectiveCategory: data.effectiveCategory || cleanCategory || null,
+        userMajor: data.userMajor || null,
+        isPersonalized: Boolean(data.isPersonalized),
+        isFallback: false,
+      };
+    } catch (error) {
+      console.warn('[bookApi.getRecommendedBooks] Backend chưa phản hồi, dùng dữ liệu mẫu:', error.message);
+      const pool = mockPCBooks
+        .map(normalizeBook)
+        .filter((b) => {
+          if (!cleanCategory) return true;
+          return (b.category || '').toLowerCase() === cleanCategory.toLowerCase();
+        })
+        .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
+        .slice(0, size);
+
+      return {
+        content: pool,
+        reason: cleanCategory
+          ? `Những giáo trình và tài liệu nổi bật ngành ${cleanCategory}`
+          : 'Những đầu sách tiêu biểu tại Thư viện UTH',
+        effectiveCategory: cleanCategory,
+        userMajor: null,
+        isPersonalized: false,
+        isFallback: true,
+      };
     }
   },
 

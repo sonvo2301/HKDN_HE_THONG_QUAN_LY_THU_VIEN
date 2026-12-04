@@ -37,6 +37,14 @@ axiosClient.interceptors.response.use(
     if (status === 401) {
       localStorage.removeItem('token')
       localStorage.removeItem('admin_token')
+      localStorage.removeItem('user')
+      if (
+        typeof window !== 'undefined' &&
+        !import.meta.env?.VITEST &&
+        !window.location.pathname.includes('/login')
+      ) {
+        window.location.assign('/login')
+      }
     }
 
     return Promise.reject(error)

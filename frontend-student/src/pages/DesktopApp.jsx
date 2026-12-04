@@ -7,9 +7,6 @@ import {
   Clock,
   Zap,
   ShieldCheck,
-  LayoutGrid,
-  List,
-  RotateCcw,
   BookOpen,
   Compass,
   Sparkles,
@@ -21,37 +18,94 @@ import {
   ArrowUpRight,
   Boxes,
   Laptop,
-  Users,
-  FileText,
-  Headphones,
   MapPin,
-  Phone,
   ShoppingBag,
-  Menu,
-  Home,
-  BookMarked,
-  History,
-  User,
-  Bell,
-  HelpCircle,
-  LogOut,
-  ChevronRight,
-  QrCode,
-  RefreshCw,
-  AlertCircle
+  Cpu,
+  Wrench,
+  Anchor,
+  Building2,
+  Briefcase,
+  Leaf,
+  FlaskConical,
+  Scale,
 } from 'lucide-react';
 import StudentLayout from '../components/layout/StudentLayout';
 import BookCard from '../components/common/BookCard';
+import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import RecommendationControls from '../components/common/RecommendationControls';
 import CartDrawer from '../components/common/CartDrawer';
 import ReturnQrModal from '../components/common/ReturnQrModal';
-import FilterSidebarPC from '../components/responsive/FilterSidebarPC';
 import BookDetailPage from '../components/pages/BookDetailPage';
 import LoansTableViewPC from '../components/responsive/LoansTableViewPC';
 import LoanHistoryTableViewPC from '../components/responsive/LoanHistoryTableViewPC';
 import BookListPage from './BookListPage';
 import CheckoutSchedulePage from './CheckoutSchedulePage';
+import bookApi from '../services/bookApi';
+import { useRecommendations } from '../hooks/useRecommendations';
+import { loadCartItems, saveCartItems } from '../utils/studentSession';
 import mockBooks from '../mockPCBooks.json';
 import campusesData from '../data/campusesData';
+import CampusExplorerSection from '../components/pages/sections/CampusExplorerSection';
+import AcademicServicesSection from '../components/pages/sections/AcademicServicesSection';
+
+const CARD_THEMES = {
+  teal: {
+    cardClass: 'bg-gradient-to-br from-[#e8f7f3] via-[#f0faf7] to-white border border-teal-200/90 hover:border-[#00666B]',
+    iconBoxClass: 'bg-teal-100/80 border-teal-200 text-[#00666B]',
+    badgeClass: 'text-teal-800 border-teal-200/60',
+    titleHoverClass: 'group-hover:text-[#00666B]',
+    footerClass: 'border-teal-100 text-[#00666B]',
+  },
+  amber: {
+    cardClass: 'bg-gradient-to-br from-[#fdf4ed] via-[#fef7f2] to-white border border-amber-200/90 hover:border-amber-600',
+    iconBoxClass: 'bg-amber-100/80 border-amber-200 text-amber-800',
+    badgeClass: 'text-amber-800 border-amber-200/60',
+    titleHoverClass: 'group-hover:text-amber-800',
+    footerClass: 'border-amber-100 text-amber-800',
+  },
+  cyan: {
+    cardClass: 'bg-gradient-to-br from-[#eaf4f6] via-[#f2f8fa] to-white border border-cyan-200/90 hover:border-cyan-600',
+    iconBoxClass: 'bg-cyan-100/80 border-cyan-200 text-cyan-800',
+    badgeClass: 'text-cyan-800 border-cyan-200/60',
+    titleHoverClass: 'group-hover:text-cyan-800',
+    footerClass: 'border-cyan-100 text-cyan-800',
+  },
+  blue: {
+    cardClass: 'bg-gradient-to-br from-[#eef4fb] via-[#f5f8fc] to-white border border-blue-200/90 hover:border-blue-600',
+    iconBoxClass: 'bg-blue-100/80 border-blue-200 text-blue-800',
+    badgeClass: 'text-blue-800 border-blue-200/60',
+    titleHoverClass: 'group-hover:text-blue-800',
+    footerClass: 'border-blue-100 text-blue-800',
+  },
+  emerald: {
+    cardClass: 'bg-gradient-to-br from-[#ecf9f1] via-[#f4fbf7] to-white border border-emerald-200/90 hover:border-emerald-600',
+    iconBoxClass: 'bg-emerald-100/80 border-emerald-200 text-emerald-800',
+    badgeClass: 'text-emerald-800 border-emerald-200/60',
+    titleHoverClass: 'group-hover:text-emerald-800',
+    footerClass: 'border-emerald-100 text-emerald-800',
+  },
+};
+
+const DEPARTMENT_CATALOG = [
+  { category: 'Công nghệ thông tin', shelf: 'A1', subtitle: 'AI · Lập trình Web · An toàn mạng', Icon: Code2, theme: CARD_THEMES.teal },
+  { category: 'Kỹ thuật điện, Điện tử & Tự động hóa', shelf: 'A2', subtitle: 'Vi mạch · Điều khiển · Tự động hóa', Icon: Cpu, theme: CARD_THEMES.amber },
+  { category: 'Kỹ thuật cơ khí & Ô tô - Tàu thủy', shelf: 'A3', subtitle: 'Động lực · Cơ khí chế tạo · Ô tô', Icon: Wrench, theme: CARD_THEMES.cyan },
+  { category: 'Logistics & Quản lý chuỗi cung ứng', shelf: 'B1', subtitle: 'Chuỗi cung ứng · Cảng biển · Kho vận', Icon: Boxes, theme: CARD_THEMES.blue },
+  { category: 'Kinh tế vận tải & Khai thác vận tải', shelf: 'B2', subtitle: 'Vận tải đa phương thức · Quản trị', Icon: LineChart, theme: CARD_THEMES.amber },
+  { category: 'Hàng hải & Khoa học hàng hải', shelf: 'B3', subtitle: 'Điều khiển tàu · An toàn hàng hải', Icon: Anchor, theme: CARD_THEMES.cyan },
+  { category: 'Công trình giao thông & Xây dựng', shelf: 'C1', subtitle: 'Cầu đường · Hạ tầng giao thông', Icon: Building2, theme: CARD_THEMES.teal },
+  { category: 'Kinh tế xây dựng & Quản lý dự án', shelf: 'C2', subtitle: 'Dự toán công trình · Đấu thầu', Icon: Briefcase, theme: CARD_THEMES.blue },
+  { category: 'Kỹ thuật & Quản lý môi trường', shelf: 'C3', subtitle: 'Cấp thoát nước · Phát triển bền vững', Icon: Leaf, theme: CARD_THEMES.emerald },
+  { category: 'Khoa học cơ bản & Tài liệu khác', shelf: 'D1', subtitle: 'Toán cao cấp · Vật lý · Hóa kỹ thuật', Icon: FlaskConical, theme: CARD_THEMES.teal },
+  { category: 'Ngoại ngữ & Kỹ năng xã hội', shelf: 'D2', subtitle: 'Tiếng Anh chuyên ngành · Kỹ năng mềm', Icon: Languages, theme: CARD_THEMES.blue },
+  { category: 'Lý luận chính trị & Pháp luật', shelf: 'D3', subtitle: 'Triết học · Kinh tế chính trị · Luật', Icon: Scale, theme: CARD_THEMES.amber },
+];
+
+const DEPARTMENT_META = Object.fromEntries(
+  DEPARTMENT_CATALOG.map((item, idx) => [item.category, { ...item, order: idx }])
+);
+const FALLBACK_THEMES = Object.values(CARD_THEMES);
+
 export default function DesktopApp() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -73,11 +127,26 @@ export default function DesktopApp() {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [selectedType, setSelectedType] = useState('ALL');
+  const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [sortBy, setSortBy] = useState('relevant');
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'compact'
 
-  // Tab lọc đề xuất nhanh trên Trang Chủ
-  const [recommendCategory, setRecommendCategory] = useState('ALL');
+  // Xóa sạch bộ lọc kho sách khi chuyển sang trang khác hoặc chọn luồng mới
+  const resetCatalogFilters = (overrides = {}) => {
+    setSearchQuery(overrides.search ?? '');
+    setSelectedCategory(overrides.category ?? 'ALL');
+    setOnlyAvailable(overrides.onlyAvailable ?? false);
+    setSelectedType(overrides.type ?? 'ALL');
+    setSelectedCampus(overrides.campus ?? 'ALL');
+    setSortBy(overrides.sortBy ?? 'relevant');
+  };
+
+  const [prevActiveTab, setPrevActiveTab] = useState(activeTab);
+  if (prevActiveTab !== activeTab) {
+    setPrevActiveTab(activeTab);
+    if (activeTab !== 'catalog') {
+      resetCatalogFilters();
+    }
+  }
 
   // Tính năng chuyển ảnh 3 cơ sở tự động mỗi 3 giây liên tục
   useEffect(() => {
@@ -87,15 +156,84 @@ export default function DesktopApp() {
     return () => clearInterval(timer);
   }, []);
 
+  // Tự động cuộn lên đầu trang khi chuyển trang hoặc đổi tab (tránh bị nhảy xuống đáy trang)
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [location.pathname, activeTab]);
+
   // Quản lý Modal & Drawer & Trang Chi tiết sách
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [selectedBookDetail, setSelectedBookDetail] = useState(null);
   const [qrModalOrder, setQrModalOrder] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
 
-  // Cuốn sách đang xem chi tiết (ưu tiên id trên URL /books/:id hoặc state)
+  // Danh sách giáo trình & thống kê chuyên ngành động từ Backend (fallback khi offline)
+  const [books, setBooks] = useState(mockBooks);
+  const [departmentStats, setDepartmentStats] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    bookApi
+      .getBooks({ size: 50 })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.content) && res.content.length > 0 && !res.isFallback) {
+          setBooks(res.content);
+        }
+      })
+      .catch(() => {});
+
+    const statsLoader =
+      typeof bookApi?.getFilterStats === 'function'
+        ? bookApi.getFilterStats()
+        : typeof bookApi?.getCategoryStats === 'function'
+          ? bookApi.getCategoryStats().then((res) => ({ categories: res?.items || [] }))
+          : null;
+    if (statsLoader) {
+      statsLoader
+        .then((res) => {
+          if (!cancelled && Array.isArray(res?.categories) && res.categories.length > 0) {
+            setDepartmentStats(res.categories);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Cuốn sách đang xem chi tiết (ưu tiên id trên URL /books/:id hoặc state; tự động tải từ API nếu truy cập trực tiếp link sâu)
+  const matchedBookInList = routeBookId
+    ? books.find((b) => String(b.id) === String(routeBookId))
+    : null;
+  const [deepLinkBook, setDeepLinkBook] = useState(null);
+
+  useEffect(() => {
+    if (!routeBookId || matchedBookInList) {
+      return;
+    }
+    let cancelled = false;
+    bookApi
+      .getBookById(routeBookId)
+      .then((found) => {
+        if (!cancelled && found) {
+          setDeepLinkBook(found);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDeepLinkBook(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [routeBookId, matchedBookInList]);
+
   const viewingBook = routeBookId
-    ? mockBooks.find((b) => String(b.id) === String(routeBookId)) || selectedBookDetail
+    ? matchedBookInList ||
+      (selectedBookDetail && String(selectedBookDetail.id) === String(routeBookId)
+        ? selectedBookDetail
+        : null) ||
+      (deepLinkBook && String(deepLinkBook.id) === String(routeBookId) ? deepLinkBook : null)
     : null;
 
   const handleViewBookDetail = (book) => {
@@ -111,9 +249,13 @@ export default function DesktopApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Đồng bộ tab và URL khi đổi tab
+  // Đồng bộ tab và URL khi đổi tab (tự động xóa bộ lọc khi rời trang Kho sách)
   const setActiveTab = (tab) => {
     setSelectedBookDetail(null);
+    if (tab !== 'catalog') {
+      resetCatalogFilters();
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     if (tab === 'home' && location.pathname !== '/') {
       navigate('/');
     } else if (tab === 'catalog' && (location.pathname !== '/books' || routeBookId)) {
@@ -127,11 +269,15 @@ export default function DesktopApp() {
     }
   };
 
-  // Giỏ mượn sách khởi tạo mẫu
-  const [cartItems, setCartItems] = useState([
-    mockBooks[0], // Python
-    mockBooks[1], // Kinh tế vi mô
-  ]);
+  // Giỏ mượn sách khởi tạo: Tự động khôi phục từ localStorage dùng chung giữa Mobile & Desktop
+  const [cartItems, setCartItems] = useState(() =>
+    loadCartItems([mockBooks[0], mockBooks[1]])
+  );
+
+  // Tự động đồng bộ giỏ mượn vào localStorage khi có thay đổi
+  useEffect(() => {
+    saveCartItems(cartItems);
+  }, [cartItems]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -143,8 +289,8 @@ export default function DesktopApp() {
       showToast(`Cuốn "${book.title}" đã có sẵn trong giỏ mượn!`);
       return;
     }
-    if (cartItems.length >= 5) {
-      showToast('Giỏ mượn đã đạt tối đa 5 cuốn theo quy định thư viện UTH.');
+    if (cartItems.length >= 20) {
+      showToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định thư viện UTH.');
       return;
     }
     setCartItems((prev) => [...prev, book]);
@@ -161,42 +307,59 @@ export default function DesktopApp() {
     showToast(`Đặt mượn thành công! Đơn hàng: ${newOrder.code}`);
   };
 
-  // Danh mục chuyên ngành UTH cho bộ lọc catalog
-  const categories = [
-    { key: 'ALL', label: 'Tất cả chuyên ngành', count: mockBooks.length },
-    {
-      key: 'CÔNG NGHỆ THÔNG TIN',
-      label: 'Công nghệ thông tin',
-      count: mockBooks.filter((b) => b.category === 'CÔNG NGHỆ THÔNG TIN').length,
-    },
-    {
-      key: 'KINH TẾ',
-      label: 'Kinh tế & Quản trị',
-      count: mockBooks.filter((b) => b.category === 'KINH TẾ').length,
-    },
-    {
-      key: 'LOGISTICS & VẬN TẢI',
-      label: 'Logistics & Vận tải',
-      count: mockBooks.filter((b) => b.category === 'LOGISTICS & VẬN TẢI').length,
-    },
-    {
-      key: 'NGOẠI NGỮ',
-      label: 'Ngoại ngữ chuyên ngành',
-      count: mockBooks.filter((b) => b.category === 'NGOẠI NGỮ').length,
-    },
-  ];
+  // Danh sách chuyên ngành thật đang có trong database kèm số lượng sách
+  const departments = (departmentStats.length > 0
+    ? [...departmentStats].sort((a, b) => {
+        const orderA = DEPARTMENT_META[a.category]?.order ?? 999;
+        const orderB = DEPARTMENT_META[b.category]?.order ?? 999;
+        return orderA !== orderB ? orderA - orderB : String(a.category).localeCompare(String(b.category), 'vi');
+      })
+    : DEPARTMENT_CATALOG.map((item) => ({ category: item.category, count: undefined }))
+  ).map((item, idx) => {
+    const meta = DEPARTMENT_META[item.category];
+    return {
+      category: item.category,
+      shelf: meta?.shelf || 'UTH',
+      subtitle: meta?.subtitle || 'Giáo trình & Tài liệu tham khảo UTH',
+      Icon: meta?.Icon || BookOpen,
+      theme: meta?.theme || FALLBACK_THEMES[idx % FALLBACK_THEMES.length],
+      count: item.count,
+    };
+  });
 
-  // Tab lọc đề xuất nhanh trên Trang Chủ
-  const recommendTabs = [
-    { key: 'ALL', label: 'Tất cả đề xuất' },
-    { key: 'CÔNG NGHỆ THÔNG TIN', label: 'Công nghệ thông tin' },
-    { key: 'KINH TẾ', label: 'Kinh tế & Quản trị' },
-    { key: 'LOGISTICS & VẬN TẢI', label: 'Logistics & Vận tải' },
-    { key: 'NGOẠI NGỮ', label: 'Ngoại ngữ' },
-  ];
+  // Hệ thống đề xuất cá nhân hóa theo chuyên ngành sinh viên / chủ đề quan tâm
+  const departmentCategoryNames = React.useMemo(
+    () => departments.map((d) => d.category),
+    [departmentStats]
+  );
+  const {
+    isAuthenticated,
+    userMajor,
+    allMajors,
+    otherMajors,
+    guestCategory,
+    setGuestCategory,
+    selectedTopic,
+    setSelectedTopic,
+    recommendedBooks,
+    recommendReason,
+    recommendLoading,
+    savingMajor,
+    handleSaveMajor,
+    guestTabs,
+  } = useRecommendations(departmentCategoryNames);
+
+  const handleSaveStudentMajor = async (newMajor) => {
+    const res = await handleSaveMajor(newMajor);
+    if (res.ok) {
+      showToast(`Đã cập nhật chuyên ngành của bạn: ${res.major}`);
+    } else if (res.message) {
+      showToast(res.message);
+    }
+  };
 
   // Sách mới (isNew hoặc xuất bản năm 2023 trở lại đây)
-  const newBooks = mockBooks
+  const newBooks = books
     .filter((b) => b.isNew || (b.publishYear && b.publishYear >= 2023))
     .sort((a, b) => (b.publishYear || 0) - (a.publishYear || 0))
     .slice(0, 4);
@@ -204,48 +367,9 @@ export default function DesktopApp() {
   const featuredBook = newBooks[0];
   const otherNewBooks = newBooks.slice(1, 4);
 
-  // Sách đề xuất trên Trang Chủ (lọc theo tab chuyên ngành, sắp xếp theo lượt mượn & đánh giá)
-  const recommendedBooks = mockBooks
-    .filter((b) => {
-      if (recommendCategory === 'ALL') return true;
-      return b.category === recommendCategory;
-    })
-    .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
-    .slice(0, 4);
-
-  // Lọc và sắp xếp sách cho trang Kho sách
-  const filteredBooks = mockBooks
-    .filter((book) => {
-      const matchCat = selectedCategory === 'ALL' || book.category === selectedCategory;
-      const matchType = selectedType === 'ALL' || book.type === selectedType;
-      const matchAvailable = !onlyAvailable || book.availableQuantity > 0;
-      const matchSearch =
-        !searchQuery.trim() ||
-        book.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        book.author.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (book.code && book.code.toLowerCase().includes(searchQuery.toLowerCase()));
-      return matchCat && matchType && matchAvailable && matchSearch;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'newest') return (b.publishYear || 0) - (a.publishYear || 0);
-      if (sortBy === 'available') return (b.availableQuantity || 0) - (a.availableQuantity || 0);
-      if (sortBy === 'borrowCount') return (b.borrowCount || 0) - (a.borrowCount || 0);
-      if (sortBy === 'title') return a.title.localeCompare(b.title);
-      return a.id - b.id;
-    });
-
-  const hasActiveFilters =
-    selectedCategory !== 'ALL' || onlyAvailable || selectedType !== 'ALL' || searchQuery !== '';
-
-  const handleResetFilters = () => {
-    setSelectedCategory('ALL');
-    setOnlyAvailable(false);
-    setSelectedType('ALL');
-    setSearchQuery('');
-  };
-
   const handleSearchFromHero = (e) => {
     e.preventDefault();
+    resetCatalogFilters({ search: searchQuery });
     setActiveTab('catalog');
   };
 
@@ -268,7 +392,7 @@ export default function DesktopApp() {
           onAddToCart={handleAddToCart}
           isInCart={cartItems.some((item) => item.id === viewingBook.id)}
           onOpenCart={() => setIsCartOpen(true)}
-          allBooks={mockBooks}
+          allBooks={books}
           onSelectBook={handleViewBookDetail}
         />
       ) : (
@@ -304,11 +428,11 @@ export default function DesktopApp() {
                     <div className="flex items-center gap-4 pt-1 text-xs text-teal-200/90 flex-wrap font-medium">
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                        Thời hạn mượn: 14 ngày (BR02)
+                        Thời hạn mượn: 45 ngày (BR02)
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                        Gia hạn online: 1 lần (+7 ngày) (BR03)
+                        Gia hạn online: 2 lần (+7 ngày) (BR03)
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
@@ -341,9 +465,21 @@ export default function DesktopApp() {
           {activeTab === 'history' && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <LoanHistoryTableViewPC
-                onBorrowAgain={(book) => {
-                  handleAddToCart(book);
-                  showToast(`Đã thêm tài liệu "${book.title}" vào giỏ mượn!`);
+                onBorrowAgain={(record) => {
+                  const matchedCatalogBook =
+                    books.find(
+                      (b) =>
+                        (record.bookId && String(b.id) === String(record.bookId)) ||
+                        (record.code && b.code === record.code) ||
+                        (record.title && b.title.toLowerCase() === record.title.toLowerCase())
+                    ) || null;
+                  if (matchedCatalogBook) {
+                    handleAddToCart(matchedCatalogBook);
+                  } else {
+                    resetCatalogFilters({ search: record.title || '' });
+                    setActiveTab('catalog');
+                    showToast(`Đang tìm "${record.title}" trong kho sách UTH...`);
+                  }
                 }}
                 onShowToast={showToast}
               />
@@ -414,12 +550,12 @@ export default function DesktopApp() {
                 {/* Gợi ý từ khóa tìm nhanh trực tiếp vào Kho sách */}
                 <div className="mt-4 flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-semibold text-teal-200 shrink-0">Tìm nhanh:</span>
-                  {['Lập trình Python', 'Trí tuệ nhân tạo', 'Chuỗi cung ứng', 'Kinh tế vi mô', 'Tiếng Anh giao tiếp'].map((kw) => (
+                  {['Lập trình', 'Kinh tế vi mô', 'Kỹ thuật điện', 'Hàng hải', 'Xây dựng cầu đường'].map((kw) => (
                     <button
                       key={kw}
                       type="button"
                       onClick={() => {
-                        setSearchQuery(kw);
+                        resetCatalogFilters({ search: kw });
                         setActiveTab('catalog');
                       }}
                       className="text-xs font-semibold bg-white/10 hover:bg-white/20 text-teal-100 px-3 py-1 rounded-lg border border-white/15 backdrop-blur-xs transition-colors cursor-pointer"
@@ -577,7 +713,7 @@ export default function DesktopApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCategory('ALL');
+                  resetCatalogFilters();
                   setActiveTab('catalog');
                 }}
                 className="text-xs sm:text-sm font-bold text-[#00666B] hover:text-[#004f53] flex items-center gap-1.5 transition-colors cursor-pointer group"
@@ -588,125 +724,49 @@ export default function DesktopApp() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
-              {/* 1. Công nghệ thông tin */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('CÔNG NGHỆ THÔNG TIN');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#e8f7f3] via-[#f0faf7] to-white border border-teal-200/90 hover:border-[#00666B] hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-teal-100/80 border border-teal-200 text-[#00666B] flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <Code2 className="w-6 h-6 stroke-[2.2]" />
+              {departments.map((dept) => {
+                const DeptIcon = dept.Icon;
+                return (
+                  <div
+                    key={dept.category}
+                    onClick={() => {
+                      resetCatalogFilters({ category: dept.category });
+                      setActiveTab('catalog');
+                    }}
+                    className={`${dept.theme.cardClass} hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className={`w-12 h-12 rounded-xl border ${dept.theme.iconBoxClass} flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform`}
+                      >
+                        <DeptIcon className="w-6 h-6 stroke-[2.2]" />
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold tracking-wider uppercase ${dept.theme.badgeClass} bg-white/85 px-2.5 py-1 rounded-md border shadow-2xs tabular-nums`}
+                      >
+                        {dept.count !== undefined ? `${dept.count.toLocaleString('vi-VN')} đầu sách` : `Kệ ${dept.shelf}`}
+                      </span>
+                    </div>
+                    <div>
+                      <h3
+                        className={`font-bold text-slate-900 text-base leading-snug line-clamp-2 transition-colors ${dept.theme.titleHoverClass}`}
+                        title={dept.category}
+                      >
+                        {dept.category}
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-1 line-clamp-1">
+                        Kệ {dept.shelf} · {dept.subtitle}
+                      </p>
+                    </div>
+                    <div
+                      className={`pt-2 border-t ${dept.theme.footerClass} flex items-center justify-between text-xs font-semibold`}
+                    >
+                      <span>Vào kho tài liệu</span>
+                      <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    </div>
                   </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-teal-800 bg-white/80 px-2.5 py-1 rounded-md border border-teal-200/60 shadow-2xs">
-                    428 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-[#00666B] transition-colors">
-                    Công nghệ thông tin
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    AI · Lập trình Web · An toàn mạng
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-teal-100 flex items-center justify-between text-xs font-semibold text-[#00666B]">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
-
-              {/* 2. Kinh tế & Quản trị */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('KINH TẾ');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#fdf4ed] via-[#fef7f2] to-white border border-amber-200/90 hover:border-amber-600 hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-amber-100/80 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <LineChart className="w-6 h-6 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-amber-800 bg-white/80 px-2.5 py-1 rounded-md border border-amber-200/60 shadow-2xs">
-                    315 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-amber-800 transition-colors">
-                    Kinh tế & Quản trị
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Tài chính · Marketing · Quản trị
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-amber-100 flex items-center justify-between text-xs font-semibold text-amber-800">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
-
-              {/* 3. Logistics & Vận tải */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('LOGISTICS & VẬN TẢI');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#eaf4f6] via-[#f2f8fa] to-white border border-cyan-200/90 hover:border-cyan-600 hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-cyan-100/80 border border-cyan-200 text-cyan-800 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <Boxes className="w-6 h-6 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-cyan-800 bg-white/80 px-2.5 py-1 rounded-md border border-cyan-200/60 shadow-2xs">
-                    264 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-cyan-800 transition-colors">
-                    Logistics & Vận tải
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Chuỗi cung ứng · Cảng biển · Vận tải
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-cyan-100 flex items-center justify-between text-xs font-semibold text-cyan-800">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
-
-              {/* 4. Ngoại ngữ chuyên ngành */}
-              <div
-                onClick={() => {
-                  setSelectedCategory('NGOẠI NGỮ');
-                  setActiveTab('catalog');
-                }}
-                className="bg-gradient-to-br from-[#eef4fb] via-[#f5f8fc] to-white border border-blue-200/90 hover:border-blue-600 hover:shadow-lg transition-all rounded-2xl p-5 sm:p-6 flex flex-col justify-between cursor-pointer group space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-blue-100/80 border border-blue-200 text-blue-800 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                    <Languages className="w-6 h-6 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-blue-800 bg-white/80 px-2.5 py-1 rounded-md border border-blue-200/60 shadow-2xs">
-                    173 đầu sách
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base group-hover:text-blue-800 transition-colors">
-                    Ngoại ngữ chuyên ngành
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Tiếng Anh kỹ thuật · IELTS · Thương mại
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-blue-100 flex items-center justify-between text-xs font-semibold text-blue-800">
-                  <span>Vào kho tài liệu</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </div>
-              </div>
+                );
+              })}
             </div>
           </section>
 
@@ -735,7 +795,7 @@ export default function DesktopApp() {
                 }}
                 className="text-xs font-bold text-[#00666B] hover:text-[#004f53] flex items-center gap-1.5 transition-colors cursor-pointer group shrink-0"
               >
-                <span>Xem tất cả sách mới ({mockBooks.filter((b) => b.isNew || (b.publishYear && b.publishYear >= 2023)).length})</span>
+                <span>Xem tất cả sách mới ({books.filter((b) => b.isNew || (b.publishYear && b.publishYear >= 2023)).length})</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </button>
             </div>
@@ -846,7 +906,7 @@ export default function DesktopApp() {
 
           {/* MỤC 2: ĐỀ XUẤT CHO BẠN TRONG KHUNG PANEL CAO CẤP */}
           <section className="bg-white/80 border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-xs backdrop-blur-xs space-y-6" aria-labelledby="heading-recommended-books">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-3 border-b border-slate-200">
+            <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-3 border-b border-slate-200">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center shrink-0 shadow-2xs mt-0.5">
                   <TrendingUp className="w-5 h-5 text-amber-700" />
@@ -856,43 +916,42 @@ export default function DesktopApp() {
                     Đề Xuất Cho Bạn
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Những đầu sách được sinh viên UTH mượn nhiều nhất và có phản hồi học tập tích cực
+                    {recommendReason}
                   </p>
                 </div>
               </div>
 
-              {/* Bộ lọc chuyên ngành nhanh cho Đề xuất ngay trên Trang chủ */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {recommendTabs.map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setRecommendCategory(tab.key)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                      recommendCategory === tab.key
-                        ? 'bg-[#00666B] text-white shadow-xs'
-                        : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              {/* Bộ lọc đề xuất: chỉ hiện ngành SV + nút chọn chủ đề khi đã đăng nhập có ngành; 4 tab khi chưa đăng nhập */}
+              <RecommendationControls
+                isAuthenticated={isAuthenticated}
+                userMajor={userMajor}
+                allMajors={allMajors}
+                otherMajors={otherMajors}
+                guestTabs={guestTabs}
+                guestCategory={guestCategory}
+                onSelectGuestCategory={setGuestCategory}
+                selectedTopic={selectedTopic}
+                onSelectTopic={setSelectedTopic}
+                savingMajor={savingMajor}
+                onSaveMajor={handleSaveStudentMajor}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
-              {recommendedBooks.map((book) => {
-                const isInCart = cartItems.some((item) => item.id === book.id);
-                return (
-                  <BookCard
-                    key={book.id}
-                    book={book}
-                    onAddToCart={handleAddToCart}
-                    onViewDetail={(item) => handleViewBookDetail(item || book)}
-                    isInCart={isInCart}
-                  />
-                );
-              })}
+              {recommendLoading && recommendedBooks.length === 0
+                ? [1, 2, 3, 4].map((idx) => <BookCardSkeleton key={idx} />)
+                : recommendedBooks.map((book) => {
+                    const isInCart = cartItems.some((item) => item.id === book.id);
+                    return (
+                      <BookCard
+                        key={book.id}
+                        book={book}
+                        onAddToCart={handleAddToCart}
+                        onViewDetail={(item) => handleViewBookDetail(item || book)}
+                        isInCart={isInCart}
+                      />
+                    );
+                  })}
             </div>
           </section>
 
@@ -918,7 +977,7 @@ export default function DesktopApp() {
                   </div>
                   <strong className="block text-sm font-bold text-white">Thêm vào giỏ mượn</strong>
                   <p className="text-[11px] text-teal-200/80 leading-normal">
-                    Chọn tối đa 5 đầu sách trực tuyến mọi lúc.
+                    Chọn tối đa 20 đầu sách trực tuyến mọi lúc.
                   </p>
                 </div>
 
@@ -945,191 +1004,26 @@ export default function DesktopApp() {
             </div>
           </section>
 
-          {/* MỤC: HỆ THỐNG THƯ VIỆN 3 CƠ SỞ UTH - Có nền thiết kế đồng bộ nhận diện UTH */}
-          <section
-            className="bg-gradient-to-b from-[#eaf5f2] via-[#f0f8f5] to-[#e6f3ee] rounded-3xl p-6 sm:p-8 lg:p-10 border border-[#b8dfd5] shadow-xs relative overflow-hidden space-y-6"
-            aria-labelledby="heading-campuses"
-          >
-            {/* Họa tiết quầng sáng trang trí nền */}
-            <div className="absolute top-0 right-0 w-96 h-96 bg-teal-300/15 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 left-0 w-96 h-96 bg-emerald-300/15 rounded-full blur-3xl pointer-events-none" />
+          {/* MỤC: HỆ THỐNG THƯ VIỆN 3 CƠ SỞ UTH */}
+          <CampusExplorerSection
+            onSelectCampusCatalog={(campusCode) => {
+              resetCatalogFilters({ campus: campusCode || 'ALL' });
+              setActiveTab('catalog');
+            }}
+          />
 
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3 border-b border-[#cce8df] relative z-1">
-              <div>
-                <h2 id="heading-campuses" className="text-2xl sm:text-3xl font-black text-slate-900 font-heading tracking-tight">
-                  Hệ thống Thư viện 3 Cơ sở UTH
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-700 font-medium mt-0.5">
-                  Không gian học tập, phòng đọc hiện đại và quầy nhận sách Pick & Go tại các cơ sở đào tạo của trường.
-                </p>
-              </div>
-              <div className="inline-flex items-center gap-2 bg-white/95 border border-teal-200 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 shadow-2xs">
-                <MapPin className="w-3.5 h-3.5 text-[#00666B]" />
-                <span>3 Cơ sở liên thông dữ liệu sách</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 relative z-1">
-              {campusesData.map((campus) => (
-                <div
-                  key={campus.id}
-                  className="bg-white rounded-3xl border border-teal-200/90 overflow-hidden shadow-md hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 group flex flex-col"
-                >
-                  <div className="relative h-64 sm:h-72 w-full overflow-hidden">
-                    <img
-                      src={campus.image}
-                      alt={campus.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-black/25 to-transparent pointer-events-none" />
-                    <div className="absolute top-4 left-4 bg-[#00666B] text-white text-xs font-bold px-3 py-1 rounded-xl shadow-md border border-white/20">
-                      {campus.name}
-                    </div>
-                    <div className="absolute bottom-4 left-4 right-4 text-white">
-                      <h3 className="text-lg font-bold leading-snug drop-shadow-xs">{campus.name}</h3>
-                      <p className="text-xs text-teal-100 flex items-center gap-1.5 mt-0.5 font-medium">
-                        <MapPin className="w-3.5 h-3.5 text-teal-300 shrink-0" />
-                        <span className="truncate">{campus.address}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between space-y-4 bg-gradient-to-b from-white to-slate-50/70">
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="p-3 bg-teal-50/70 rounded-2xl border border-teal-100/90 space-y-1">
-                        <span className="text-slate-500 font-semibold block text-[11px]">Giờ mở cửa:</span>
-                        <strong className="text-slate-900 block font-bold">{campus.hours}</strong>
-                        <span className="text-[11px] text-teal-800 font-semibold block">{campus.schedule}</span>
-                      </div>
-                      <div className="p-3 bg-teal-50/70 rounded-2xl border border-teal-100/90 space-y-1">
-                        <span className="text-slate-500 font-semibold block text-[11px]">Không gian học tập:</span>
-                        <strong className="text-slate-900 block font-bold">{campus.seats}</strong>
-                        <span className="text-[11px] text-teal-800 font-semibold block">Trang bị máy lạnh & Wifi</span>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-slate-700 leading-relaxed bg-white/80 p-3.5 rounded-2xl border border-slate-100">
-                      {campus.desc}
-                    </p>
-
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                      <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
-                        <Phone className="w-3.5 h-3.5 text-[#00666B]" />
-                        <span>{campus.phone}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveTab('catalog');
-                        }}
-                        className="text-xs font-bold text-[#00666B] hover:text-[#004f53] flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <span>Tra cứu {campus.name}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* MỤC 3: HỆ SINH THÁI DỊCH VỤ HỌC THUẬT UTH */}
-          <section className="space-y-4" aria-labelledby="heading-services">
-            <div className="pb-1">
-              <h2 id="heading-services" className="text-2xl font-black text-slate-900 font-heading tracking-tight">
-                Hệ sinh thái dịch vụ học thuật UTH
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 font-medium mt-0.5">
-                Các tiện ích số hóa hỗ trợ sinh viên xuyên suốt quá trình học tập và nghiên cứu.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
-              <div
-                onClick={() => setActiveTab('catalog')}
-                className="bg-white/95 border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:border-[#00666B] hover:shadow-lg transition-all flex flex-col justify-between group cursor-pointer space-y-3"
-              >
-                <div>
-                  <div className="w-11 h-11 rounded-xl bg-teal-50 text-[#00666B] border border-teal-100 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                    <Users className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-slate-900 text-sm group-hover:text-[#00666B] transition-colors">
-                    Phòng Tự Học & Thảo Luận
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Trang bị máy lạnh, màn hình tương tác, wifi tốc độ cao và nguồn sạc tại từng bàn học.
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#00666B]">
-                  <span>Xem không gian</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </div>
-
-              <div
-                onClick={() => setActiveTab('catalog')}
-                className="bg-white/95 border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:border-blue-500 hover:shadow-lg transition-all flex flex-col justify-between group cursor-pointer space-y-3"
-              >
-                <div>
-                  <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 border border-blue-100 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                    <Laptop className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-slate-900 text-sm group-hover:text-blue-700 transition-colors">
-                    Giáo Trình Số & E-Book
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Truy cập hơn 120.000 đầu sách điện tử, giáo trình số hóa đọc trực tuyến 24/7 không giới hạn.
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-blue-700">
-                  <span>Tra cứu E-Book</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </div>
-
-              <div
-                onClick={() => setActiveTab('catalog')}
-                className="bg-white/95 border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:border-amber-500 hover:shadow-lg transition-all flex flex-col justify-between group cursor-pointer space-y-3"
-              >
-                <div>
-                  <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-800 border border-amber-100 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                    <FileText className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-slate-900 text-sm group-hover:text-amber-800 transition-colors">
-                    Kho Luận Văn & Khóa Luận
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Tra cứu các công trình nghiên cứu khoa học, luận văn thạc sĩ và khóa luận tốt nghiệp đạt điểm cao.
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-amber-800">
-                  <span>Tra cứu đề tài</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </div>
-
-              <div
-                onClick={() => setActiveTab('catalog')}
-                className="bg-white/95 border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:border-[#00666B] hover:shadow-lg transition-all flex flex-col justify-between group cursor-pointer space-y-3"
-              >
-                <div>
-                  <div className="w-11 h-11 rounded-xl bg-teal-50 text-[#00666B] border border-teal-100 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                    <Headphones className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-slate-900 text-sm group-hover:text-[#00666B] transition-colors">
-                    Hỗ Trợ Thủ Thư Trực Tuyến
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Tư vấn tìm kiếm tài liệu chuyên sâu, trích dẫn chuẩn APA/IEEE và giải đáp thắc mắc qua chat.
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#00666B]">
-                  <span>Gửi yêu cầu hỗ trợ</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </div>
-            </div>
-          </section>
+          {/* MỤC: HỆ SINH THÁI DỊCH VỤ HỌC THUẬT UTH */}
+          <AcademicServicesSection
+            onOpenCatalog={() => setActiveTab('catalog')}
+            onOpenChatbot={() => {
+              const chatBtn =
+                document.querySelector('button[aria-label="Mở Trợ lý ảo AI Thư viện UTH"]') ||
+                Array.from(document.querySelectorAll('button')).find(
+                  (b) => b.title && b.title.includes('Trợ lý ảo')
+                );
+              if (chatBtn) chatBtn.click();
+            }}
+          />
 
           {/* BANNER ĐIỀU HƯỚNG SANG KHO SÁCH ĐẦY ĐỦ */}
           <div className="p-8 sm:p-10 bg-gradient-to-r from-[#002b2e] via-[#00383b] to-[#002b2e] rounded-3xl text-white flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xl border border-teal-800/80 relative overflow-hidden">
@@ -1162,7 +1056,7 @@ export default function DesktopApp() {
       {/* 3. MÀN HÌNH KHO SÁCH (ĐÃ TÁCH THÀNH COMPONENT RIÊNG BOOKLISTPAGE - SESSION 7) */}
       {activeTab === 'catalog' && (
         <BookListPage
-          books={mockBooks}
+          books={books}
           cartItems={cartItems}
           onAddToCart={handleAddToCart}
           onViewDetail={handleViewBookDetail}
@@ -1174,6 +1068,10 @@ export default function DesktopApp() {
           setOnlyAvailable={setOnlyAvailable}
           selectedType={selectedType}
           setSelectedType={setSelectedType}
+          selectedCampus={selectedCampus}
+          setSelectedCampus={setSelectedCampus}
+          sortBy={sortBy}
+          setSortBy={setSortBy}
           onNavigateHome={() => setActiveTab('home')}
         />
       )}
@@ -1236,7 +1134,7 @@ export default function DesktopApp() {
               </div>
               <div className="text-xs font-black tracking-tight flex items-center gap-1.5 mt-0.5">
                 <span>Giỏ mượn:</span>
-                <span className="text-amber-300 font-mono text-sm">{cartItems.length}/5</span>
+                <span className="text-amber-300 font-mono text-sm">{cartItems.length}/20</span>
                 <span>cuốn</span>
               </div>
             </div>
@@ -1252,7 +1150,7 @@ export default function DesktopApp() {
         <aside
           role="status"
           aria-live="polite"
-          className="fixed bottom-6 right-6 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200 select-none max-w-sm"
+          className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-3 duration-200 select-none max-w-sm"
         >
           <div className="relative overflow-hidden rounded-2xl bg-slate-900/95 text-white p-3.5 pl-4 pr-4 shadow-2xl shadow-slate-950/40 border border-slate-700/80 backdrop-blur-md ring-1 ring-white/10 flex items-center gap-3">
             {/* Thanh vạch phát sáng đỉnh */}

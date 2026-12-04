@@ -1,5 +1,5 @@
 server:
-  port: 8081
+  port: ${PORT:8080}
   servlet:
     context-path: /
 
@@ -47,11 +47,7 @@ jwt:
 # Cấu hình CORS cho phép React Frontend kết nối
 app:
   cors:
-    allowed-origins:
-      - "http://localhost:5173"  # Port mặc định frontend-student
-      - "http://localhost:5174"  # Port mặc định frontend-admin
-      - "http://127.0.0.1:5173"
-      - "http://127.0.0.1:5174"
+    allowed-origins: "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174"
 
 logging:
   level:

@@ -5,7 +5,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,7 +22,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/qr")
-@CrossOrigin(origins = "*")
 public class QrController {
 
     private final QrService qrService;
@@ -215,6 +213,21 @@ public class QrController {
     }
 
     /*
+     * API tải file ảnh PNG mã QR từ nội dung chuỗi bất kỳ (dùng cho QR ghép đôi trạm quét).
+     */
+    @GetMapping("/image")
+    public ResponseEntity<byte[]> getQrImageFromContent(@RequestParam String content) {
+        byte[] image = qrService.generateQrFromContent(content.trim());
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.IMAGE_PNG);
+        headers.setContentLength(image.length);
+        headers.setContentDispositionFormData("inline", "qr-code.png");
+
+        return new ResponseEntity<>(image, headers, HttpStatus.OK);
+    }
+
+    /*
      * Tách chuỗi sách phân cách bằng dấu phẩy thành danh sách chuỗi.
      */
     private List<String> parseBooks(String booksParam) {
@@ -230,7 +243,6 @@ public class QrController {
     /*
      * Trích xuất danh sách sách từ dữ liệu payload bất kỳ.
      */
-    @SuppressWarnings("unchecked")
     private List<String> extractBooksList(Object booksObj) {
         if (booksObj instanceof List<?>) {
             return ((List<?>) booksObj).stream()

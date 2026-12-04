@@ -1,5 +1,6 @@
 package com.library.entity;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.library.enums.Role;
 import com.library.enums.UserStatus;
 import jakarta.persistence.*;
@@ -36,6 +37,7 @@ public class User {
     private String username;
 
     @NotBlank(message = "Password không được để trống")
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(name = "password", nullable = false, length = 255)
     private String password;
 
@@ -50,6 +52,10 @@ public class User {
 
     @Column(name = "phone", length = 20)
     private String phone;
+
+    @Size(max = 100, message = "Chuyên ngành tối đa 100 ký tự")
+    @Column(name = "major", columnDefinition = "NVARCHAR(100)")
+    private String major;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)

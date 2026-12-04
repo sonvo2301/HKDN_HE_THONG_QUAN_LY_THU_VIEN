@@ -53,8 +53,7 @@ public class AuthService {
     }
 
     /**
-     * Đăng ký tài khoản Sinh viên mới (Mặc định Role = STUDENT, Status = ACTIVE)
-     * và tự động cấp JWT Token ngay sau khi đăng ký thành công
+     * Đăng ký tài khoản Sinh viên mới (tương thích chữ ký 5 tham số cũ)
      */
     @Transactional
     public Map<String, Object> register(
@@ -64,8 +63,25 @@ public class AuthService {
             String email,
             String phone
     ) {
+        return register(username, rawPassword, fullName, email, phone, null);
+    }
+
+    /**
+     * Đăng ký tài khoản Sinh viên mới (Mặc định Role = STUDENT, Status = ACTIVE)
+     * kèm chuyên ngành đào tạo (tùy chọn) và tự động cấp JWT Token
+     */
+    @Transactional
+    public Map<String, Object> register(
+            String username,
+            String rawPassword,
+            String fullName,
+            String email,
+            String phone,
+            String major
+    ) {
         String cleanUsername = username.trim();
         String cleanEmail = email.trim().toLowerCase();
+        String normalizedMajor = normalizeMajor(major);
 
         if (userRepository.existsByUsername(cleanUsername)) {
             throw new BadRequestException("Tên đăng nhập (MSSV) '" + cleanUsername + "' đã tồn tại");
@@ -81,12 +97,41 @@ public class AuthService {
                 .fullName(fullName.trim())
                 .email(cleanEmail)
                 .phone(phone != null ? phone.trim() : null)
+                .major(normalizedMajor)
                 .role(Role.STUDENT)
                 .status(UserStatus.ACTIVE)
                 .build();
 
         User savedUser = userRepository.save(newUser);
         return issueAuthResponse(savedUser);
+    }
+
+    /**
+     * Cập nhật chuyên ngành đào tạo của người dùng hiện tại
+     */
+    @Transactional
+    public Map<String, Object> updateMajor(User currentUser, String major) {
+        if (currentUser == null || currentUser.getId() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy phiên đăng nhập hiện tại");
+        }
+        User user = userRepository.findById(currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản người dùng"));
+
+        String normalizedMajor = normalizeMajor(major);
+        if (normalizedMajor != null && normalizedMajor.length() > 100) {
+            throw new BadRequestException("Tên chuyên ngành không được vượt quá 100 ký tự");
+        }
+        user.setMajor(normalizedMajor);
+        User saved = userRepository.save(user);
+        return buildUserSummary(saved);
+    }
+
+    private String normalizeMajor(String major) {
+        if (major == null) {
+            return null;
+        }
+        String trimmed = major.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /**
@@ -115,6 +160,7 @@ public class AuthService {
         map.put("fullName", user.getFullName());
         map.put("email", user.getEmail());
         map.put("phone", user.getPhone());
+        map.put("major", user.getMajor());
         map.put("role", user.getRole().name());
         map.put("status", user.getStatus().name());
         return map;

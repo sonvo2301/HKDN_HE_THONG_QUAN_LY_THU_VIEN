@@ -23,21 +23,22 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
  * Service xử lý toàn bộ nghiệp vụ Mượn sách, Tính hạn trả và Gia hạn trực tuyến
- * - Kiểm tra nợ phạt UNPAID, hạn mức tối đa 5 cuốn/sinh viên và chống đặt trùng đầu sách
+ * - Kiểm tra nợ phạt UNPAID, hạn mức tối đa 20 cuốn/sinh viên và chống đặt trùng đầu sách
  * - Phối hợp với BookService thực hiện khóa bi quan (Pessimistic Lock) trừ/hoàn tồn kho
- * - Tính toán hạn trả tiêu chuẩn (14 ngày) và gia hạn trực tuyến (+7 ngày, tối đa 2 lần)
+ * - Tính toán hạn trả tiêu chuẩn (45 ngày) và gia hạn trực tuyến (+7 ngày, tối đa 2 lần)
  */
 @Service
 @RequiredArgsConstructor
 public class BorrowService {
 
-    public static final int MAX_ACTIVE_BOOKS_PER_STUDENT = 5;
-    public static final int STANDARD_BORROW_DAYS = 14;
+    public static final int MAX_ACTIVE_BOOKS_PER_STUDENT = 20;
+    public static final int STANDARD_BORROW_DAYS = 45;
     public static final int MAX_RENEWAL_COUNT = 2;
     public static final int RENEWAL_EXTENSION_DAYS = 7;
 
@@ -78,7 +79,7 @@ public class BorrowService {
 
         List<Long> distinctBookIds = bookIds.stream().distinct().toList();
 
-        // 3. Kiểm tra hạn mức mượn tối đa 5 cuốn cùng lúc của sinh viên
+        // 3. Kiểm tra hạn mức mượn tối đa 20 cuốn cùng lúc của sinh viên
         long currentActiveCount = borrowDetailRepository.countActiveBorrowsByUser(
                 currentUser.getId(),
                 List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
@@ -142,7 +143,7 @@ public class BorrowService {
 
         // 6. Sinh mã QR Base64 cho đơn mượn và phát thông báo WebSocket thời gian thực
         String qrBase64 = "data:image/png;base64," +
-                qrService.generateBorrowQrBase64(savedOrder.getId(), currentUser.getUsername(), bookTitles);
+                qrService.generateBorrowQrBase64(savedOrder.getOrderCode(), currentUser.getUsername(), bookTitles);
 
         Map<String, Object> responseData = new LinkedHashMap<>();
         responseData.put("orderId", savedOrder.getId());
@@ -222,6 +223,10 @@ public class BorrowService {
         LocalDate today = LocalDate.now();
 
         return details.stream()
+                .filter(bd -> (bd.getStatus() == BorrowDetailStatus.BORROWING || bd.getStatus() == BorrowDetailStatus.OVERDUE)
+                        && bd.getBorrowOrder() != null
+                        && bd.getBorrowOrder().getStatus() != BorrowOrderStatus.RETURNED
+                        && bd.getBorrowOrder().getStatus() != BorrowOrderStatus.CANCELLED)
                 .map(bd -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("borrowDetailId", bd.getId());
@@ -260,8 +265,8 @@ public class BorrowService {
         BorrowOrder order = borrowOrderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "id", orderId));
 
-        boolean isLibrarian = currentUser.getRole() == Role.LIBRARIAN;
-        if (!isLibrarian && !order.getUser().getId().equals(currentUser.getId())) {
+        boolean isStaff = currentUser.getRole() == Role.LIBRARIAN || currentUser.getRole() == Role.ADMIN;
+        if (!isStaff && !order.getUser().getId().equals(currentUser.getId())) {
             throw new BadRequestException("Bạn không có quyền hủy đơn mượn này");
         }
 
@@ -277,7 +282,9 @@ public class BorrowService {
         }
 
         order.setStatus(BorrowOrderStatus.CANCELLED);
-        return borrowOrderRepository.save(order);
+        BorrowOrder saved = borrowOrderRepository.save(order);
+        initializeOrderAssociations(saved);
+        return saved;
     }
 
     /**
@@ -286,7 +293,20 @@ public class BorrowService {
     @Transactional(readOnly = true)
     public Page<BorrowOrder> getAllBorrowOrders(String keyword, BorrowOrderStatus status, int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        return borrowOrderRepository.searchBorrowOrders(keyword, status, pageable);
+        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, pageable);
+        orders.getContent().forEach(order -> {
+            if (order.getUser() != null) {
+                order.getUser().getFullName();
+            }
+            if (order.getBorrowDetails() != null) {
+                order.getBorrowDetails().forEach(detail -> {
+                    if (detail.getBook() != null) {
+                        detail.getBook().getTitle();
+                    }
+                });
+            }
+        });
+        return orders;
     }
 
     /**
@@ -297,8 +317,27 @@ public class BorrowService {
         BorrowOrder order = borrowOrderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "id", orderId));
 
+        BorrowOrderStatus previousStatus = order.getStatus();
+        if (status == BorrowOrderStatus.CANCELLED && previousStatus != BorrowOrderStatus.CANCELLED) {
+            if (previousStatus == BorrowOrderStatus.BORROWED || previousStatus == BorrowOrderStatus.RETURNED) {
+                throw new BadRequestException("Không thể hủy đơn mượn đã bàn giao hoặc đã trả");
+            }
+            for (BorrowDetail detail : order.getBorrowDetails()) {
+                bookService.releaseBookToStock(detail.getBook(), false);
+                detail.setStatus(BorrowDetailStatus.RETURNED);
+            }
+        } else if (status == BorrowOrderStatus.BORROWED && previousStatus != BorrowOrderStatus.BORROWED) {
+            order.setActualPickupDate(LocalDateTime.now());
+            LocalDate dueDate = calculateStandardDueDate(LocalDate.now());
+            for (BorrowDetail detail : order.getBorrowDetails()) {
+                detail.setDueDate(dueDate);
+                detail.setStatus(BorrowDetailStatus.BORROWING);
+            }
+        }
+
         order.setStatus(status);
         BorrowOrder updated = borrowOrderRepository.save(order);
+        initializeOrderAssociations(updated);
 
         messagingTemplate.convertAndSend("/topic/orders", Map.of(
                 "event", "ORDER_STATUS_UPDATED",
@@ -307,6 +346,19 @@ public class BorrowService {
         ));
 
         return updated;
+    }
+
+    private void initializeOrderAssociations(BorrowOrder order) {
+        if (order.getUser() != null) {
+            order.getUser().getFullName();
+        }
+        if (order.getBorrowDetails() != null) {
+            order.getBorrowDetails().forEach(detail -> {
+                if (detail.getBook() != null) {
+                    detail.getBook().getTitle();
+                }
+            });
+        }
     }
 
     private String generateOrderCode() {

@@ -136,14 +136,19 @@ export default function OrderWorkflowPage() {
     if (!qrInputCode.trim()) return
 
     try {
-      // Phan tich chuoi QR BORROW|orderId|studentId|timestamp
-      let orderIdToVerify = qrInputCode.trim()
+      const raw = qrInputCode.trim()
+      const orderCodeMatch = raw.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
+      let orderIdToVerify = raw
       let studentId = ''
 
-      if (qrInputCode.includes('|')) {
-        const parts = qrInputCode.split('|')
-        orderIdToVerify = parts[1] || orderIdToVerify
+      if (orderCodeMatch) {
+        orderIdToVerify = orderCodeMatch[0].toUpperCase()
+      } else if (raw.includes('|')) {
+        const parts = raw.split('|')
         studentId = parts[2] || ''
+        if (!/orderId:\d+/i.test(raw) && !/orderCode:/i.test(raw)) {
+          orderIdToVerify = parts[1] || raw
+        }
       }
 
       const res = await orderApi.verifyPickupQr(orderIdToVerify, studentId)
@@ -157,7 +162,9 @@ export default function OrderWorkflowPage() {
   }
 
   /* Phan loai don vao cac cot Kanban */
-  const pendingOrders = filteredOrders.filter((o) => o.status === 'PENDING' || o.status === 'PROCESSING')
+  const pendingOrders = filteredOrders.filter(
+    (o) => o.status === 'NEW' || o.status === 'PENDING' || o.status === 'PROCESSING'
+  )
   const readyOrders = filteredOrders.filter((o) => o.status === 'READY_FOR_PICKUP')
   const borrowedOrders = filteredOrders.filter((o) => o.status === 'BORROWED')
   const overdueOrReturnedOrders = filteredOrders.filter(
@@ -418,10 +425,10 @@ export default function OrderWorkflowPage() {
                               justifyContent: 'space-between'
                             }}
                           >
-                            <span>Tài liệu ({order.items?.length || 0})</span>
+                            <span>Tài liệu ({(order.items || order.books)?.length || 0})</span>
                             <span style={{ color: '#2563eb' }}>Vị trí kệ</span>
                           </div>
-                          {order.items?.slice(0, 2).map((item, idx) => (
+                          {(order.items || order.books)?.slice(0, 2).map((item, idx) => (
                             <div
                               key={idx}
                               style={{
@@ -458,9 +465,9 @@ export default function OrderWorkflowPage() {
                               </span>
                             </div>
                           ))}
-                          {order.items?.length > 2 && (
+                          {(order.items || order.books)?.length > 2 && (
                             <div style={{ fontSize: '10px', color: '#94a3b8', fontStyle: 'italic', marginTop: '2px' }}>
-                              +{order.items.length - 2} tài liệu khác...
+                              +{(order.items || order.books).length - 2} tài liệu khác...
                             </div>
                           )}
                         </div>
@@ -518,7 +525,7 @@ export default function OrderWorkflowPage() {
                           </button>
 
                           {/* Cac nut hanh dong theo tung giai doan */}
-                          {order.status === 'PENDING' && (
+                          {(order.status === 'NEW' || order.status === 'PENDING') && (
                             <div style={{ display: 'flex', gap: '4px' }}>
                               <button
                                 type="button"
@@ -678,7 +685,7 @@ export default function OrderWorkflowPage() {
               </div>
               <div>
                 <span style={{ color: '#64748b' }}>Số điện thoại:</span>
-                <div style={{ color: '#334155' }}>{selectedOrder.studentPhone || '0912345671'}</div>
+                <div style={{ color: '#334155' }}>{selectedOrder.studentPhone || 'Chưa cập nhật'}</div>
               </div>
               <div>
                 <span style={{ color: '#64748b' }}>Ngày hẹn nhận:</span>
@@ -689,7 +696,7 @@ export default function OrderWorkflowPage() {
               <div>
                 <span style={{ color: '#64748b' }}>Hạn trả dự kiến:</span>
                 <strong style={{ display: 'block', color: '#16a34a' }}>
-                  {selectedOrder.dueDate || '14 ngày kể từ khi nhận'}
+                  {selectedOrder.dueDate || '45 ngày kể từ khi nhận'}
                 </strong>
               </div>
             </div>
@@ -708,7 +715,7 @@ export default function OrderWorkflowPage() {
                 }}
               >
                 <BookOpen size={14} color="#2563eb" /> Danh sách tài liệu yêu cầu (
-                {selectedOrder.items?.length || 0})
+                {(selectedOrder.items || selectedOrder.books)?.length || 0})
               </div>
 
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
@@ -722,7 +729,7 @@ export default function OrderWorkflowPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {selectedOrder.items?.map((item, idx) => (
+                    {(selectedOrder.items || selectedOrder.books)?.map((item, idx) => (
                       <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '8px 12px' }}>
                           <strong>{item.title}</strong>
@@ -792,7 +799,7 @@ export default function OrderWorkflowPage() {
                 Đóng
               </button>
 
-              {selectedOrder.status === 'PENDING' && (
+              {(selectedOrder.status === 'NEW' || selectedOrder.status === 'PENDING') && (
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <button
                     type="button"

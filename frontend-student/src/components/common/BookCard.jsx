@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Eye, Check, MapPin, BookOpen, Star, Calendar, Layers, CheckCircle2 } from 'lucide-react';
+import { Plus, Eye, Check, MapPin, Star } from 'lucide-react';
 
 /**
  * Component BookCard - Thiết kế chuẩn Impeccable cho Desktop (TV3):
@@ -15,7 +15,7 @@ const BookCard = ({
     onViewDetail,
     isInCart = false,
     viewMode = 'grid',
-    badge
+    _badge
 }) => {
     if (!book) return null;
 
@@ -35,6 +35,16 @@ const BookCard = ({
         }
     };
 
+    const docTypeLabel = book.documentType || (
+        ['Giáo trình chính', 'Sách tham khảo', 'Sách chuyên ngành'].includes(book.type) ? book.type : null
+    );
+
+    const campusStockEntries = [
+        { code: 'CS1', name: 'Cơ sở 1 (Bình Thạnh)', qty: book.campusStock?.CS1 ?? book.cs1Quantity },
+        { code: 'CS2', name: 'Cơ sở 2 (Thủ Đức)', qty: book.campusStock?.CS2 ?? book.cs2Quantity },
+        { code: 'CS3', name: 'Cơ sở 3 (Quận 12)', qty: book.campusStock?.CS3 ?? book.cs3Quantity },
+    ].filter((c) => c.qty !== undefined && c.qty !== null);
+
     /* ==================== 1. CHẾ ĐỘ XEM DANH SÁCH GỌN (COMPACT LIST VIEW) ==================== */
     if (viewMode === 'compact') {
         return (
@@ -47,7 +57,7 @@ const BookCard = ({
                     {/* Bìa sách 3D thu nhỏ */}
                     <div
                         style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
-                        className="w-16 h-22 rounded-r-md rounded-l-xs text-white p-1.5 flex flex-col justify-between shadow-md relative shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
+                        className="w-16 h-[5.5rem] rounded-r-md rounded-l-xs text-white p-1.5 flex flex-col justify-between shadow-md relative shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
                     >
                         <div className="absolute inset-y-0 left-0 w-1.5 bg-black/25 rounded-l-xs border-r border-white/20" />
                         <span className="text-[7px] font-bold text-center block pl-1 tracking-tight">UTH</span>
@@ -63,6 +73,11 @@ const BookCard = ({
                             <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00666B] bg-[#e0eff0] px-2.5 py-0.5 rounded-full border border-teal-200/60">
                                 {book.category}
                             </span>
+                            {docTypeLabel && (
+                                <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                                    {docTypeLabel}
+                                </span>
+                            )}
                             <span className="text-[11px] font-mono text-slate-400 font-semibold">
                                 {book.code}
                             </span>
@@ -103,6 +118,24 @@ const BookCard = ({
                                 </div>
                             )}
                         </div>
+
+                        {campusStockEntries.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {campusStockEntries.map((c) => (
+                                    <span
+                                        key={c.code}
+                                        title={`${c.name}: ${c.qty} cuốn khả dụng`}
+                                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-md border ${
+                                            c.qty > 0
+                                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
+                                                : 'bg-slate-50 text-slate-400 border-slate-200/70'
+                                        }`}
+                                    >
+                                        {c.code}: {c.qty}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -174,7 +207,7 @@ const BookCard = ({
                 {/* Khối sách vật lý 3D nổi bật */}
                 <div
                     style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
-                    className="w-28 h-38 sm:w-32 sm:h-44 md:w-36 md:h-48 rounded-r-lg rounded-l-xs text-white p-2.5 sm:p-3 md:p-3.5 flex flex-col justify-between shadow-[0_16px_32px_-4px_rgba(0,0,0,0.42)] relative transition-all duration-300 group-hover:scale-105 group-hover:-translate-y-1 z-1"
+                    className="w-28 h-[9.5rem] sm:w-32 sm:h-44 md:w-36 md:h-48 rounded-r-lg rounded-l-xs text-white p-2.5 sm:p-3 md:p-3.5 flex flex-col justify-between shadow-[0_16px_32px_-4px_rgba(0,0,0,0.42)] relative transition-all duration-300 group-hover:scale-105 group-hover:-translate-y-1 z-1"
                 >
                     {/* Ánh sáng phản chiếu mặt bìa bóng */}
                     <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-white/20 rounded-r-lg pointer-events-none" />
@@ -244,12 +277,36 @@ const BookCard = ({
                         </p>
                     )}
 
-                    {/* Tình trạng khả dụng với huy hiệu xanh ngọc nổi bật */}
-                    <div className="pt-1">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 text-[11px] sm:text-xs font-bold max-w-full">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                            <span className="truncate">{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
+                    {/* Tình trạng khả dụng & phân bổ 3 cơ sở */}
+                    <div className="pt-1 space-y-1.5">
+                        <div className="space-y-1.5">
+                            <div className="w-full h-8 px-3 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                                <span className="truncate">{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
+                            </div>
+                            {docTypeLabel && (
+                                <div className="w-full h-8 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold flex items-center justify-center">
+                                    <span className="truncate">{docTypeLabel}</span>
+                                </div>
+                            )}
                         </div>
+                        {campusStockEntries.length > 0 && (
+                            <div className="grid grid-cols-3 gap-1.5 w-full text-center">
+                                {campusStockEntries.map((c) => (
+                                    <span
+                                        key={c.code}
+                                        title={`${c.name}: ${c.qty} cuốn khả dụng`}
+                                        className={`text-[10px] font-mono font-bold py-1 px-1 rounded-md border tabular-nums ${
+                                            c.qty > 0
+                                                ? 'bg-teal-50/80 text-[#00666B] border-teal-200/70'
+                                                : 'bg-slate-50 text-slate-400 border-slate-200/70'
+                                        }`}
+                                    >
+                                        {c.code}: {c.qty}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -283,7 +340,7 @@ const BookCard = ({
                     <button
                         type="button"
                         onClick={handleDetail}
-                        className="w-full h-8.5 sm:h-9 px-3 bg-slate-50 hover:bg-teal-50 hover:text-[#00666B] hover:border-teal-300 border border-slate-200 text-xs font-bold text-slate-700 rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap select-none"
+                        className="w-full h-[2.125rem] sm:h-9 px-3 bg-slate-50 hover:bg-teal-50 hover:text-[#00666B] hover:border-teal-300 border border-slate-200 text-xs font-bold text-slate-700 rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap select-none"
                         title="Xem thông tin chi tiết cuốn sách"
                     >
                         <Eye className="w-3.5 h-3.5 shrink-0 text-slate-500 group-hover:text-[#00666B]" />

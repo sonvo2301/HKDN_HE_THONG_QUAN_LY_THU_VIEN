@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUp,
   BookOpen,
   MapPin,
   Plus,
@@ -17,9 +18,11 @@ import {
   Star,
   Sparkles,
   ShieldCheck,
+  X,
   Zap,
 } from 'lucide-react';
 import BookCard from '../components/common/BookCard';
+import { bookApi } from '../services/bookApi';
 
 /**
  * BookDetailPage - Giao diện Chi tiết giáo trình & Tài liệu học thuật (Mobile Web & Tablet < 1024px - TV2)
@@ -29,28 +32,95 @@ import BookCard from '../components/common/BookCard';
  * 2. Bìa sách 3D vật lý chuẩn nhận diện Thư viện UTH kết hợp thông số tài liệu tra cứu.
  * 3. Thẻ vị trí kệ sách cụ thể (Khu vực, Kệ A1-A2, Tầng) và tình trạng khả dụng liên thông 3 cơ sở UTH.
  * 4. Hệ thống 4 tab nội dung trực quan: Tổng quan, Mục lục, Bản sao tại 3 cơ sở, Đánh giá sinh viên.
- * 5. Danh mục 4 quy định cốt lõi UTH (BR01 tối đa 5 cuốn, BR02 14 ngày, BR03 gia hạn +7 ngày, BR04 phạt quá hạn).
+ * 5. Danh mục 4 quy định cốt lõi UTH (BR01 tối đa 20 cuốn, BR02 45 ngày, BR03 gia hạn +7 ngày, BR04 phạt quá hạn).
  * 6. Khối sách cùng chuyên ngành đề xuất (Related Books).
  * 7. NÚT THÊM GIỎ MƯỢN DÍNH ĐÁY (Sticky Bottom Bar) luôn nổi ở đáy màn hình kèm nút Mượn ngay và xem giỏ.
  */
+const BOOKMARKS_KEY = 'uth_mobile_bookmarks';
+
+function readStoredBookmarks() {
+  try {
+    const raw = localStorage.getItem(BOOKMARKS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function BookDetailPage({
-  book,
+  book: propBook,
   onBack,
+  onGoHome,
   onAddToCart,
+  onRemoveFromCart,
   isInCart = false,
   onOpenCart,
   allBooks = [],
+  cartItems = [],
   onSelectBook,
   cartCount = 0,
+  hideFloatingActions = false,
 }) {
+  const [fetchedBook, setFetchedBook] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [bookmarkedIds, setBookmarkedIds] = useState(() => readStoredBookmarks());
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'toc' | 'copies' | 'reviews'
+  const [selectedCopyId, setSelectedCopyId] = useState(1);
   const [toastMsg, setToastMsg] = useState('');
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const toastTimerRef = useRef(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 280);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [propBook?.id]);
+
+  // Đồng bộ tồn kho & thông tin chi tiết thời gian thực từ Backend TV4 (fallback propBook)
+  useEffect(() => {
+    if (!propBook?.id) return;
+    let cancelled = false;
+    bookApi
+      .getBookById(propBook.id)
+      .then((fresh) => {
+        if (!cancelled && fresh) {
+          setFetchedBook({ id: propBook.id, data: fresh });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [propBook]);
+
+  const book =
+    fetchedBook && propBook?.id && fetchedBook.id === propBook.id
+      ? { ...propBook, ...fetchedBook.data }
+      : propBook;
+  const isBookmarked = Boolean(book?.id && bookmarkedIds.includes(book.id));
 
   const showToast = (msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(''), 2500);
   };
 
   if (!book) {
@@ -80,23 +150,50 @@ export default function BookDetailPage({
     navigator.clipboard?.writeText(book.code || 'UTH-BOOK');
     setCopiedCode(true);
     showToast(`Đã sao chép mã tài liệu: ${book.code}`);
-    setTimeout(() => setCopiedCode(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  // Chia sẻ liên kết
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
+  // Chia sẻ liên kết chuẩn Web Share API (mở bảng chia sẻ Native trên điện thoại, fallback copy link)
+  const handleShare = async () => {
+    const shareData = {
+      title: book.title,
+      text: `Giáo trình "${book.title}" (${book.code || 'UTH'}) - Thư viện Đại học UTH`,
+      url: typeof window !== 'undefined' ? window.location.href : '',
+    };
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    navigator.clipboard?.writeText(shareData.url);
     showToast('Đã sao chép liên kết tài liệu vào bộ nhớ tạm!');
   };
 
-  // Lưu sách quan tâm
+  // Lưu sách quan tâm vào localStorage
   const handleToggleBookmark = () => {
-    setIsBookmarked((prev) => !prev);
-    showToast(!isBookmarked ? 'Đã thêm vào danh mục sách quan tâm!' : 'Đã bỏ lưu tài liệu.');
+    const nextState = !isBookmarked;
+    const nextList = nextState
+      ? Array.from(new Set([...bookmarkedIds, book.id]))
+      : bookmarkedIds.filter((id) => id !== book.id);
+    setBookmarkedIds(nextList);
+    try {
+      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(nextList));
+    } catch {
+      // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
+    }
+    showToast(nextState ? 'Đã lưu vào danh mục sách quan tâm!' : 'Đã bỏ lưu tài liệu.');
   };
 
-  // Thêm vào giỏ mượn
+  // Thêm vào giỏ mượn hoặc hủy chọn nếu đã ở trong giỏ
   const handleAdd = () => {
+    if (isInCart && onRemoveFromCart) {
+      onRemoveFromCart(book);
+      return;
+    }
     if (onAddToCart) {
       onAddToCart(book);
     }
@@ -112,57 +209,56 @@ export default function BookDetailPage({
     }
   };
 
-  // Dữ liệu mẫu danh sách bản sao vật lý trên kệ tại 3 cơ sở UTH
+  // Tồn kho từng cơ sở UTH đồng bộ từ book.campusStock / cs1Quantity, cs2Quantity, cs3Quantity
+  const campusStock = book.campusStock || {
+    CS1: book.cs1Quantity ?? Math.ceil((book.availableQuantity ?? 0) / 3),
+    CS2: book.cs2Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
+    CS3: book.cs3Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
+  };
+  const shelfLabel = book.shelfLocation || book.location || 'Khu Công nghệ thông tin · Kệ A2';
+  const callPrefix = book.code ? book.code.substring(0, 8) : 'UTH';
   const physicalCopies = [
     {
       id: 1,
-      barcode: `${book.code || 'UTH'}-BC-01`,
+      barcode: `${book.code || 'UTH'}-CS1`,
       campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
-      location: book.location || 'Khu CNTT · Kệ A2 · Tầng 2',
-      status: 'AVAILABLE',
-      statusText: 'Sẵn sàng trên kệ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: true,
+      location: `${shelfLabel} · Tầng khu CS1`,
+      qty: Number(campusStock.CS1) || 0,
+      status: (Number(campusStock.CS1) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
+      statusText:
+        (Number(campusStock.CS1) || 0) > 0
+          ? `Còn ${Number(campusStock.CS1) || 0} cuốn sẵn sàng`
+          : 'Tạm hết tại cơ sở này',
+      callNumber: `${callPrefix} · CS1`,
+      allowBorrow: (Number(campusStock.CS1) || 0) > 0,
     },
     {
       id: 2,
-      barcode: `${book.code || 'UTH'}-BC-02`,
-      campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
-      location: book.location || 'Khu CNTT · Kệ A2 · Tầng 2',
-      status: 'AVAILABLE',
-      statusText: 'Sẵn sàng trên kệ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: true,
+      barcode: `${book.code || 'UTH'}-CS2`,
+      campus: 'Cơ sở 2 (Số 10 Đường số 12, P. An Khánh, Thủ Đức)',
+      location: `${shelfLabel} · Kho Cơ sở 2`,
+      qty: Number(campusStock.CS2) || 0,
+      status: (Number(campusStock.CS2) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
+      statusText:
+        (Number(campusStock.CS2) || 0) > 0
+          ? `Còn ${Number(campusStock.CS2) || 0} cuốn sẵn sàng`
+          : 'Tạm hết tại cơ sở này',
+      callNumber: `${callPrefix} · CS2`,
+      allowBorrow: (Number(campusStock.CS2) || 0) > 0,
     },
     {
       id: 3,
-      barcode: `${book.code || 'UTH'}-BC-03`,
-      campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
-      location: 'Phòng Đọc Nghiên Cứu · Tầng 1',
-      status: 'REFERENCE_ONLY',
-      statusText: 'Chỉ đọc tại chỗ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024-REF`,
-      allowBorrow: false,
-    },
-    {
-      id: 4,
-      barcode: `${book.code || 'UTH'}-BC-04`,
-      campus: 'Cơ sở 2 (Trương Văn Hải, Thủ Đức)',
-      location: 'Kho sách Cơ sở 2 · Kệ B3 · Tầng 1',
-      status: 'AVAILABLE',
-      statusText: 'Sẵn sàng trên kệ',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: true,
-    },
-    {
-      id: 5,
-      barcode: `${book.code || 'UTH'}-BC-05`,
+      barcode: `${book.code || 'UTH'}-CS3`,
       campus: 'Cơ sở 3 (Tô Ký, Quận 12)',
-      location: 'Kho sách Cơ sở 3 · Kệ C1 · Tầng 2',
-      status: 'BORROWED',
-      statusText: 'Đang mượn (Hẹn trả 18/11/2026)',
-      callNumber: `681.31 ${book.code ? book.code.substring(0, 4) : 'UTH'} 2024`,
-      allowBorrow: false,
+      location: `${shelfLabel} · Kho Cơ sở 3`,
+      qty: Number(campusStock.CS3) || 0,
+      status: (Number(campusStock.CS3) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
+      statusText:
+        (Number(campusStock.CS3) || 0) > 0
+          ? `Còn ${Number(campusStock.CS3) || 0} cuốn sẵn sàng`
+          : 'Tạm hết tại cơ sở này',
+      callNumber: `${callPrefix} · CS3`,
+      allowBorrow: (Number(campusStock.CS3) || 0) > 0,
     },
   ];
 
@@ -266,7 +362,7 @@ export default function BookDetailPage({
         <aside
           role="status"
           aria-live="polite"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top-2 duration-200 select-none max-w-xs w-full px-4"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] select-none max-w-xs w-full px-4"
         >
           <div className="rounded-2xl bg-slate-900/95 text-white p-3 shadow-xl border border-slate-700/80 backdrop-blur-md flex items-center gap-2.5 text-xs">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -287,7 +383,15 @@ export default function BookDetailPage({
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <span className="text-xs font-bold text-white truncate">Chi tiết tài liệu UTH</span>
+          <button
+            type="button"
+            onClick={onGoHome || onBack}
+            className="text-xs font-bold text-white truncate cursor-pointer rounded-lg px-1.5 py-1 hover:bg-white/10 active:scale-95 transition-all"
+            title="Về trang chủ"
+            aria-label="Về trang chủ"
+          >
+            Chi tiết tài liệu UTH
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -317,7 +421,7 @@ export default function BookDetailPage({
             <button
               type="button"
               onClick={onOpenCart}
-              className="relative p-2 rounded-xl bg-amber-400 text-slate-950 transition-colors cursor-pointer shadow-xs"
+              className="relative p-2 rounded-xl bg-amber-400 text-slate-950 transition-colors cursor-pointer shadow-sm"
               title="Mở giỏ mượn"
               aria-label="Mở giỏ mượn"
             >
@@ -337,20 +441,20 @@ export default function BookDetailPage({
         {/* 1. KHỐI BÌA SÁCH 3D & THÔNG TIN CHÍNH */}
         <section
           aria-label="Bìa sách và Thông tin cơ bản"
-          className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200/90 shadow-xs space-y-4"
+          className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-4"
         >
           {/* Khung trưng bày bìa sách 3D trung tâm */}
           <div className="relative rounded-2xl bg-gradient-to-b from-slate-100 to-slate-200/70 p-6 flex items-center justify-center overflow-hidden border border-slate-200">
             {/* Quầng sáng nền */}
-            <div className="absolute inset-0 bg-radial from-teal-500/10 via-transparent to-transparent pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-b from-teal-500/10 via-transparent to-transparent pointer-events-none" />
 
             {/* Bìa sách 3D vật lý */}
             <div
               style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
-              className="w-36 h-52 sm:w-44 sm:h-64 rounded-r-xl rounded-l-xs text-white p-3 flex flex-col justify-between shadow-2xl relative transition-transform hover:scale-102"
+              className="w-36 h-52 sm:w-44 sm:h-64 rounded-r-xl rounded-l-sm text-white p-3 flex flex-col justify-between shadow-2xl relative transition-transform hover:scale-105"
             >
               {/* Gáy sách dập nổi */}
-              <div className="absolute inset-y-0 left-0 w-3 bg-black/30 rounded-l-xs border-r border-white/20 shadow-inner" />
+              <div className="absolute inset-y-0 left-0 w-3 bg-black/30 rounded-l-sm border-r border-white/20 shadow-inner" />
               <div className="absolute inset-y-0 left-3 w-0.5 bg-white/20" />
 
               <div className="pl-3 space-y-1">
@@ -379,7 +483,7 @@ export default function BookDetailPage({
           <div className="space-y-2.5">
             {/* Chips thể loại và chuyên ngành */}
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#00666B] text-white shadow-2xs">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#00666B] text-white shadow-sm">
                 {book.type || 'Giáo trình chính quy'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#00666B] border border-teal-200">
@@ -448,16 +552,21 @@ export default function BookDetailPage({
         {/* 2. THẺ VỊ TRÍ KỆ SÁCH & TÌNH TRẠNG KHO */}
         <section
           aria-label="Tình trạng kho và Vị trí kệ"
-          className="bg-white rounded-2xl p-4 border border-teal-200/80 shadow-xs space-y-3"
+          className="bg-white rounded-2xl p-4 border border-teal-200/80 shadow-sm space-y-3"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[11px] font-bold text-[#00666B] uppercase tracking-wider flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5" />
               <span>Khả dụng tại Thư viện UTH</span>
             </span>
-            <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full text-xs font-bold border border-emerald-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Sẵn sàng trên kệ</span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-bold">
+                {book.documentType || book.type || 'Giáo trình chính'}
+              </span>
+              <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full text-xs font-bold border border-emerald-200">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>Sẵn sàng trên kệ</span>
+              </div>
             </div>
           </div>
 
@@ -465,13 +574,36 @@ export default function BookDetailPage({
             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               <span className="text-[10px] text-slate-400 block font-medium">Số lượng còn lại:</span>
               <strong className="text-sm font-black text-slate-900 font-mono">
-                {book.availableQuantity || 0} / {book.quantity || 0} cuốn
+                {book.availableQuantity || 0} / {book.totalQuantity ?? book.quantity ?? 0} cuốn
               </strong>
             </div>
             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               <span className="text-[10px] text-slate-400 block font-medium">Hạn mức mượn BR01:</span>
-              <strong className="text-sm font-black text-[#00666B] font-mono">5 cuốn / SV</strong>
+              <strong className="text-sm font-black text-[#00666B] font-mono">20 cuốn / SV</strong>
             </div>
+          </div>
+
+          {/* Tồn kho 3 cơ sở UTH đồng bộ BookCard */}
+          <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+            {[
+              { code: 'CS1', name: 'Bình Thạnh', qty: Number(campusStock.CS1) || 0 },
+              { code: 'CS2', name: 'Thủ Đức', qty: Number(campusStock.CS2) || 0 },
+              { code: 'CS3', name: 'Quận 12', qty: Number(campusStock.CS3) || 0 },
+            ].map((c) => (
+              <div
+                key={c.code}
+                className={`py-1.5 px-2 rounded-xl border font-mono ${
+                  c.qty > 0
+                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                    : 'bg-slate-50 border-slate-200/80 text-slate-400'
+                }`}
+              >
+                <span className="block text-[9px] font-sans font-bold uppercase tracking-wider">
+                  {c.code} · {c.name}
+                </span>
+                <strong className="text-xs font-black tabular-nums">{c.qty} cuốn</strong>
+              </div>
+            ))}
           </div>
 
           <div className="bg-teal-50/60 p-2.5 rounded-xl border border-teal-100 flex items-start gap-2 text-xs text-teal-900">
@@ -493,29 +625,29 @@ export default function BookDetailPage({
           </h3>
 
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-1">
               <div className="flex items-center gap-1.5 text-teal-700 font-bold text-[11px]">
                 <Clock className="w-3.5 h-3.5" />
                 <span>Thời hạn (BR02)</span>
               </div>
-              <strong className="block text-slate-900 font-black">14 ngày</strong>
+              <strong className="block text-slate-900 font-black">45 ngày</strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
                 Áp dụng cho mọi giáo trình chính quy.
               </span>
             </div>
 
-            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-1">
               <div className="flex items-center gap-1.5 text-teal-700 font-bold text-[11px]">
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
                 <span>Gia hạn (BR03)</span>
               </div>
-              <strong className="block text-slate-900 font-black">+7 ngày (1 lần)</strong>
+              <strong className="block text-slate-900 font-black">+7 ngày (tối đa 2 lần)</strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
                 Gia hạn trực tuyến trước hạn trả 1 ngày.
               </span>
             </div>
 
-            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-1">
               <div className="flex items-center gap-1.5 text-teal-700 font-bold text-[11px]">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Pick & Go UTH</span>
@@ -526,7 +658,7 @@ export default function BookDetailPage({
               </span>
             </div>
 
-            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-1">
               <div className="flex items-center gap-1.5 text-teal-700 font-bold text-[11px]">
                 <Calendar className="w-3.5 h-3.5 text-rose-500" />
                 <span>Phí trễ (BR04)</span>
@@ -548,7 +680,7 @@ export default function BookDetailPage({
               onClick={() => setActiveTab('overview')}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
                 activeTab === 'overview'
-                  ? 'bg-white text-[#00666B] shadow-xs'
+                  ? 'bg-white text-[#00666B] shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -559,7 +691,7 @@ export default function BookDetailPage({
               onClick={() => setActiveTab('toc')}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
                 activeTab === 'toc'
-                  ? 'bg-white text-[#00666B] shadow-xs'
+                  ? 'bg-white text-[#00666B] shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -570,7 +702,7 @@ export default function BookDetailPage({
               onClick={() => setActiveTab('copies')}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
                 activeTab === 'copies'
-                  ? 'bg-white text-[#00666B] shadow-xs'
+                  ? 'bg-white text-[#00666B] shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -581,7 +713,7 @@ export default function BookDetailPage({
               onClick={() => setActiveTab('reviews')}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
                 activeTab === 'reviews'
-                  ? 'bg-white text-[#00666B] shadow-xs'
+                  ? 'bg-white text-[#00666B] shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -591,7 +723,7 @@ export default function BookDetailPage({
 
           {/* TAB 1: TỔNG QUAN & THÔNG SỐ */}
           {activeTab === 'overview' && (
-            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-4 text-xs">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-4 text-xs">
               <div className="space-y-1.5">
                 <h4 className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
                   <FileText className="w-3.5 h-3.5 text-[#00666B]" />
@@ -606,6 +738,18 @@ export default function BookDetailPage({
               <div className="pt-3 border-t border-slate-100">
                 <h4 className="font-bold text-slate-900 mb-2">Thông số kỹ thuật tài liệu:</h4>
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="bg-slate-50 p-2 rounded-lg">
+                    <span className="text-slate-400 block">Hình thức tài liệu:</span>
+                    <strong className="text-[#00666B]">
+                      {book.documentType || book.type || 'Giáo trình chính'}
+                    </strong>
+                  </div>
+                  <div className="bg-slate-50 p-2 rounded-lg">
+                    <span className="text-slate-400 block">Chuyên ngành:</span>
+                    <strong className="text-slate-800 line-clamp-1">
+                      {book.category || 'Giáo trình UTH'}
+                    </strong>
+                  </div>
                   <div className="bg-slate-50 p-2 rounded-lg">
                     <span className="text-slate-400 block">Số trang:</span>
                     <strong className="text-slate-800 font-mono">{book.pages || 320} trang</strong>
@@ -635,7 +779,7 @@ export default function BookDetailPage({
               {tableOfContents.map((item, idx) => (
                 <div
                   key={idx}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs space-y-1.5"
+                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm space-y-1.5"
                 >
                   <div className="flex items-center justify-between text-teal-800">
                     <span className="font-bold text-[11px] bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
@@ -656,45 +800,137 @@ export default function BookDetailPage({
             </div>
           )}
 
-          {/* TAB 3: DANH SÁCH BẢN SAO TẠI 3 CƠ SỞ */}
-          {activeTab === 'copies' && (
-            <div className="space-y-2 text-xs">
-              {physicalCopies.map((copy) => (
-                <div
-                  key={copy.id}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs flex items-start justify-between gap-2"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-slate-900 text-xs">
-                        {copy.barcode}
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
-                        {copy.callNumber}
-                      </span>
+          {/* TAB 3: DANH SÁCH BẢN SAO & SƠ ĐỒ KỆ SÁCH TRỰC QUAN (SHELF MAP) */}
+          {activeTab === 'copies' && (() => {
+            const BASE_SHELF_BAYS = [
+              { code: 'A1', label: 'CNTT' },
+              { code: 'A2', label: 'Điện - ĐT' },
+              { code: 'A3', label: 'Cơ khí' },
+              { code: 'B1', label: 'Logistics' },
+              { code: 'B2', label: 'KT Vận tải' },
+              { code: 'B3', label: 'Hàng hải' },
+              { code: 'C1', label: 'Công trình' },
+              { code: 'C2', label: 'KT Xây dựng' },
+              { code: 'C3', label: 'Môi trường' },
+              { code: 'D1', label: 'KH Cơ bản' },
+              { code: 'D2', label: 'Ngoại ngữ' },
+              { code: 'D3', label: 'Chính trị' },
+            ];
+            const selectedCopy =
+              physicalCopies.find((c) => c.id === selectedCopyId) || physicalCopies[0];
+            const rawShelf = `${selectedCopy?.location || ''} ${book.shelfLocation || ''}`;
+            const bayMatch = rawShelf.match(/\b([A-D][1-3])\b/i) || rawShelf.match(/Kệ\s+([A-Z]\d+)/i);
+            const activeBayCode = bayMatch
+              ? bayMatch[1].toUpperCase()
+              : selectedCopy?.status === 'REFERENCE_ONLY'
+              ? 'A3'
+              : 'A2';
+            const shelfBays = BASE_SHELF_BAYS.some((b) => b.code === activeBayCode)
+              ? BASE_SHELF_BAYS
+              : [...BASE_SHELF_BAYS, { code: activeBayCode, label: 'Kệ bổ sung' }];
+
+            return (
+              <div className="space-y-3 text-xs">
+                {/* Sơ đồ kệ sách trực quan (Shelf Map) */}
+                <div className="bg-white rounded-2xl p-3.5 border border-teal-200/80 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                      <MapPin className="w-3.5 h-3.5 text-[#00666B]" />
+                      <span>Sơ đồ kệ sách trực quan (Shelf Map)</span>
                     </div>
-                    <p className="text-[11px] font-bold text-[#00666B]">{copy.campus}</p>
-                    <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-slate-400" />
-                      <span>{copy.location}</span>
-                    </p>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200">
+                      Kệ {activeBayCode}
+                    </span>
                   </div>
 
-                  <span
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 ${
-                      copy.status === 'AVAILABLE'
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : copy.status === 'REFERENCE_ONLY'
-                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                        : 'bg-rose-50 text-rose-700 border border-rose-200'
-                    }`}
-                  >
-                    {copy.statusText}
-                  </span>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    Định vị bản sao <strong className="font-mono text-slate-900">{selectedCopy?.barcode}</strong>:{' '}
+                    <span className="text-[#00666B] font-semibold">{selectedCopy?.location}</span>
+                  </p>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200/80">
+                    {shelfBays.map((bay) => {
+                      const isLit = bay.code === activeBayCode;
+                      return (
+                        <div
+                          key={bay.code}
+                          className={`rounded-lg px-1 py-2 border text-center transition-all ${
+                            isLit
+                              ? 'bg-[#00666B] text-white border-[#004e53] shadow-sm ring-2 ring-teal-300/60'
+                              : 'bg-white text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-center gap-1 font-mono font-black text-[11px]">
+                            {isLit && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
+                            )}
+                            <span>{bay.code}</span>
+                          </div>
+                          <span
+                            className={`text-[9px] block truncate mt-0.5 ${
+                              isLit ? 'text-teal-100 font-semibold' : 'text-slate-400'
+                            }`}
+                          >
+                            {bay.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                    <span>🚪 Lối vào · Quầy Thủ thư Pick &amp; Go</span>
+                    <span>Chạm thẻ dưới để đổi vị trí kệ</span>
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
+
+                {/* Danh sách bản sao */}
+                {physicalCopies.map((copy) => {
+                  const isSelected = selectedCopy?.id === copy.id;
+                  return (
+                    <button
+                      type="button"
+                      key={copy.id}
+                      onClick={() => setSelectedCopyId(copy.id)}
+                      className={`w-full text-left bg-white rounded-2xl p-3.5 border shadow-sm flex items-start justify-between gap-2 transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-[#00666B] ring-2 ring-[#00666B]/15'
+                          : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-slate-900 text-xs">
+                            {copy.barcode}
+                          </span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
+                            {copy.callNumber}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-[#00666B]">{copy.campus}</p>
+                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-slate-400" />
+                          <span>{copy.location}</span>
+                        </p>
+                      </div>
+
+                      <span
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 ${
+                          copy.status === 'AVAILABLE'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : copy.status === 'REFERENCE_ONLY'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}
+                      >
+                        {copy.statusText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {/* TAB 4: ĐÁNH GIÁ CỦA SINH VIÊN */}
           {activeTab === 'reviews' && (
@@ -702,7 +938,7 @@ export default function BookDetailPage({
               {studentReviews.map((rev) => (
                 <div
                   key={rev.id}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs space-y-1.5"
+                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm space-y-1.5"
                 >
                   <div className="flex items-center justify-between">
                     <div>
@@ -731,14 +967,14 @@ export default function BookDetailPage({
               <span>Tài liệu cùng chuyên ngành</span>
             </h3>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 [&_button+button]:hidden">
               {relatedBooks.map((relBook) => (
                 <BookCard
                   key={relBook.id}
                   book={relBook}
                   onAddToCart={onAddToCart}
                   onViewDetail={(item) => onSelectBook && onSelectBook(item || relBook)}
-                  isInCart={isInCart}
+                  isInCart={cartItems.some((item) => item.id === relBook.id)}
                   viewMode="grid"
                 />
               ))}
@@ -746,6 +982,19 @@ export default function BookDetailPage({
           </section>
         )}
       </main>
+
+      {/* Nút Lên đầu trang (Back-to-Top) trên trang Chi tiết sách */}
+      {showBackToTop && !hideFloatingActions && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="fixed bottom-20 right-4 z-30 w-10 h-10 rounded-full bg-[#00666b]/95 hover:bg-[#005155] text-white shadow-lg border border-white/30 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+          aria-label="Lên đầu trang"
+          title="Lên đầu trang"
+        >
+          <ArrowUp className="w-4 h-4" />
+        </button>
+      )}
 
       {/* 6. NÚT THÊM GIỎ MƯỢN DÍNH ĐÁY (Sticky Bottom Bar) */}
       <footer
@@ -770,21 +1019,30 @@ export default function BookDetailPage({
 
           {/* Cụm nút hành động bên phải */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Nút chính: Thêm vào giỏ */}
+            {/* Nút chính: Thêm vào giỏ / Hủy chọn */}
             <button
               type="button"
               onClick={handleAdd}
               className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm cursor-pointer ${
                 isInCart
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  ? onRemoveFromCart
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
                   : 'bg-[#00666b] text-white hover:bg-[#005458] active:scale-95'
               }`}
             >
               {isInCart ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Đã trong giỏ</span>
-                </>
+                onRemoveFromCart ? (
+                  <>
+                    <X className="w-4 h-4" />
+                    <span>Hủy chọn</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Đã trong giỏ</span>
+                  </>
+                )
               ) : (
                 <>
                   <Plus className="w-4 h-4" />
@@ -797,7 +1055,7 @@ export default function BookDetailPage({
             <button
               type="button"
               onClick={handleBorrowNow}
-              className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-xs transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap"
+              className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-xs transition-all shadow-sm active:scale-95 cursor-pointer whitespace-nowrap"
             >
               Mượn ngay
             </button>

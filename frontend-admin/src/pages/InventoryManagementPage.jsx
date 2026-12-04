@@ -18,7 +18,7 @@ import {
   Barcode,
   Image
 } from 'lucide-react'
-import adminApi from '../services/adminApi'
+import adminApi, { resolveShelfByCategory } from '../services/adminApi'
 
 /*
   Trang quan ly kho sach thu vien UTH.
@@ -28,6 +28,7 @@ import adminApi from '../services/adminApi'
 export default function InventoryManagementPage() {
   const [books, setBooks] = useState([])
   const [categories, setCategories] = useState([])
+  const [shelves, setShelves] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('ALL')
@@ -53,12 +54,12 @@ export default function InventoryManagementPage() {
     author: '',
     code: '',
     coverImage: '',
-    category: '',
+    category: 'Công nghệ thông tin',
     shelfLocation: 'A1',
-    publisher: '',
-    publishYear: new Date().getFullYear(),
-    totalCopies: 1,
-    availableCopies: 1,
+    publisher: 'NXB Giao thông Vận tải',
+    publishYear: 2024,
+    totalCopies: 10,
+    availableCopies: 10,
     addStockCopies: 0,
     condition: 'Mới 100%'
   })
@@ -87,6 +88,7 @@ export default function InventoryManagementPage() {
 
   useEffect(() => {
     loadCategories()
+    loadShelves()
     fetchBooks()
   }, [])
 
@@ -97,6 +99,16 @@ export default function InventoryManagementPage() {
       setCategories(cats)
     } catch (err) {
       console.error('Lỗi khi tải danh mục thể loại:', err)
+    }
+  }
+
+  /* Tai danh sach 12 vi tri ke sach UTH */
+  async function loadShelves() {
+    try {
+      const list = await adminApi.getShelves()
+      setShelves(list)
+    } catch (err) {
+      console.error('Lỗi khi tải danh sách vị trí kệ:', err)
     }
   }
 
@@ -164,16 +176,17 @@ export default function InventoryManagementPage() {
 
   /* Mo modal them moi dau sach */
   function handleOpenCreateModal() {
+    const defaultCategory = categories[0] || 'Công nghệ thông tin'
     setEditingBook(null)
     setFormErrors({})
     setFormData({
       title: '',
       author: '',
-      code: '',
-      coverImage: '',
-      category: categories[0] || '',
-      shelfLocation: 'A1',
-      publisher: '',
+      code: `UTH-${Math.floor(1000 + Math.random() * 9000)}`,
+      coverImage: 'https://picsum.photos/400/600?random=1',
+      category: defaultCategory,
+      shelfLocation: resolveShelfByCategory(defaultCategory, shelves),
+      publisher: 'NXB Giao thông Vận tải',
       publishYear: new Date().getFullYear(),
       totalCopies: 1,
       availableCopies: 1,
@@ -191,11 +204,11 @@ export default function InventoryManagementPage() {
       title: book.title || '',
       author: book.author || '',
       code: book.code || '',
-      coverImage: book.coverImage || '',
-      category: book.category || (categories[0] || ''),
+      coverImage: book.coverImage || 'https://picsum.photos/400/600?random=1',
+      category: book.category || (categories[0] || 'Công nghệ thông tin'),
       shelfLocation: book.shelfLocation || 'A1',
-      publisher: book.publisher || '',
-      publishYear: book.publishYear || new Date().getFullYear(),
+      publisher: book.publisher || 'NXB Giao thông Vận tải',
+      publishYear: book.publishYear || 2024,
       totalCopies: Number(book.totalCopies) || 0,
       availableCopies: Number(book.availableCopies) || 0,
       addStockCopies: 0,
@@ -803,7 +816,14 @@ export default function InventoryManagementPage() {
                         className="date-input"
                         style={{ width: '100%', boxSizing: 'border-box' }}
                         value={formData.category}
-                        onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                        onChange={(e) => {
+                          const nextCategory = e.target.value
+                          setFormData({
+                            ...formData,
+                            category: nextCategory,
+                            shelfLocation: resolveShelfByCategory(nextCategory, shelves)
+                          })
+                        }}
                       >
                         {categories.map((c) => (
                           <option key={c} value={c}>
@@ -990,14 +1010,21 @@ export default function InventoryManagementPage() {
                     >
                       Vị trí kệ sách thư viện
                     </label>
-                    <input
-                      type="text"
+                    <select
                       className="date-input"
                       style={{ width: '100%', boxSizing: 'border-box' }}
-                      placeholder="Ví dụ: Kệ A-02-04"
                       value={formData.shelfLocation}
                       onChange={(e) => setFormData({ ...formData, shelfLocation: e.target.value })}
-                    />
+                    >
+                      {shelves.map((s) => (
+                        <option key={s.code} value={s.code}>
+                          {s.code} — {s.description}
+                        </option>
+                      ))}
+                      {formData.shelfLocation && !shelves.some((s) => s.code === formData.shelfLocation) && (
+                        <option value={formData.shelfLocation}>{formData.shelfLocation}</option>
+                      )}
+                    </select>
                   </div>
 
                   <div>

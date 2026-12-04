@@ -2,6 +2,7 @@ package com.library.controller;
 
 import com.library.common.response.ApiResponse;
 import com.library.entity.Book;
+import com.library.entity.User;
 import com.library.enums.ShelfLocation;
 import com.library.service.BookService;
 import jakarta.validation.Valid;
@@ -9,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -35,16 +37,31 @@ public class BookController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) ShelfLocation shelfLocation,
+            @RequestParam(required = false) String documentType,
+            @RequestParam(required = false) String campus,
             @RequestParam(defaultValue = "false") Boolean onlyAvailable,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size,
             @RequestParam(defaultValue = "id") String sortBy,
-            @RequestParam(defaultValue = "desc") String sortDir
+            @RequestParam(defaultValue = "asc") String sortDir
     ) {
         Map<String, Object> responseData = bookService.searchBooks(
-                search, keyword, category, shelfLocation, onlyAvailable, page, size, sortBy, sortDir
+                search, keyword, category, shelfLocation, documentType, campus, onlyAvailable, page, size, sortBy, sortDir
         );
         return ResponseEntity.ok(ApiResponse.success("Lấy danh mục sách thành công", responseData));
+    }
+
+    /**
+     * Đề xuất sách cá nhân hóa theo chuyên ngành sinh viên hoặc chủ đề quan tâm
+     */
+    @GetMapping("/recommended")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getRecommendedBooks(
+            @AuthenticationPrincipal User currentUser,
+            @RequestParam(required = false) String category,
+            @RequestParam(defaultValue = "4") int size
+    ) {
+        Map<String, Object> responseData = bookService.getRecommendedBooks(currentUser, category, size);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách sách đề xuất thành công", responseData));
     }
 
     /**
@@ -66,6 +83,23 @@ public class BookController {
     }
 
     /**
+     * Thống kê số lượng đầu sách theo từng chuyên ngành trong thư viện
+     */
+    @GetMapping("/categories/stats")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getCategoryStats() {
+        List<Map<String, Object>> stats = bookService.getCategoryStats();
+        return ResponseEntity.ok(ApiResponse.success("Thống kê số lượng sách theo chuyên ngành", stats));
+    }
+
+    /**
+     * Thống kê tổng hợp bộ lọc (chuyên ngành, hình thức tài liệu và 3 cơ sở UTH)
+     */
+    @GetMapping("/filter-stats")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getFilterStats() {
+        return ResponseEntity.ok(ApiResponse.success("Thống kê bộ lọc kho sách", bookService.getFilterStats()));
+    }
+
+    /**
      * Lấy danh sách toàn bộ mã kệ sách (ShelfLocation) kèm mô tả vị trí tầng/khu
      */
     @GetMapping("/shelves")
@@ -78,7 +112,7 @@ public class BookController {
      * Thêm mới 1 đầu sách vào kho (Dành cho Thủ thư - LIBRARIAN)
      */
     @PostMapping
-    @PreAuthorize("hasRole('LIBRARIAN')")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Book>> createBook(@Valid @RequestBody Book bookRequest) {
         Book savedBook = bookService.createBook(bookRequest);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -89,7 +123,7 @@ public class BookController {
      * Cập nhật thông tin sách, vị trí kệ và số lượng tồn kho (Dành cho Thủ thư - LIBRARIAN)
      */
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('LIBRARIAN')")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Book>> updateBook(
             @PathVariable Long id,
             @Valid @RequestBody Book bookRequest
@@ -102,7 +136,7 @@ public class BookController {
      * Xóa đầu sách khỏi danh mục (Dành cho Thủ thư - LIBRARIAN)
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('LIBRARIAN')")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deleteBook(@PathVariable Long id) {
         bookService.deleteBook(id);
         return ResponseEntity.ok(ApiResponse.success("Đã xóa sách khỏi kho thành công", null));

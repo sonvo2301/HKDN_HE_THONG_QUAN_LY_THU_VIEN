@@ -36,6 +36,16 @@ public class QrService {
     }
 
     /*
+     * Mã hóa orderCode (OD-...), mã sinh viên và danh sách sách thành chuỗi QR Base64 cho đơn mượn.
+     */
+    public String generateBorrowQrBase64(String orderCode, String studentId, List<String> books) {
+        log.info("Mã hóa QR đơn mượn: orderCode={}, studentId={}, số lượng sách={}", orderCode, studentId,
+                books != null ? books.size() : 0);
+        String content = QrCodeUtil.buildBorrowContent(orderCode, studentId, books, System.currentTimeMillis());
+        return QrCodeUtil.generateQrBase64(content);
+    }
+
+    /*
      * Mã hóa orderId và mã sinh viên thành chuỗi QR Base64 cho đơn mượn.
      */
     public String generateBorrowQrBase64(Long orderId, String studentId) {
@@ -52,6 +62,16 @@ public class QrService {
         log.info("Mã hóa QR phiếu trả: returnTicketId={}, số lượng sách={}", returnTicketId,
                 books != null ? books.size() : 0);
         String content = QrCodeUtil.buildReturnContent(returnTicketId, books, System.currentTimeMillis());
+        return QrCodeUtil.generateQrBase64(content);
+    }
+
+    /*
+     * Mã hóa returnTicketId, ngày hẹn trả và danh sách sách thành chuỗi QR Base64 cho phiếu hẹn trả.
+     */
+    public String generateReturnTicketQrBase64(String returnTicketId, String appointmentDate, List<String> books) {
+        log.info("Mã hóa QR phiếu hẹn trả: returnTicketId={}, appointmentDate={}, số lượng sách={}",
+                returnTicketId, appointmentDate, books != null ? books.size() : 0);
+        String content = QrCodeUtil.buildReturnTicketContent(returnTicketId, appointmentDate, books, System.currentTimeMillis());
         return QrCodeUtil.generateQrBase64(content);
     }
 

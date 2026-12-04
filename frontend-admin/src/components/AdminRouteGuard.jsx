@@ -109,16 +109,11 @@ export default function AdminRouteGuard({ children, requiredRole = 'LIBRARIAN' }
             className="button button--primary"
             onClick={async () => {
               if (typeof window !== 'undefined') {
-                const realToken = await fetchRealAdminToken()
-                if (!realToken) {
-                  localStorage.setItem('admin_token', 'demo_admin_token')
-                  localStorage.setItem('user', JSON.stringify({ fullName: 'Thủ thư UTH', role: 'LIBRARIAN' }))
-                }
-                window.location.reload()
+                window.location.assign('/login')
               }
             }}
           >
-            Đăng nhập nhanh quyền Quản trị viên
+            Đi tới trang Đăng nhập
           </button>
         </div>
       </div>

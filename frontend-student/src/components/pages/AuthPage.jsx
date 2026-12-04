@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
+import authApi from '../../services/authApi';
+import { DEFAULT_UTH_CATEGORIES } from '../../services/bookApi';
 import {
   BookOpen,
   ArrowLeft,
@@ -52,7 +54,13 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   };
 
   // Form State - Login
-  const [loginIdentifier, setLoginIdentifier] = useState('2151053001');
+  const [loginIdentifier, setLoginIdentifier] = useState(() => {
+    try {
+      return localStorage.getItem('uth_remembered_login_id') || '2151053001';
+    } catch {
+      return '2151053001';
+    }
+  });
   const [loginPassword, setLoginPassword] = useState('Matkhau@123');
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -61,6 +69,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   const [regFullName, setRegFullName] = useState('');
   const [regStudentId, setRegStudentId] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regMajor, setRegMajor] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regAgreeTerms, setRegAgreeTerms] = useState(false);
@@ -107,8 +116,8 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
   const pwdStrength = calculatePasswordStrength(regPassword);
 
-  // Xử lý nộp form Đăng nhập
-  const handleLoginSubmit = (e) => {
+  // Xử lý nộp form Đăng nhập (kết nối /api/auth/login + fallback demo khi offline)
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -122,29 +131,54 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
+      const res = await authApi.login({
+        username: loginIdentifier.trim(),
+        password: loginPassword,
+      });
+      try {
+        if (rememberMe) {
+          localStorage.setItem('uth_remembered_login_id', loginIdentifier.trim());
+        } else {
+          localStorage.removeItem('uth_remembered_login_id');
+        }
+      } catch {
+        // Bỏ qua nếu localStorage bị chặn
+      }
       setIsSubmitting(false);
-      showToast('Đăng nhập thành công! Đang chuyển đến thư viện...');
+      const user = res?.user || {};
+      showToast(
+        res?.isOfflineDemo
+          ? 'Đăng nhập chế độ demo (Backend đang offline)...'
+          : 'Đăng nhập thành công! Đang chuyển đến thư viện...'
+      );
       if (onAuthSuccess) {
         onAuthSuccess({
-          name: 'Nguyễn Văn A',
-          studentId: loginIdentifier,
-          email: `${loginIdentifier}@ut.edu.vn`
+          name: user.fullName || user.name || 'Nguyễn Văn A',
+          studentId: user.studentId || user.username || loginIdentifier,
+          email: user.email || `${loginIdentifier}@ut.edu.vn`,
         });
       }
       setTimeout(() => {
         navigate('/');
-      }, 700);
-    }, 600);
+      }, 500);
+    } catch (err) {
+      setIsSubmitting(false);
+      setErrorMsg(err?.message || 'Tên đăng nhập hoặc mật khẩu không chính xác.');
+    }
   };
 
-  // Xử lý nộp form Đăng ký
-  const handleRegisterSubmit = (e) => {
+  // Xử lý nộp form Đăng ký (kết nối /api/auth/register + fallback demo khi offline)
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
     if (!regFullName.trim() || !regStudentId.trim() || !regEmail.trim()) {
       setErrorMsg('Vui lòng điền đầy đủ các thông tin sinh viên bắt buộc (*).');
+      return;
+    }
+    if (!regMajor.trim()) {
+      setErrorMsg('Vui lòng chọn chuyên ngành đào tạo của bạn (*).');
       return;
     }
     if (!regEmail.includes('@')) {
@@ -165,13 +199,23 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
+      await authApi.register({
+        username: regStudentId.trim(),
+        password: regPassword,
+        fullName: regFullName.trim(),
+        email: regEmail.trim(),
+        major: regMajor || null,
+      });
       setIsSubmitting(false);
       showToast('Tạo tài khoản thư viện thành công! Hãy đăng nhập để bắt đầu.');
       switchMode('login');
       setLoginIdentifier(regStudentId);
       setLoginPassword(regPassword);
-    }, 700);
+    } catch (err) {
+      setIsSubmitting(false);
+      setErrorMsg(err?.message || 'Không thể đăng ký tài khoản. Vui lòng kiểm tra lại thông tin.');
+    }
   };
 
   // Điền nhanh thông tin sinh viên mẫu để trải nghiệm
@@ -328,7 +372,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
           {/* HỘP CARD TRUNG TÂM (DESKTOP 2 CỘT: 5 CỘT TRÁI / 7 CỘT PHẢI) */}
           <div className="bg-white rounded-3xl shadow-xl shadow-slate-900/5 border border-slate-200/90 overflow-hidden grid grid-cols-1 lg:grid-cols-12 ring-1 ring-slate-900/5 relative">
             {/* Dải điểm nhấn nhận diện thương hiệu trên đỉnh thẻ */}
-            <div className="col-span-12 h-1 bg-gradient-to-r from-[#00666B] via-emerald-400 to-[#00666B] w-full" />
+            <div className="lg:col-span-12 h-1 bg-gradient-to-r from-[#00666B] via-emerald-400 to-[#00666B] w-full" />
 
             {/* ---------------------------------------------------- */}
             {/* CỘT TRÁI (5 Cột): HÌNH ẢNH SÁCH BÀN GỖ & 3 ĐIỂM GIÁ TRỊ */}
@@ -656,6 +700,33 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                       </span>
                     </div>
 
+                    {/* Trường: Chuyên ngành đào tạo */}
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="regMajor"
+                        className="block text-xs sm:text-[13px] font-bold text-slate-800"
+                      >
+                        Chuyên ngành đào tạo <span className="text-[#00666B] font-bold">*</span>
+                      </label>
+                      <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                        <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          id="regMajor"
+                          required
+                          value={regMajor}
+                          onChange={(e) => setRegMajor(e.target.value)}
+                          className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-transparent rounded-xl focus:outline-none font-medium cursor-pointer"
+                        >
+                          <option value="">-- Chọn chuyên ngành để nhận đề xuất giáo trình --</option>
+                          {DEFAULT_UTH_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
                     {/* Trường: Mật khẩu */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
@@ -736,15 +807,18 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
                     {/* Checkbox Đồng ý điều khoản sử dụng */}
                     <div className="pt-1">
-                      <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer select-none">
+                      <div className="flex items-start gap-2.5 text-xs text-slate-600 select-none">
                         <input
+                          id="reg-agree-terms"
                           type="checkbox"
                           checked={regAgreeTerms}
                           onChange={(e) => setRegAgreeTerms(e.target.checked)}
-                          className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B]"
+                          className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B] shrink-0"
                         />
                         <span className="leading-relaxed">
-                          Tôi đồng ý với{' '}
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            Tôi đồng ý với
+                          </label>{' '}
                           <button
                             type="button"
                             onClick={() => setShowTermsModal(true)}
@@ -752,7 +826,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           >
                             Điều khoản sử dụng
                           </button>{' '}
-                          và{' '}
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            và
+                          </label>{' '}
                           <button
                             type="button"
                             onClick={() => setShowTermsModal(true)}
@@ -760,9 +836,11 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           >
                             Chính sách bảo mật
                           </button>{' '}
-                          của Thư viện UTH.
+                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
+                            của Thư viện UTH.
+                          </label>
                         </span>
-                      </label>
+                      </div>
                     </div>
 
                     {/* Nút Tạo tài khoản */}
@@ -880,7 +958,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                 <div>
                   <strong className="block text-slate-900 font-bold">Tìm sách & Thêm vào giỏ mượn</strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
-                    Lựa chọn tối đa 5 giáo trình cho mỗi đợt học, kiểm tra tình trạng khả dụng tại 3 cơ sở trường.
+                    Lựa chọn tối đa 20 giáo trình cho mỗi đợt học, kiểm tra tình trạng khả dụng tại 3 cơ sở trường.
                   </p>
                 </div>
               </div>
@@ -1008,7 +1086,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       {/* MODAL 3: ĐIỀU KHOẢN SỬ DỤNG & CHÍNH SÁCH BẢO MẬT         */}
       {/* ======================================================== */}
       {showTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Điều khoản & Quy chế Thư viện UTH"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
             onClick={() => setShowTermsModal(false)}
@@ -1034,7 +1117,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <h4 className="font-bold text-slate-900 text-sm">1. Quy định mượn tài liệu (BR01 - BR05)</h4>
                 <p>
-                  Sinh viên được mượn tối đa 5 cuốn giáo trình trong thời hạn 14 ngày (BR02). Được gia hạn trực tuyến 1 lần thêm 7 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy trong 48h (BR05).
+                  Sinh viên được mượn tối đa 20 cuốn giáo trình trong thời hạn 45 ngày (BR02). Được gia hạn trực tuyến tối đa 2 lần, mỗi lần thêm 7 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy trong 48h (BR05).
                 </p>
               </div>
 
