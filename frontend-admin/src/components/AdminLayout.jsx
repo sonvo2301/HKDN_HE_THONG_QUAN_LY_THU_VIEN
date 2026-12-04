@@ -13,6 +13,7 @@ const pageTitles = {
   '/orders': 'Quản lý đơn mượn',
   '/scan-station': 'Trạm quét tại quầy',
   '/fines': 'Quản lý tiền phạt',
+  '/users': 'Quản lý người dùng',
   '/audit-logs': 'Nhật ký hoạt động',
 }
 

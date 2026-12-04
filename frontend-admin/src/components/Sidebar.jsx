@@ -8,6 +8,7 @@ import {
   LogOut,
   QrCode,
   ReceiptText,
+  Users,
   X,
 } from 'lucide-react'
 
@@ -17,6 +18,7 @@ const navItems = [
   { to: '/orders', label: 'Luồng đơn', icon: ClipboardList },
   { to: '/scan-station', label: 'Trạm quét QR', icon: QrCode },
   { to: '/fines', label: 'Tiền phạt', icon: ReceiptText },
+  { to: '/users', label: 'Người dùng', icon: Users },
   { to: '/audit-logs', label: 'Nhật ký', icon: FileClock },
 ]
 

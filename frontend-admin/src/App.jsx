@@ -47,6 +47,7 @@ export default function App() {
           <Route path="inventory" element={<InventoryManagementPage />} />
           <Route path="orders" element={<OrderWorkflowPage />} />
           <Route path="fines" element={<FineTrackingPage />} />
+          <Route path="users" element={<UserManagementPage />} />
           <Route path="audit-logs" element={<AuditLogPage />} />
           <Route path="scan-station" element={<ScanStationPage />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
