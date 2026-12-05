@@ -252,33 +252,35 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
               </button>
             </div>
 
-            {/* TAB CHUYỂN ĐỔI LINH HOẠT TRỰC TIẾP TRÊN HEADER */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/20 rounded-xl mt-3 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setActiveTab('pickup')}
-                className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  activeTab === 'pickup'
-                    ? 'bg-white text-[#00666B] shadow-xs'
-                    : 'text-white/80 hover:text-white'
-                }`}
-              >
-                <ArrowDownToLine className="w-3.5 h-3.5" />
-                <span>QR Nhận sách</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('return')}
-                className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  activeTab === 'return'
-                    ? 'bg-white text-blue-700 shadow-xs'
-                    : 'text-white/80 hover:text-white'
-                }`}
-              >
-                <ArrowUpFromLine className="w-3.5 h-3.5" />
-                <span>QR Phiếu trả</span>
-              </button>
-            </div>
+            {/* TAB CHUYỂN ĐỔI LINH HOẠT TRỰC TIẾP TRÊN HEADER (ẩn khi đang mở đúng QR của 1 đơn/phiếu cụ thể) */}
+            {!order.lockMode && (
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/20 rounded-xl mt-3 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pickup')}
+                  className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    activeTab === 'pickup'
+                      ? 'bg-white text-[#00666B] shadow-xs'
+                      : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                  <span>QR Nhận sách</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('return')}
+                  className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    activeTab === 'return'
+                      ? 'bg-white text-blue-700 shadow-xs'
+                      : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <ArrowUpFromLine className="w-3.5 h-3.5" />
+                  <span>QR Phiếu trả</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Thân Modal cuộn dọc mượt */}

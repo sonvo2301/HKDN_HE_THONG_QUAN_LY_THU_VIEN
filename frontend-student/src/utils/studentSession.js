@@ -199,16 +199,21 @@ export function mapLoanFromApi(raw) {
   const renewCount = raw.renewalCount ?? raw.renewCount ?? 0;
 
   let status = 'NORMAL';
-  if (raw.status === 'OVERDUE' || daysLeft < 0) {
+  if (raw.status === 'RETURNED') {
+    status = 'RETURNED';
+  } else if (raw.status === 'LOST') {
+    status = 'LOST';
+  } else if (raw.status === 'OVERDUE' || daysLeft < 0) {
     status = 'OVERDUE';
   } else if (daysLeft <= 3) {
     status = 'WARNING';
   }
 
-  const overdueDays = daysLeft < 0 ? Math.abs(daysLeft) : 0;
+  const overdueDays = status === 'RETURNED' || status === 'LOST' ? 0 : (daysLeft < 0 ? Math.abs(daysLeft) : 0);
   const totalDurationDays = 45 + renewCount * 7;
   const elapsedDays = Math.max(0, totalDurationDays - Math.max(0, daysLeft));
   const code = raw.documentCode || raw.code || `UTH-BK-${raw.bookId || id}`;
+  const actualReturnIso = raw.actualReturnDate ? String(raw.actualReturnDate).slice(0, 10) : null;
 
   return {
     id,
@@ -223,20 +228,24 @@ export function mapLoanFromApi(raw) {
     publishYear: raw.publishYear || 2024,
     borrowDate: formatIsoDateVi(borrowIso),
     dueDate: formatIsoDateVi(dueIso),
+    actualReturnDate: actualReturnIso ? formatIsoDateVi(actualReturnIso) : null,
     dueTimestamp: dueObj.getTime(),
     totalDurationDays,
     elapsedDays,
     renewCount,
     daysLeft,
     status,
-    fineAmount: raw.fineAmount ?? overdueDays * 5000,
+    fineAmount: status === 'RETURNED' ? 0 : (raw.fineAmount ?? overdueDays * 5000),
     campus: raw.campus || 'Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)',
     shelfLocation: raw.shelfLocation || 'Khu Giáo trình · Cơ sở 1',
     callNumber: raw.callNumber || `UTH ${code}`,
     coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
     copyBarcode: raw.copyBarcode || `UTH-BC-${id}`,
     librarian: raw.librarian || 'Thủ thư trực quầy UTH',
-    canRenew: raw.canRenew ?? (status !== 'OVERDUE' && renewCount < 2),
+    canRenew:
+      status === 'RETURNED' || status === 'LOST'
+        ? false
+        : (raw.canRenew ?? (status !== 'OVERDUE' && renewCount < 2)),
   };
 }
 
@@ -252,6 +261,9 @@ export function mapOrderHistoryFromApi(order) {
   const details = Array.isArray(order.borrowDetails) ? order.borrowDetails : [];
   const firstDetail = details[0] || {};
   const book = firstDetail.book || {};
+  const returnedDetailsCount = details.filter(
+    (d) => d.status === 'RETURNED' || d.status === 'LOST'
+  ).length;
 
   const statusMap = {
     CANCELLED: 'CANCELLED',
@@ -262,6 +274,10 @@ export function mapOrderHistoryFromApi(order) {
     BORROWED: 'IN_PROGRESS',
   };
   const uiStatus = statusMap[order.status] || 'ON_TIME';
+  const partialNote =
+    order.status !== 'RETURNED' && order.status !== 'CANCELLED' && returnedDetailsCount > 0
+      ? `Đã trả thành công ${returnedDetailsCount}/${details.length} cuốn (các cuốn còn lại đang mượn).`
+      : null;
 
   return {
     id: `ORD-${order.id}`,
@@ -289,6 +305,6 @@ export function mapOrderHistoryFromApi(order) {
     finePaid: true,
     status: uiStatus,
     bookCondition: 'Đã đối soát tại quầy',
-    note: order.note || 'Giao dịch được đồng bộ từ hệ thống thư viện UTH.',
+    note: partialNote || order.note || 'Giao dịch được đồng bộ từ hệ thống thư viện UTH.',
   };
 }

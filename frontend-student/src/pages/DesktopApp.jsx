@@ -304,6 +304,9 @@ export default function DesktopApp() {
   const handleCheckoutSuccess = (newOrder) => {
     setCartItems([]);
     setQrModalOrder(newOrder);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('uth-orders-changed'));
+    }
     showToast(`Đặt mượn thành công! Đơn hàng: ${newOrder.code}`);
   };
 

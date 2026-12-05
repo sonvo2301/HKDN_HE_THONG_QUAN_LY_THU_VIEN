@@ -172,7 +172,9 @@ export const borrowApi = {
       const response = await axiosClient.get('/borrows/my-loans');
       const list = response?.data || response;
       if (Array.isArray(list)) {
-        return list.filter((item) => item?.status !== 'RETURNED' && item?.orderStatus !== 'RETURNED');
+        return list.filter(
+          (item) => item?.orderStatus !== 'RETURNED' && item?.orderStatus !== 'CANCELLED'
+        );
       }
       return [];
     } catch (error) {

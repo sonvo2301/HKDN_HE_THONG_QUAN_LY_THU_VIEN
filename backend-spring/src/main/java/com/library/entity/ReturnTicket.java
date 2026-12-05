@@ -63,6 +63,9 @@ public class ReturnTicket {
     @Builder.Default
     private List<ReturnDetail> returnDetails = new ArrayList<>();
 
+    @Transient
+    private String qrCodeBase64;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
