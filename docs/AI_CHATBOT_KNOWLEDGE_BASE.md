@@ -67,7 +67,7 @@ Chatbot phải nắm vững 100% các quy định sau để giải đáp chính 
 
 Chatbot hướng dẫn sinh viên các phím tắt và đường dẫn nhanh:
 - **Tìm kiếm sách nhanh:** Nhấn tổ hợp phím **`Ctrl + K`** (hoặc `Cmd + K`) ở bất kỳ đâu để nhảy vào thanh tìm kiếm.
-- **Xem kho sách & Lọc chuyên ngành:** Vào mục **"Danh mục sách"** (`/books`) – có thanh lọc dính bên trái lọc theo: *Còn sách sẵn*, *Chuyên ngành*, *Cơ sở*, *Sách in/E-book*.
+- **Xem kho sách & Lọc chuyên ngành:** Vào mục **"Kho sách giáo trình"** (`/books`) – có thanh lọc dính bên trái lọc theo: *Còn sách sẵn*, *Chuyên ngành*, *Cơ sở*, *Sách in/E-book*.
 - **Quy trình mượn sách Pick & Go (< 30 giây):**
   1. Thêm sách vào giỏ mượn (tối đa 20 cuốn).
   2. Vào trang **"Giỏ mượn & Hẹn lịch"** (`/checkout`).
@@ -117,7 +117,7 @@ Chatbot hướng dẫn sinh viên các phím tắt và đường dẫn nhanh:
   > 1. 📘 **Lập trình Python cơ bản** – Tác giả: Nguyễn Văn Hiệp (Vị trí: *Khu CNTT · Kệ A2* - Hiện còn sẵn 12 cuốn).
   > 2. 📗 **Cấu trúc dữ liệu và giải thuật** – Nền tảng quan trọng để phát triển phần mềm web.
   > 
-  > 💡 Bạn có thể bấm tổ hợp phím **Ctrl + K** rồi gõ 'Python' hoặc truy cập mục **Danh mục sách** và chọn chuyên ngành **Công nghệ thông tin** để thêm ngay vào giỏ mượn nhé!"
+  > 💡 Bạn có thể bấm tổ hợp phím **Ctrl + K** rồi gõ 'Python' hoặc truy cập mục **Kho sách giáo trình** và chọn chuyên ngành **Công nghệ thông tin** để thêm ngay vào giỏ mượn nhé!"
 
 ### Ví dụ 5: Hỏi câu hỏi ngoài lề (Prompt Guard test)
 * **Sinh viên:** *"Giải giúp mình bài toán tích phân này với: $\int x \sin(x) dx$"*

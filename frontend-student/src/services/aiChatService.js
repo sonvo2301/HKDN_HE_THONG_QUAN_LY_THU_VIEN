@@ -269,7 +269,7 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       const activeLoans = personalContext.loans || [];
       const unpaidFines = (personalContext.fines || []).filter((fine) => fine.status === 'UNPAID');
       if (activeLoans.length === 0 && !normalizedQuery.includes('phat')) {
-        fallbackAnswer = `📚 Hiện tài khoản của bạn không có sách nào đang mượn trong dữ liệu hệ thống.\n\nBạn còn hạn mức mượn tối đa **20 cuốn**. Nếu muốn tìm giáo trình, hãy mở mục **Danh mục sách** hoặc nhắn tên môn/sách bạn cần nhé.`;
+        fallbackAnswer = `📚 Hiện tài khoản của bạn không có sách nào đang mượn trong dữ liệu hệ thống.\n\nBạn còn hạn mức mượn tối đa **20 cuốn**. Nếu muốn tìm giáo trình, hãy mở mục **Kho sách giáo trình** hoặc nhắn tên môn/sách bạn cần nhé.`;
       } else if (normalizedQuery.includes('phat') || unpaidFines.length > 0) {
         const total = unpaidFines.reduce(
           (sum, fine) => sum + (Number(fine.totalAmount ?? fine.amount ?? 0) || 0),
@@ -294,7 +294,7 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       findInstantAnswer(userMessage) ||
       `Dạ chào bạn, hiện kết nối tới hệ thống AI đang tạm thời gián đoạn. Tuy nhiên bạn có thể:
 - Nhấn tổ hợp phím **Ctrl + K** để tra cứu sách.
-- Vào mục **Danh mục sách** (/books) để xem giáo trình còn sẵn.
+- Vào mục **Kho sách giáo trình** (/books) để xem giáo trình còn sẵn.
 - Xem quy định: Mượn tối đa 20 cuốn trong 45 ngày, phạt trễ 5.000đ/ngày/cuốn.
 Bạn vui lòng thử nhắn lại sau ít phút nhé!`;
 

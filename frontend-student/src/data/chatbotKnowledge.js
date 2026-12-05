@@ -93,7 +93,7 @@ export const FAQ_DATA = [
     keywords: ['tìm kiếm', 'phím tắt', 'ctrl k', 'cách tìm'],
     answer: `🔍 **Mẹo tra cứu sách nhanh:**
 - Nhấn tổ hợp phím **\`Ctrl + K\`** (hoặc \`Cmd + K\` trên Mac) ở bất kỳ đâu để nhảy nhanh vào ô tìm kiếm sách.
-- Vào mục **"Danh mục sách"** (\`/books\`) để sử dụng thanh lọc dính bên trái: lọc theo chuyên ngành, cơ sở lưu kho, hoặc chỉ hiện sách còn sẵn.`,
+- Vào mục **"Kho sách giáo trình"** (\`/books\`) để sử dụng thanh lọc dính bên trái: lọc theo chuyên ngành, cơ sở lưu kho, hoặc chỉ hiện sách còn sẵn.`,
   },
   {
     keywords: ['công nghệ thông tin', 'cntt', 'lập trình', 'python', 'java', 'web'],
@@ -102,7 +102,7 @@ export const FAQ_DATA = [
 - 📗 **Cấu trúc dữ liệu và giải thuật** – Nền tảng cốt lõi cho kỹ sư phần mềm.
 - 📙 **Lập trình Hướng đối tượng Java / Spring Boot**.
 
-💡 Bạn có thể bấm **\`Ctrl + K\`** hoặc vào mục **Danh mục sách** chọn ngành **CÔNG NGHỆ THÔNG TIN** để xem chi tiết và thêm vào giỏ mượn nhé!`,
+💡 Bạn có thể bấm **\`Ctrl + K\`** hoặc vào mục **Kho sách giáo trình** chọn ngành **CÔNG NGHỆ THÔNG TIN** để xem chi tiết và thêm vào giỏ mượn nhé!`,
   },
 ];
 
