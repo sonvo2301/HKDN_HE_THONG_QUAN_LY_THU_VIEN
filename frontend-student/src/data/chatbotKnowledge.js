@@ -113,14 +113,34 @@ export const FAQ_DATA = [
  */
 export function findInstantAnswer(query) {
   if (!query || typeof query !== 'string') return null;
-  const normalized = query.toLowerCase().trim();
+  const normalize = (text) =>
+    text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/[^a-z0-9+\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const normalized = normalize(query);
+  let bestMatch = null;
+  let bestScore = 0;
 
   for (const item of FAQ_DATA) {
-    const isMatched = item.keywords.some((kw) => normalized.includes(kw));
-    if (isMatched) {
-      return item.answer;
+    let score = 0;
+    for (const keyword of item.keywords) {
+      const normalizedKeyword = normalize(keyword);
+      if (normalizedKeyword && normalized.includes(normalizedKeyword)) {
+        score += normalizedKeyword.split(/\s+/).length;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestMatch = item;
     }
   }
 
-  return null;
+  return bestScore >= 1 ? bestMatch.answer : null;
 }

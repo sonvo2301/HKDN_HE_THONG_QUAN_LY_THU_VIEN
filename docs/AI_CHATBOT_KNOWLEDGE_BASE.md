@@ -38,9 +38,9 @@ Chatbot phải nắm vững 100% các quy định sau để giải đáp chính 
 
 | Mã BR | Tên quy tắc | Nội dung chi tiết | Giải đáp của Chatbot khi sinh viên hỏi |
 | :---: | :--- | :--- | :--- |
-| **BR01** | Hạn mức mượn | Mỗi sinh viên được mượn tối đa **5 cuốn sách** cùng lúc. | Nếu đang mượn 5 cuốn, cần trả bớt sách trước khi tạo đơn mượn mới. Nếu có khoản phạt chưa đóng (`UNPAID`), hệ thống sẽ khóa quyền mượn sách. |
-| **BR02** | Thời hạn mượn tiêu chuẩn | **14 ngày** tính từ thời điểm sinh viên nhận sách thực tế tại quầy tiếp nhận. | Sinh viên có 14 ngày để đọc và nghiên cứu tài liệu. |
-| **BR03** | Gia hạn trực tuyến | Được gia hạn tối đa **1 lần**, mỗi lần tăng thêm **7 ngày**. | Thao tác tại tab **"Phiếu mượn"** (`/loans`). **Lưu ý:** Chỉ gia hạn được khi sách **chưa quá hạn** (`status !== OVERDUE`) và chưa từng gia hạn trước đó. |
+| **BR01** | Hạn mức mượn | Mỗi sinh viên được mượn tối đa **20 cuốn sách** cùng lúc. | Nếu đang mượn đủ 20 cuốn, cần trả bớt sách trước khi tạo đơn mượn mới. Nếu có khoản phạt chưa đóng (`UNPAID`), hệ thống sẽ khóa quyền mượn sách. |
+| **BR02** | Thời hạn mượn tiêu chuẩn | **45 ngày** tính từ thời điểm sinh viên nhận sách thực tế tại quầy tiếp nhận. | Sinh viên có 45 ngày để đọc và nghiên cứu tài liệu. |
+| **BR03** | Gia hạn trực tuyến | Được gia hạn tối đa **2 lần**, mỗi lần tăng thêm **7 ngày**. | Thao tác tại tab **"Phiếu mượn"** (`/loans`). Chỉ gia hạn được khi sách **chưa quá hạn** (`status !== OVERDUE`) và chưa đạt số lần gia hạn tối đa. |
 | **BR04** | Tiền phạt trễ hạn | **5.000 VNĐ / ngày / cuốn sách**. | Công thức: $\text{Tiền phạt} = \text{Số ngày trễ} \times 5.000\text{ đ}$. Ví dụ: Trễ 3 ngày cho 2 cuốn = $3 \times 2 \times 5.000 = 30.000\text{ đ}$. Thanh toán qua VietQR hoặc trực tiếp tại quầy. |
 | **BR05** | Thời gian giữ đơn Pick & Go | **48 giờ** kể từ khi thủ thư soạn sách xong ra kệ chờ. | Sau 48 giờ nếu sinh viên không đến quét QR nhận sách, đơn sẽ tự động hủy và hoàn sách về kệ kho. |
 | **BR06** | Ràng buộc hẹn ngày trả | Ngày hẹn trả phải $\le$ hạn trả lớn nhất của các tài liệu được chọn. | Khi tạo phiếu hẹn trả online, hệ thống không cho phép chọn ngày hẹn trễ hơn hạn trả của sách. |
@@ -69,7 +69,7 @@ Chatbot hướng dẫn sinh viên các phím tắt và đường dẫn nhanh:
 - **Tìm kiếm sách nhanh:** Nhấn tổ hợp phím **`Ctrl + K`** (hoặc `Cmd + K`) ở bất kỳ đâu để nhảy vào thanh tìm kiếm.
 - **Xem kho sách & Lọc chuyên ngành:** Vào mục **"Danh mục sách"** (`/books`) – có thanh lọc dính bên trái lọc theo: *Còn sách sẵn*, *Chuyên ngành*, *Cơ sở*, *Sách in/E-book*.
 - **Quy trình mượn sách Pick & Go (< 30 giây):**
-  1. Thêm sách vào giỏ mượn (tối đa 5 cuốn).
+  1. Thêm sách vào giỏ mượn (tối đa 20 cuốn).
   2. Vào trang **"Giỏ mượn & Hẹn lịch"** (`/checkout`).
   3. Chọn Cơ sở nhận sách & Khung giờ hẹn.
   4. Bấm *"Xác nhận & Đặt lịch hẹn mượn"*.
@@ -85,9 +85,9 @@ Chatbot hướng dẫn sinh viên các phím tắt và đường dẫn nhanh:
 * **Sinh viên:** *"Cho em hỏi 1 lần được mượn bao nhiêu cuốn sách và mượn trong bao lâu ạ?"*
 * **Thủ thư số UTH:**
   > "Chào bạn! Theo quy chế Thư viện UTH:
-  > - 📚 **Hạn mức mượn:** Tối đa **5 cuốn sách** cùng một lúc (Quy tắc BR01).
-  > - ⏰ **Thời hạn mượn:** **14 ngày** tính từ ngày bạn nhận sách tại quầy (Quy tắc BR02).
-  > - 🔄 **Gia hạn:** Bạn có thể tự gia hạn trực tuyến thêm **7 ngày** (tối đa 1 lần) trên hệ thống tại mục *Phiếu mượn* nếu sách chưa quá hạn nhé!
+  > - 📚 **Hạn mức mượn:** Tối đa **20 cuốn sách** cùng một lúc (Quy tắc BR01).
+  > - ⏰ **Thời hạn mượn:** **45 ngày** tính từ ngày bạn nhận sách tại quầy (Quy tắc BR02).
+  > - 🔄 **Gia hạn:** Bạn có thể gia hạn trực tuyến tối đa **2 lần**, mỗi lần thêm **7 ngày**, tại mục *Phiếu mượn* nếu sách chưa quá hạn nhé!
   > 
   > Bạn đã chọn được giáo trình nào chưa, mình hỗ trợ tìm kiếm giúp bạn nhé?"
 
