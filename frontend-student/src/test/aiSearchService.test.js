@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+  UTH_CATEGORIES,
   removeVietnameseAccents,
   levenshteinDistance,
   isTokenMatch,
   matchBookSmart,
+  normalizeUthCategory,
+  extractCleanSearchTerms,
   expandQueryWithAI,
 } from '../services/aiSearchService';
 
@@ -12,8 +15,10 @@ describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)',
     id: 1,
     title: 'Lập trình Python từ cơ bản đến nâng cao',
     author: 'Nguyễn Văn A',
-    code: 'CNTT-PY-001',
-    category: 'CÔNG NGHỆ THÔNG TIN',
+    documentCode: 'UTH-CNTT-001',
+    category: 'Công nghệ thông tin',
+    shelfLocation: 'A1',
+    documentType: 'Giáo trình chính',
     description: 'Giáo trình toàn diện về ngôn ngữ lập trình Python và cấu trúc dữ liệu',
     availableQuantity: 4,
   };
@@ -23,7 +28,7 @@ describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)',
     title: 'Kinh tế học vi mô ứng dụng',
     author: 'Trần Thị B',
     code: 'KT-VM-002',
-    category: 'KINH TẾ',
+    category: 'Kinh tế vận tải & Khai thác vận tải',
     description: 'Phân tích hành vi người tiêu dùng và thị trường cạnh tranh',
     availableQuantity: 3,
   };
@@ -39,7 +44,7 @@ describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)',
   describe('2. Khoảng cách Damerau-Levenshtein (levenshteinDistance)', () => {
     it('tính đúng khoảng cách chỉnh sửa giữa 2 từ', () => {
       expect(levenshteinDistance('python', 'python')).toBe(0);
-      expect(levenshteinDistance('python', 'phyton')).toBe(2); // Xóa 'h' & chèn 'h' sau 't' = 2 thao tác
+      expect(levenshteinDistance('python', 'phyton')).toBe(2);
       expect(levenshteinDistance('logistics', 'logictis')).toBe(2);
     });
   });
@@ -57,6 +62,12 @@ describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)',
       const result = matchBookSmart(sampleBook, 'lap trinh python');
       expect(result.matched).toBe(true);
       expect(result.score).toBeGreaterThan(60);
+    });
+
+    it('khớp mã tài liệu backend documentCode (UTH-CNTT-001)', () => {
+      const result = matchBookSmart(sampleBook, 'UTH-CNTT-001');
+      expect(result.matched).toBe(true);
+      expect(result.score).toBeGreaterThanOrEqual(90);
     });
 
     it('khớp chính xác khi người dùng gõ sai chính tả (phyton)', () => {
@@ -81,11 +92,26 @@ describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)',
     });
   });
 
-  describe('5. Mở rộng câu truy vấn bằng AI (expandQueryWithAI)', () => {
-    it('suy diễn ý định khi tìm "sách làm web"', async () => {
+  describe('5. Đồng bộ 12 chuyên ngành UTH & Rút trích từ khóa sạch', () => {
+    it('chuẩn hóa đúng các tên chuyên ngành cũ và mới về 12 chuyên ngành UTH', () => {
+      expect(UTH_CATEGORIES).toHaveLength(12);
+      expect(normalizeUthCategory('CÔNG NGHỆ THÔNG TIN')).toBe('Công nghệ thông tin');
+      expect(normalizeUthCategory('LOGISTICS & VẬN TẢI')).toBe('Logistics & Quản lý chuỗi cung ứng');
+      expect(normalizeUthCategory('KINH TẾ')).toBe('Kinh tế vận tải & Khai thác vận tải');
+      expect(normalizeUthCategory('NGOẠI NGỮ')).toBe('Ngoại ngữ & Kỹ năng xã hội');
+      expect(normalizeUthCategory('Kỹ thuật điện, Điện tử & Tự động hóa')).toBe('Kỹ thuật điện, Điện tử & Tự động hóa');
+    });
+
+    it('rút trích từ khóa sạch bỏ từ dừng hội thoại tiếng Việt', () => {
+      expect(extractCleanSearchTerms('Tìm giúp mình giáo trình lập trình Python nhé')).toBe('lap trinh python');
+    });
+  });
+
+  describe('6. Mở rộng câu truy vấn bằng AI (expandQueryWithAI)', () => {
+    it('suy diễn ý định khi tìm "sách làm web" đúng chuyên ngành UTH mới', async () => {
       const aiResult = await expandQueryWithAI('sach hoc lam web cho nguoi moi');
       expect(aiResult.success).toBe(true);
-      expect(aiResult.category).toBe('CÔNG NGHỆ THÔNG TIN');
+      expect(aiResult.category).toBe('Công nghệ thông tin');
       expect(aiResult.keywords.some((k) => k.toLowerCase().includes('web') || k.toLowerCase().includes('html'))).toBe(true);
     });
 
@@ -93,6 +119,23 @@ describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)',
       const aiResult = await expandQueryWithAI('phyton');
       expect(aiResult.success).toBe(true);
       expect(aiResult.correctedQuery.toLowerCase()).toContain('python');
+    });
+
+    it('nhận diện các chuyên ngành UTH mới (Điện, Cơ khí, Cầu đường, Hàng hải, Môi trường)', async () => {
+      const dien = await expandQueryWithAI('tu dong hoa plc');
+      expect(dien.category).toBe('Kỹ thuật điện, Điện tử & Tự động hóa');
+
+      const cokhi = await expandQueryWithAI('thiet ke o to bang catia');
+      expect(cokhi.category).toBe('Kỹ thuật cơ khí & Ô tô - Tàu thủy');
+
+      const cauduong = await expandQueryWithAI('xay dung cau duong');
+      expect(cauduong.category).toBe('Công trình giao thông & Xây dựng');
+
+      const hanghai = await expandQueryWithAI('an toan hang hai');
+      expect(hanghai.category).toBe('Hàng hải & Khoa học hàng hải');
+
+      const moitruong = await expandQueryWithAI('xu ly nuoc thai moi truong');
+      expect(moitruong.category).toBe('Kỹ thuật & Quản lý môi trường');
     });
   });
 });

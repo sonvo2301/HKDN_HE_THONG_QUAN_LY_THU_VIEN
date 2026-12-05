@@ -16,7 +16,7 @@ import BookCard from '../common/BookCard';
 import FilterSidebarPC from '../responsive/FilterSidebarPC';
 import defaultMockBooks from '../../mockPCBooks.json';
 import bookApi from '../../services/bookApi';
-import { matchBookSmart, expandQueryWithAI } from '../../services/aiSearchService';
+import { matchBookSmart, expandQueryWithAI, normalizeUthCategory } from '../../services/aiSearchService';
 
 /**
  * Component Skeleton Loader hiển thị khung xương khi tải dữ liệu từ API (Session 18 - TV3)
@@ -319,7 +319,11 @@ export default function BookListPage({
         };
       })
       .filter((book) => {
-        const matchCategory = selectedCategory === 'ALL' || book.category === selectedCategory;
+        const normalizedSel = normalizeUthCategory(selectedCategory);
+        const matchCategory =
+          selectedCategory === 'ALL' ||
+          String(book.category || '').toLowerCase() === String(selectedCategory || '').toLowerCase() ||
+          (normalizedSel !== 'ALL' && normalizeUthCategory(book.category) === normalizedSel);
         const matchType =
           selectedType === 'ALL' || (book.documentType || book.type) === selectedType;
         const matchAvailable = !onlyAvailable || (book.availableQuantity || 0) > 0;

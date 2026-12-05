@@ -1,14 +1,20 @@
 import mockBooks from '../mockPCBooks.json';
 import bookApi from './bookApi';
 import borrowApi from './borrowApi';
+import returnApi from './returnApi';
 import campusesData from '../data/campusesData';
 import { SYSTEM_PROMPT, findInstantAnswer } from '../data/chatbotKnowledge';
 import { getAuthenticatedStudent } from '../utils/studentSession';
-import { matchBookSmart, removeVietnameseAccents } from './aiSearchService';
+import {
+  detectSearchIntent,
+  extractCleanSearchTerms,
+  matchBookSmart,
+  normalizeUthCategory,
+  removeVietnameseAccents,
+} from './aiSearchService';
 
 /**
- * Service kết nối Chatbot AI với Google Gemini API (Giai đoạn 2)
- * Model: gemini-3.5-flash-lite (tốc độ cao, tối ưu chi phí, hiểu tiếng Việt xuất sắc)
+ * Service kết nối Chatbot AI với Google Gemini API & Dữ liệu thực tế Thư viện UTH
  */
 
 export const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
@@ -16,19 +22,41 @@ const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const getGeminiEndpoint = () =>
   `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
 
-async function loadCatalogContextBooks(userMessage = '') {
-  try {
-    const res = await bookApi.getBooks({ size: 50 });
-    if (res && Array.isArray(res.content) && res.content.length > 0 && !res.isFallback) {
-      const ranked = rankCatalogBooks(res.content, userMessage);
-      return ranked.slice(0, 25);
-    }
-    const rankedMock = rankCatalogBooks(mockBooks, userMessage);
-    return rankedMock.slice(0, 25);
-  } catch {
-    // Fallback gracefully to bundled catalog when backend is unavailable
+const SHELF_GUIDE = [
+  'Tầng 1: A1 (Công nghệ thông tin) · A2 (Kỹ thuật điện, Điện tử & Tự động hóa) · A3 (Kỹ thuật cơ khí & Ô tô - Tàu thủy)',
+  'Tầng 2: B1 (Logistics & Quản lý chuỗi cung ứng) · B2 (Kinh tế vận tải & Khai thác vận tải) · B3 (Hàng hải & Khoa học hàng hải)',
+  'Tầng 3: C1 (Công trình giao thông & Xây dựng) · C2 (Kinh tế xây dựng & Quản lý dự án) · C3 (Kỹ thuật & Quản lý môi trường)',
+  'Tầng 4: D1 (Khoa học cơ bản & Tài liệu khác) · D2 (Ngoại ngữ & Kỹ năng xã hội) · D3 (Lý luận chính trị & Pháp luật)',
+];
+
+let cachedFilterStats = null;
+let cachedFilterStatsAt = 0;
+const STATS_CACHE_TTL_MS = 60_000;
+
+export function clearChatServiceCache() {
+  cachedFilterStats = null;
+  cachedFilterStatsAt = 0;
+}
+
+async function loadFilterStatsSafe() {
+  const now = Date.now();
+  if (cachedFilterStats && now - cachedFilterStatsAt < STATS_CACHE_TTL_MS) {
+    return cachedFilterStats;
   }
-  return rankCatalogBooks(mockBooks, userMessage).slice(0, 25);
+  if (typeof bookApi?.getFilterStats !== 'function') {
+    return null;
+  }
+  try {
+    const stats = await bookApi.getFilterStats();
+    if (stats && Array.isArray(stats.categories) && stats.categories.length > 0) {
+      cachedFilterStats = stats;
+      cachedFilterStatsAt = now;
+      return stats;
+    }
+  } catch {
+    // Bỏ qua nếu backend chưa sẵn sàng
+  }
+  return null;
 }
 
 function rankCatalogBooks(catalogBooks, query) {
@@ -41,17 +69,129 @@ function rankCatalogBooks(catalogBooks, query) {
     .map(({ book }) => book);
 }
 
+function filterMockCatalog(query, category) {
+  let pool = [...mockBooks];
+  if (category && category !== 'ALL') {
+    const targetNorm = normalizeUthCategory(category);
+    const byCat = pool.filter((b) => {
+      const bookCatNorm = normalizeUthCategory(b.category);
+      return (
+        String(b.category || '').toLowerCase() === category.toLowerCase() ||
+        (targetNorm !== 'ALL' && bookCatNorm === targetNorm)
+      );
+    });
+    if (byCat.length > 0) pool = byCat;
+  }
+  return rankCatalogBooks(pool, query).slice(0, 25);
+}
+
+function formatCampusStockSummary(book) {
+  const cs1 = book.cs1Quantity ?? book.campusStock?.CS1;
+  const cs2 = book.cs2Quantity ?? book.campusStock?.CS2;
+  const cs3 = book.cs3Quantity ?? book.campusStock?.CS3;
+  if (cs1 !== undefined || cs2 !== undefined || cs3 !== undefined) {
+    return `CS1: ${cs1 ?? 0}, CS2: ${cs2 ?? 0}, CS3: ${cs3 ?? 0}`;
+  }
+  return book.campus || book.campusCode || 'CS1';
+}
+
+function formatShelfDisplay(book) {
+  const shelf = book.shelfLocation || book.location || 'A1';
+  return String(shelf).toLowerCase().includes('kệ') ? shelf : `Kệ ${shelf}`;
+}
+
+async function loadCatalogContextBooks(userMessage = '', studentMajor = null) {
+  const intent = detectSearchIntent(userMessage);
+  const cleanTerms = extractCleanSearchTerms(userMessage);
+  const normalizedMsg = removeVietnameseAccents(userMessage);
+  const wantsRecommendation = /(goi y|de xuat|nen doc|chuyen nganh)/.test(normalizedMsg);
+
+  const detectedCategory = intent.category !== 'ALL' ? intent.category : null;
+  const categoryKeyword = detectedCategory ? removeVietnameseAccents(detectedCategory) : '';
+  // Tránh truyền tên ngành làm search string khi đã lọc theo category (tránh 0 kết quả ở LIKE title/author)
+  const effectiveSearch =
+    cleanTerms && (!categoryKeyword || !categoryKeyword.includes(cleanTerms))
+      ? cleanTerms
+      : undefined;
+
+  try {
+    // 1. Nếu sinh viên xin gợi ý sách -> ưu tiên gọi /api/books/recommended
+    if (wantsRecommendation && typeof bookApi?.getRecommendedBooks === 'function') {
+      const recRes = await bookApi.getRecommendedBooks({
+        category: detectedCategory || studentMajor || undefined,
+        size: 8,
+      });
+      if (recRes && Array.isArray(recRes.content) && recRes.content.length > 0 && !recRes.isFallback) {
+        return recRes.content;
+      }
+    }
+
+    // 2. Truy vấn trực tiếp backend theo search + category
+    if (effectiveSearch || detectedCategory) {
+      const res = await bookApi.getBooks({
+        search: effectiveSearch,
+        category: detectedCategory || 'ALL',
+        size: 25,
+      });
+      if (res && Array.isArray(res.content) && res.content.length > 0 && !res.isFallback) {
+        return rankCatalogBooks(res.content, cleanTerms || userMessage).slice(0, 25);
+      }
+
+      // Retry nới lỏng: chỉ theo chuyên ngành hoặc từ khóa đầu tiên nếu kết hợp quá chặt
+      if (res && !res.isFallback && res.content?.length === 0) {
+        if (detectedCategory) {
+          const catRes = await bookApi.getBooks({ category: detectedCategory, size: 25 });
+          if (catRes && Array.isArray(catRes.content) && catRes.content.length > 0 && !catRes.isFallback) {
+            return rankCatalogBooks(catRes.content, cleanTerms || userMessage).slice(0, 25);
+          }
+        }
+        if (intent.keywords?.length > 0) {
+          const kwRes = await bookApi.getBooks({ search: intent.keywords[0], size: 25 });
+          if (kwRes && Array.isArray(kwRes.content) && kwRes.content.length > 0 && !kwRes.isFallback) {
+            return rankCatalogBooks(kwRes.content, userMessage).slice(0, 25);
+          }
+        }
+      }
+    }
+
+    // 3. Truy vấn chung khi không có từ khóa sách cụ thể
+    const defaultRes = await bookApi.getBooks({ size: 25 });
+    if (defaultRes && Array.isArray(defaultRes.content) && defaultRes.content.length > 0 && !defaultRes.isFallback) {
+      return rankCatalogBooks(defaultRes.content, userMessage).slice(0, 25);
+    }
+  } catch {
+    // Fallback gracefully to bundled catalog when backend is unavailable
+  }
+
+  return filterMockCatalog(cleanTerms || userMessage, detectedCategory);
+}
+
 async function loadPersonalContext() {
   const student = getAuthenticatedStudent();
   if (!student) return null;
 
-  const [loans, fines, eligibility] = await Promise.all([
-    borrowApi.getMyLoans(),
-    borrowApi.getMyFines(),
-    borrowApi.checkStudentBorrowEligibility({ addingCount: 0 }),
+  const [loans, orders, fines, eligibility, returnTickets, recommended] = await Promise.all([
+    borrowApi.getMyLoans().catch(() => []),
+    typeof borrowApi.getMyOrders === 'function' ? borrowApi.getMyOrders().catch(() => []) : Promise.resolve([]),
+    borrowApi.getMyFines().catch(() => []),
+    borrowApi.checkStudentBorrowEligibility({ addingCount: 0 }).catch(() => null),
+    typeof returnApi?.getMyReturnTickets === 'function'
+      ? returnApi.getMyReturnTickets().catch(() => [])
+      : Promise.resolve([]),
+    typeof bookApi?.getRecommendedBooks === 'function'
+      ? bookApi.getRecommendedBooks({ size: 4 }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
-  return { student, loans, fines, eligibility };
+  return {
+    student,
+    loans: Array.isArray(loans) ? loans : [],
+    orders: Array.isArray(orders) ? orders : [],
+    fines: Array.isArray(fines) ? fines : [],
+    eligibility,
+    returnTickets: Array.isArray(returnTickets) ? returnTickets : [],
+    recommended: Array.isArray(recommended?.content) ? recommended.content : [],
+  };
 }
 
 function formatDateVi(value) {
@@ -64,46 +204,89 @@ function formatDateVi(value) {
 function buildPersonalContext(personalContext) {
   if (!personalContext) return '';
 
-  const { student, loans = [], fines = [], eligibility } = personalContext;
+  const {
+    student,
+    loans = [],
+    orders = [],
+    fines = [],
+    eligibility,
+    returnTickets = [],
+    recommended = [],
+  } = personalContext;
+
   const activeLoans = loans.slice(0, 20).map((loan) => {
     const title = loan.title || loan.bookTitle || 'Tài liệu UTH';
     const dueDate = loan.dueDate || loan.dueTimestamp;
     const renewCount = loan.renewalCount ?? loan.renewCount ?? 0;
     const status = loan.status || 'BORROWING';
-    return `- ${title} | Mã: ${loan.code || loan.documentCode || loan.id || '—'} | Hạn: ${formatDateVi(dueDate)} | Trạng thái: ${status} | Đã gia hạn: ${renewCount}/2`;
+    const refCode = loan.code || loan.documentCode || loan.orderCode || loan.borrowDetailId || loan.id || '—';
+    const renewHint = loan.canRenew === false ? 'Không thể gia hạn online' : `Đã gia hạn: ${renewCount}/2`;
+    return `- ${title} | Mã: ${refCode} | Hạn: ${formatDateVi(dueDate)} | Trạng thái: ${status} | ${renewHint}`;
   });
+
+  const pendingOrders = orders
+    .filter((o) => ['NEW', 'PROCESSING', 'READY_FOR_PICKUP'].includes(o.status))
+    .slice(0, 10)
+    .map(
+      (o) =>
+        `- Đơn ${o.orderCode || o.id} | Trạng thái: ${o.status} | Ngày hẹn lấy: ${formatDateVi(o.pickupDate)}${o.note ? ` | Ghi chú: ${o.note}` : ''}`
+    );
+
+  const pendingReturns = returnTickets
+    .filter((t) => t.status === 'PENDING_RETURN')
+    .slice(0, 10)
+    .map(
+      (t) =>
+        `- Phiếu trả ${t.ticketCode || t.id} | Ngày hẹn trả: ${formatDateVi(t.scheduledReturnDate)} | Trạng thái: ${t.status}`
+    );
+
   const unpaidFines = fines
     .filter((fine) => fine.status === 'UNPAID')
     .slice(0, 10)
-    .map((fine) => `- ${Number(fine.totalAmount ?? fine.amount ?? 0).toLocaleString('vi-VN')} đ (${fine.reason || fine.description || 'Tiền phạt trễ hạn'})`);
+    .map(
+      (fine) =>
+        `- ${fine.fineCode ? `[${fine.fineCode}] ` : ''}${Number(fine.totalAmount ?? fine.amount ?? 0).toLocaleString('vi-VN')} đ (${fine.note || fine.reason || fine.description || 'Tiền phạt trễ hạn'})`
+    );
+
+  const recLines = recommended
+    .slice(0, 4)
+    .map((b) => `- "${b.title}" (${b.category || 'UTH'}, ${formatShelfDisplay(b)}, Còn ${b.availableQuantity ?? 0} cuốn)`);
 
   return `
-3. NGỮ CẢNH CÁ NHÂN CỦA SINH VIÊN ĐANG ĐĂNG NHẬP:
+4. NGỮ CẢNH CÁ NHÂN CỦA SINH VIÊN ĐANG ĐĂNG NHẬP:
 - Họ tên: ${student.fullName || 'Sinh viên UTH'}
 - MSSV: ${student.studentId || 'Chưa rõ'}
-- Ngành: ${student.major || 'Chưa cập nhật'}
-- Số sách đang mượn: ${eligibility?.activeBorrowCount ?? activeLoans.length}/20
+- Chuyên ngành: ${student.major || 'Chưa cập nhật'}
+- Số sách đang mượn/giữ: ${eligibility?.activeBorrowCount ?? activeLoans.length}/20
 - Hạn mức còn lại: ${eligibility?.remainingQuota ?? Math.max(0, 20 - activeLoans.length)} cuốn
 - Tình trạng quyền mượn: ${eligibility?.eligible ? 'Đủ điều kiện' : (eligibility?.reason || 'Cần kiểm tra')}
 - Sách đang mượn:
 ${activeLoans.length ? activeLoans.join('\n') : '- Không có sách đang mượn'}
+- Đơn đặt mượn Pick & Go đang chờ xử lý:
+${pendingOrders.length ? pendingOrders.join('\n') : '- Không có đơn chờ nhận'}
+- Phiếu hẹn trả sách đang chờ đối soát:
+${pendingReturns.length ? pendingReturns.join('\n') : '- Không có phiếu hẹn trả đang chờ'}
 - Khoản phạt chưa thanh toán:
 ${unpaidFines.length ? unpaidFines.join('\n') : '- Không có nợ phạt'}
+${recLines.length ? `- Gợi ý sách theo chuyên ngành của sinh viên:\n${recLines.join('\n')}` : ''}
 
-Khi sinh viên hỏi về "sách của tôi", "đang mượn", "gia hạn", "hạn trả" hoặc "tiền phạt", hãy dùng đúng dữ liệu cá nhân ở trên. Không bịa số liệu nếu dữ liệu không có.
+Khi sinh viên hỏi về "sách của tôi", "đang mượn", "đơn đặt", "phiếu trả", "gia hạn", "hạn trả" hoặc "tiền phạt", hãy dùng đúng dữ liệu cá nhân ở trên. Không bịa số liệu nếu dữ liệu không có.
 `.trim();
 }
 
 /**
- * Chuẩn bị ngữ cảnh tóm tắt kho sách và cơ sở để đưa vào System Instruction (RAG gọn nhẹ)
+ * Chuẩn bị ngữ cảnh tóm tắt kho sách, thống kê và 3 cơ sở để đưa vào System Instruction
  */
-function buildLibraryContext(catalogBooks = mockBooks, personalContext = null) {
+function buildLibraryContext(catalogBooks = mockBooks, personalContext = null, filterStats = null) {
   const booksSummary = catalogBooks
     .slice(0, 25)
-    .map(
-      (b) =>
-        `- [Mã: ${b.code}] "${b.title}" (Tác giả: ${b.author}, Ngành: ${b.category}, Còn: ${b.availableQuantity}/${b.quantity} cuốn, Vị trí: ${b.location})`
-    )
+    .map((b) => {
+      const code = b.code || b.documentCode || `UTH-${b.id}`;
+      const docType = b.documentType || b.type || 'Giáo trình chính';
+      const total = b.totalQuantity ?? b.quantity ?? b.availableQuantity ?? 0;
+      const avail = b.availableQuantity ?? 0;
+      return `- [Mã: ${code}] "${b.title}" | Tác giả: ${b.author} | Ngành: ${b.category} | Loại: ${docType} | ${formatShelfDisplay(b)} | Còn: ${avail}/${total} cuốn (${formatCampusStockSummary(b)})`;
+    })
     .join('\n');
 
   const campusesSummary = campusesData
@@ -113,26 +296,186 @@ function buildLibraryContext(catalogBooks = mockBooks, personalContext = null) {
     )
     .join('\n');
 
+  let statsSummary = 'Kho thư viện UTH có 12 nhóm chuyên ngành (Kệ A1–D3) và 3 hình thức tài liệu (Giáo trình chính, Sách tham khảo, Sách chuyên ngành).';
+  if (filterStats) {
+    const catStats = (filterStats.categories || [])
+      .map((c) => `${c.category} (${c.count ?? '?'} đầu sách)`)
+      .join(', ');
+    const docTypes = (filterStats.documentTypes || [])
+      .map((t) => `${t.label || t.key}${t.count !== undefined ? ` (${t.count})` : ''}`)
+      .join(', ');
+    const campusStats = (filterStats.campuses || [])
+      .map((c) => `${c.label || c.key}${c.count !== undefined ? ` (${c.count} đầu sách còn sẵn)` : ''}`)
+      .join(', ');
+    statsSummary = [
+      filterStats.totalBooks ? `- Tổng số đầu sách trên hệ thống: ${filterStats.totalBooks} đầu sách` : null,
+      catStats ? `- Phân bổ chuyên ngành: ${catStats}` : null,
+      docTypes ? `- Hình thức tài liệu: ${docTypes}` : null,
+      campusStats ? `- Tồn kho theo cơ sở: ${campusStats}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
   const personalSummary = buildPersonalContext(personalContext);
 
   return `
 DƯỚI ĐÂY LÀ DỮ LIỆU THỰC TẾ TRONG HỆ THỐNG THƯ VIỆN UTH:
 
-1. DANH MỤC GIÁO TRÌNH TIÊU BIỂU ĐANG CÓ TRÊN KỆ:
-${booksSummary}
+1. TỔNG QUAN KHO SÁCH & SƠ ĐỒ 12 KỆ A1–D3:
+${statsSummary}
+${SHELF_GUIDE.map((s) => `- ${s}`).join('\n')}
 
-2. DANH SÁCH 3 CƠ SỞ ĐÀO TẠO UTH:
+2. DANH MỤC TÀI LIỆU PHÙ HỢP TRONG KHO:
+${booksSummary || '- Chưa có dữ liệu sách phù hợp truy vấn'}
+
+3. DANH SÁCH 3 CƠ SỞ ĐÀO TẠO UTH:
 ${campusesSummary}
 
 ${personalSummary}
 
 HƯỚNG DẪN BỔ SUNG:
-- Khi sinh viên hỏi về một ngành học hoặc chủ đề chung (ví dụ: 'sách kinh tế', 'sách cntt', 'sách logistics'), hãy tra cứu danh mục sách UTH ở trên, liệt kê đầy đủ từng cuốn sách phù hợp (gồm: Tên sách, Tác giả, Mã sách, Vị trí kệ và Số lượng còn sẵn).
-- Khi sinh viên hỏi về một cuốn sách cụ thể, nếu có trong danh sách trên, hãy trích dẫn đúng Tên, Tác giả, Vị trí kệ và số lượng còn sẵn.
+- Khi sinh viên hỏi về một ngành học hoặc chủ đề, hãy tra cứu danh mục sách UTH ở mục 2, liệt kê rõ Tên sách, Tác giả, Mã sách, Hình thức tài liệu, Vị trí kệ và Số lượng còn sẵn (kèm CS1/CS2/CS3 nếu có).
 - Luôn hoàn thành trọn vẹn câu trả lời, không dừng lửng giữa chừng.
-- Nếu sinh viên hỏi về mượn sách, hãy nhắc đến quy tắc BR01 (tối đa 20 cuốn), BR02 (45 ngày), BR03 (gia hạn tối đa 2 lần, mỗi lần +7 ngày tại /loans), BR04 (phạt trễ 5.000đ/ngày/cuốn).
-- Hướng dẫn sinh viên dùng phím tắt Ctrl+K để tra cứu toàn bộ kho sách.
+- Tuân thủ đúng quy định: BR01 (tối đa 20 cuốn, khóa mượn nếu có nợ phạt UNPAID), BR02 (45 ngày), BR03 (gia hạn tối đa 2 lần, mỗi lần +7 ngày tại mục Sách đang mượn /loans), BR04 (phạt trễ 5.000đ/ngày/cuốn), BR05 (giữ đơn Pick & Go 48 giờ), BR06 (hẹn trả RT-...), BR07 (đối soát hư hại/mất sách), BR08 (phiên QR 30 phút).
+- Hướng dẫn sinh viên dùng phím tắt Ctrl+K hoặc vào mục Kho sách & Giáo trình (/books) để lọc theo 12 chuyên ngành, hình thức tài liệu và 3 cơ sở.
 `.trim();
+}
+
+function classifyQuery(userMessage = '') {
+  const normalized = removeVietnameseAccents(userMessage).toLowerCase();
+  const hasPossessivePersonal = /\b(cua toi|cua minh|cua em|tai khoan|ho so)\b/.test(normalized);
+  const isGeneralPolicy =
+    /(quy dinh|cach|huong dan|bao nhieu|cong thuc|br0[1-8]|tai sao|la gi)/.test(normalized) &&
+    !hasPossessivePersonal;
+
+  const isPersonalAccountQuery =
+    !isGeneralPolicy &&
+    (/(sach cua toi|sach cua minh|sach cua em|dang muon|han tra|don muon|don dat|phieu tra|phieu hen tra|no phat|bi phat|gia han|han muc|quyen muon)/.test(
+      normalized
+    ) ||
+      (hasPossessivePersonal && /(phieu|don|muon|tra|phat|han|sach)/.test(normalized)));
+
+  const isFineQuery = /(phat|no phat|tien phat|bi phat)/.test(normalized);
+  const isOrderQuery = /(don muon|don dat|pick & go|pick and go|ma qr nhan)/.test(normalized);
+  const isReturnTicketQuery = /(phieu tra|phieu hen tra|hen tra|rt-)/.test(normalized);
+  const isBookQuery =
+    /(sach|giao trinh|tai lieu|tim|goi y|de xuat|ke |chuyen nganh|tham khao)/.test(normalized) ||
+    detectSearchIntent(userMessage).matched;
+
+  return {
+    normalized,
+    isPersonalAccountQuery,
+    isFineQuery,
+    isOrderQuery,
+    isReturnTicketQuery,
+    isBookQuery,
+  };
+}
+
+function buildOfflinePersonalAnswer(personalContext, flags) {
+  if (!personalContext) {
+    return `🔐 Để mình kiểm tra sách đang mượn, đơn đặt Pick & Go, phiếu hẹn trả hoặc tiền phạt trên tài khoản của bạn, vui lòng **đăng nhập tài khoản sinh viên UTH** tại trang **Đăng nhập** (\`/login\`) trước nhé!`;
+  }
+
+  const { loans = [], orders = [], fines = [], eligibility, returnTickets = [] } = personalContext;
+  const unpaidFines = fines.filter((fine) => fine.status === 'UNPAID');
+  const pendingOrders = orders.filter((o) => ['NEW', 'PROCESSING', 'READY_FOR_PICKUP'].includes(o.status));
+  const pendingReturns = returnTickets.filter((t) => t.status === 'PENDING_RETURN');
+
+  if (flags.isFineQuery) {
+    const total = unpaidFines.reduce(
+      (sum, fine) => sum + (Number(fine.totalAmount ?? fine.amount ?? 0) || 0),
+      0
+    );
+    return unpaidFines.length
+      ? `⚠️ Tài khoản của bạn đang có **${unpaidFines.length} khoản phạt chưa thanh toán**, tổng **${total.toLocaleString('vi-VN')} đ**.\n\nBạn cần thanh toán nợ phạt tại quầy (tiền mặt hoặc VietQR) để mở khóa quyền mượn sách mới (BR01). Chi tiết xem tại mục **Lịch sử mượn trả** (\`/history\`).`
+      : `✅ Tài khoản của bạn hiện **không có khoản phạt chưa thanh toán**.\n\nBạn còn hạn mức mượn **${eligibility?.remainingQuota ?? Math.max(0, 20 - loans.length)}/20 cuốn** (BR01).`;
+  }
+
+  if (flags.isOrderQuery) {
+    if (pendingOrders.length === 0) {
+      return `⚡ Hiện tài khoản của bạn không có đơn đặt mượn Pick & Go nào đang chờ nhận.\n\nBạn có thể thêm giáo trình vào **Giỏ mượn** và hẹn lịch tại \`/checkout\` (hạn mức tối đa **20 cuốn**).`;
+    }
+    const orderLines = pendingOrders.slice(0, 6).map(
+      (o) =>
+        `- **${o.orderCode || `OD-${o.id}`}** — Trạng thái: \`${o.status}\` — Ngày hẹn: ${formatDateVi(o.pickupDate)}`
+    );
+    return `⚡ **Đơn đặt mượn Pick & Go đang chờ của bạn:**\n${orderLines.join('\n')}\n\n⏰ Lưu ý (BR05): Đơn sẵn sàng được giữ tại quầy tối đa **48 giờ**.`;
+  }
+
+  if (flags.isReturnTicketQuery) {
+    if (pendingReturns.length === 0) {
+      return `📦 Hiện bạn không có phiếu hẹn trả sách nào đang chờ đối soát.\n\nĐể tạo phiếu trả (\`RT-...\`), hãy vào mục **Sách đang mượn** (\`/loans\`), chọn sách và đặt ngày hẹn trả (BR06).`;
+    }
+    const ticketLines = pendingReturns.slice(0, 6).map(
+      (t) =>
+        `- **${t.ticketCode || `RT-${t.id}`}** — Ngày hẹn trả: ${formatDateVi(t.scheduledReturnDate)} — Trạng thái: \`${t.status}\``
+    );
+    return `📦 **Phiếu hẹn trả sách đang chờ của bạn:**\n${ticketLines.join('\n')}\n\nHãy mang sách và mã QR đến quầy để thủ thư đối soát hoàn tất trả.`;
+  }
+
+  if (loans.length === 0) {
+    const unpaidNotice =
+      unpaidFines.length > 0
+        ? `\n\n⚠️ Lưu ý: Bạn đang có **${unpaidFines.length} khoản phạt chưa thanh toán**, vui lòng hoàn tất tại \`/history\` trước khi đặt mượn mới.`
+        : '';
+    return `📚 Hiện tài khoản của bạn không có sách nào đang mượn.\n\nBạn còn hạn mức mượn tối đa **20 cuốn** trong **45 ngày** (BR01–BR02).${unpaidNotice}`;
+  }
+
+  const loanLines = loans.slice(0, 8).map((loan) => {
+    const title = loan.title || loan.bookTitle || 'Tài liệu UTH';
+    const dueDate = formatDateVi(loan.dueDate || loan.dueTimestamp);
+    const renewCount = loan.renewalCount ?? loan.renewCount ?? 0;
+    return `- **${title}** — hạn: ${dueDate} — đã gia hạn ${renewCount}/2 lần`;
+  });
+
+  const unpaidWarning =
+    unpaidFines.length > 0
+      ? `\n\n⚠️ Bạn đang có **${unpaidFines.length} khoản phạt chưa thanh toán** (\`UNPAID\`), hãy kiểm tra tại mục **Lịch sử mượn trả** (\`/history\`).`
+      : '';
+
+  return `📚 Bạn đang mượn **${loans.length}/20 cuốn**:\n${loanLines.join('\n')}\n\n🔄 Mỗi cuốn chưa quá hạn có thể gia hạn tối đa **2 lần**, mỗi lần **+7 ngày** tại mục **Sách đang mượn** (\`/loans\`).${unpaidWarning}`;
+}
+
+function buildOfflineBookSearchAnswer(userMessage, catalogBooks, personalContext) {
+  const cleanTerms = extractCleanSearchTerms(userMessage);
+  const intent = detectSearchIntent(userMessage);
+  const normalizedMsg = removeVietnameseAccents(userMessage);
+  const wantsRecommendation = /(goi y|de xuat|nen doc)/.test(normalizedMsg);
+
+  let matches = catalogBooks.filter((book) => {
+    if (intent.category !== 'ALL') {
+      const catNorm = normalizeUthCategory(book.category);
+      if (catNorm === intent.category || String(book.category || '').toLowerCase() === intent.category.toLowerCase()) {
+        return true;
+      }
+    }
+    return matchBookSmart(book, cleanTerms || userMessage).matched;
+  });
+
+  if (matches.length === 0 && wantsRecommendation && personalContext?.recommended?.length > 0) {
+    matches = personalContext.recommended;
+  }
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  const topBooks = matches.slice(0, 5);
+  const lines = topBooks.map((b) => {
+    const code = b.code || b.documentCode || `UTH-${b.id}`;
+    const docType = b.documentType || b.type || 'Giáo trình chính';
+    const avail = b.availableQuantity ?? 0;
+    return `- **${b.title}** (${b.author}) · Mã: \`${code}\` · ${docType} · ${formatShelfDisplay(b)} · Còn **${avail} cuốn** (${formatCampusStockSummary(b)})`;
+  });
+
+  const heading =
+    intent.category !== 'ALL'
+      ? `📚 **Tài liệu phù hợp ngành ${intent.category}:**`
+      : `📚 **Kết quả tra cứu trong kho sách UTH:**`;
+
+  return `${heading}\n${lines.join('\n')}\n\n💡 Bấm vào thẻ sách gợi ý bên dưới để xem chi tiết hoặc nhấn **Ctrl + K** để tìm thêm trong **Kho sách & Giáo trình** (\`/books\`).`;
 }
 
 /**
@@ -146,15 +489,19 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
     throw new Error('Tin nhắn không được để trống.');
   }
 
-  // 1. Nạp danh mục liên quan, thông tin cá nhân và chuẩn bị System Instruction
-  const [catalogBooks, personalContext] = await Promise.all([
-    loadCatalogContextBooks(userMessage),
-    loadPersonalContext(),
+  const personalContext = await loadPersonalContext();
+  const [catalogBooks, filterStats] = await Promise.all([
+    loadCatalogContextBooks(userMessage, personalContext?.student?.major || null),
+    loadFilterStatsSafe(),
   ]);
-  const fullSystemInstruction = `${SYSTEM_PROMPT}\n\n${buildLibraryContext(catalogBooks, personalContext)}`;
+
+  const fullSystemInstruction = `${SYSTEM_PROMPT}\n\n${buildLibraryContext(
+    catalogBooks,
+    personalContext,
+    filterStats
+  )}`;
 
   // Lọc lịch sử hội thoại: Bắt buộc lượt đầu tiên gửi lên Gemini phải là 'user'
-  // (Loại bỏ tin nhắn chào mừng ban đầu của model để tránh lỗi cắt cụt câu trả lời)
   const validHistory = [];
   let foundFirstUser = false;
   for (const item of conversationHistory) {
@@ -166,7 +513,6 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
     }
   }
 
-  // Lấy tối đa 8 lượt gần nhất và đảm bảo luân phiên user/model
   const recentHistory = validHistory.slice(-8);
   const contents = [];
   let lastRole = null;
@@ -185,9 +531,7 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
     }
   }
 
-  // Đính kèm tin nhắn mới nhất của user
   if (lastRole === 'user') {
-    // Nếu tin trước đó cũng là user thì gộp lại hoặc thay thế
     contents[contents.length - 1] = {
       role: 'user',
       parts: [{ text: userMessage.trim() }],
@@ -212,8 +556,12 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
   };
 
   try {
+    if (!GEMINI_API_KEY) {
+      throw new Error('Chưa cấu hình VITE_GEMINI_API_KEY');
+    }
+
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s timeout
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
     let response;
     try {
       response = await fetch(getGeminiEndpoint(), {
@@ -244,7 +592,6 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       throw new Error('Mô hình không trả về nội dung.');
     }
 
-    // Tìm các sách liên quan được nhắc tới trong câu trả lời
     const matchedBooks = extractRelatedBooks(replyText, userMessage, catalogBooks);
 
     return {
@@ -253,50 +600,29 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       isFallback: false,
     };
   } catch (error) {
-    console.error('Lỗi khi gọi Gemini API, chuyển sang chế độ dự phòng Offline:', error);
+    console.warn('Chuyển sang chế độ trợ lý cục bộ (Fallback):', error.message);
 
-    // Cơ chế Fallback: Tìm câu trả lời tức thì từ FAQ Knowledge Base
-    const normalizedQuery = removeVietnameseAccents(userMessage).toLowerCase();
-    const personalQuery =
-      normalizedQuery.includes('sach cua toi') ||
-      normalizedQuery.includes('dang muon') ||
-      normalizedQuery.includes('han tra') ||
-      normalizedQuery.includes('phat') ||
-      normalizedQuery.includes('gia han');
-
+    const flags = classifyQuery(userMessage);
     let fallbackAnswer = null;
-    if (personalQuery && personalContext) {
-      const activeLoans = personalContext.loans || [];
-      const unpaidFines = (personalContext.fines || []).filter((fine) => fine.status === 'UNPAID');
-      if (activeLoans.length === 0 && !normalizedQuery.includes('phat')) {
-        fallbackAnswer = `📚 Hiện tài khoản của bạn không có sách nào đang mượn trong dữ liệu hệ thống.\n\nBạn còn hạn mức mượn tối đa **20 cuốn**. Nếu muốn tìm giáo trình, hãy mở mục **Kho sách giáo trình** hoặc nhắn tên môn/sách bạn cần nhé.`;
-      } else if (normalizedQuery.includes('phat') || unpaidFines.length > 0) {
-        const total = unpaidFines.reduce(
-          (sum, fine) => sum + (Number(fine.totalAmount ?? fine.amount ?? 0) || 0),
-          0
-        );
-        fallbackAnswer = unpaidFines.length
-          ? `⚠️ Tài khoản của bạn đang có **${unpaidFines.length} khoản phạt chưa thanh toán**, tổng **${total.toLocaleString('vi-VN')} đ**.\n\nBạn cần thanh toán nợ phạt trước khi được mượn sách mới. Hãy xem chi tiết tại mục **Lịch sử** hoặc mang sách đến quầy.`
-          : `✅ Dữ liệu hệ thống không ghi nhận khoản phạt chưa thanh toán trên tài khoản của bạn.\n\nBạn vẫn có thể mượn tối đa **20 cuốn** trong cùng một thời điểm.`;
-      } else {
-        const loanLines = activeLoans.slice(0, 8).map((loan) => {
-          const title = loan.title || loan.bookTitle || 'Tài liệu UTH';
-          const dueDate = formatDateVi(loan.dueDate || loan.dueTimestamp);
-          const renewCount = loan.renewalCount ?? loan.renewCount ?? 0;
-          return `- **${title}** — hạn: ${dueDate} — đã gia hạn ${renewCount}/2 lần`;
-        });
-        fallbackAnswer = `📚 Bạn đang mượn **${activeLoans.length}/20 cuốn**:\n${loanLines.join('\n')}\n\n🔄 Mỗi cuốn có thể gia hạn tối đa **2 lần**, mỗi lần **+7 ngày**, khi chưa quá hạn tại mục **Phiếu mượn** (\`/loans\`).`;
-      }
+
+    if (flags.isPersonalAccountQuery) {
+      fallbackAnswer = buildOfflinePersonalAnswer(personalContext, flags);
     }
 
-    fallbackAnswer =
-      fallbackAnswer ||
-      findInstantAnswer(userMessage) ||
-      `Dạ chào bạn, hiện kết nối tới hệ thống AI đang tạm thời gián đoạn. Tuy nhiên bạn có thể:
-- Nhấn tổ hợp phím **Ctrl + K** để tra cứu sách.
-- Vào mục **Kho sách giáo trình** (/books) để xem giáo trình còn sẵn.
-- Xem quy định: Mượn tối đa 20 cuốn trong 45 ngày, phạt trễ 5.000đ/ngày/cuốn.
-Bạn vui lòng thử nhắn lại sau ít phút nhé!`;
+    if (!fallbackAnswer) {
+      fallbackAnswer = findInstantAnswer(userMessage);
+    }
+
+    if (!fallbackAnswer && flags.isBookQuery) {
+      fallbackAnswer = buildOfflineBookSearchAnswer(userMessage, catalogBooks, personalContext);
+    }
+
+    if (!fallbackAnswer) {
+      fallbackAnswer = `Dạ chào bạn, hiện kết nối tới Gemini AI đang tạm thời gián đoạn. Tuy nhiên bạn vẫn có thể:
+- Nhấn tổ hợp phím **Ctrl + K** để tra cứu nhanh toàn bộ kho sách.
+- Vào mục **Kho sách & Giáo trình** (\`/books\`) để lọc theo **12 chuyên ngành**, **3 hình thức tài liệu** và **3 cơ sở (CS1/CS2/CS3)**.
+- Xem quy định: Mượn tối đa **20 cuốn** trong **45 ngày** (BR01–BR02), gia hạn **2 lần (+7 ngày)** (BR03), phạt trễ **5.000đ/ngày/cuốn** (BR04).`;
+    }
 
     const matchedBooks = extractRelatedBooks(fallbackAnswer, userMessage, catalogBooks);
 
@@ -311,25 +637,29 @@ Bạn vui lòng thử nhắn lại sau ít phút nhé!`;
 
 /**
  * Bóc tách các sách phù hợp từ kho dữ liệu dựa trên câu trả lời hoặc câu hỏi
- * @param {string} text
- * @param {string} query
- * @param {Array} catalogBooks
- * @returns {Array}
  */
 function extractRelatedBooks(text = '', query = '', catalogBooks = mockBooks) {
   const combined = `${text} ${query}`.toLowerCase();
+  const cleanTerms = extractCleanSearchTerms(query);
+  const flags = classifyQuery(query);
+  const intent = detectSearchIntent(query);
+
   return catalogBooks
     .map((book) => {
-      const titleMatch = (book.title || '').trim()
-        ? combined.includes((book.title || '').toLowerCase())
-        : false;
+      const title = (book.title || '').trim();
+      const titleMatch = title ? combined.includes(title.toLowerCase()) : false;
       const code = (book.code || book.documentCode || '').toLowerCase();
       const codeMatch = code && combined.includes(code);
-      const smartMatch = matchBookSmart(book, query);
-      return {
-        book,
-        score: titleMatch ? 100 : codeMatch ? 95 : smartMatch.score,
-      };
+      const smartMatch = matchBookSmart(book, cleanTerms || query);
+      const catMatch =
+        flags.isBookQuery &&
+        intent.category !== 'ALL' &&
+        normalizeUthCategory(book.category) === intent.category
+          ? 72
+          : 0;
+
+      const score = titleMatch ? 100 : codeMatch ? 95 : Math.max(smartMatch.score, catMatch);
+      return { book, score };
     })
     .filter(({ score }) => score >= 65)
     .sort((a, b) => b.score - a.score)
@@ -339,5 +669,6 @@ function extractRelatedBooks(text = '', query = '', catalogBooks = mockBooks) {
 
 export default {
   sendMessageToAI,
+  clearChatServiceCache,
   GEMINI_API_KEY,
 };

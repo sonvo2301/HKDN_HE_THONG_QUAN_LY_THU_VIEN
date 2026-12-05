@@ -16,11 +16,25 @@ const PADDING = 20; // Khoảng cách an toàn so với mép màn hình
 const createWelcomeMessage = () => ({
   id: 'welcome',
   role: 'model',
-  text: `Dạ chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nMình có thể hỗ trợ bạn tìm kiếm giáo trình, giải đáp quy định mượn trả (BR01-BR08), giờ mở cửa 3 cơ sở đào tạo, hoặc quy trình nhận sách Pick & Go trong 30 giây.\n\nBạn đang cần hỗ trợ điều gì hôm nay?`,
+  text: `Dạ chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nMình có thể hỗ trợ bạn tra cứu kho sách 12 chuyên ngành UTH (Kệ A1–D3), kiểm tra sách đang mượn / đơn đặt Pick & Go / phiếu hẹn trả / nợ phạt, giải đáp quy định BR01–BR08 và thông tin 3 cơ sở đào tạo.\n\nBạn đang cần hỗ trợ điều gì hôm nay?`,
   timestamp: new Date(),
 });
 
-export default function ChatBotWidget({ onNavigateToBook }) {
+function formatBookShelf(book) {
+  const shelf = book?.shelfLocation || book?.location || 'A1';
+  return String(shelf).toLowerCase().includes('kệ') ? shelf : `Kệ ${shelf}`;
+}
+
+function getNavigationShortcuts(text = '') {
+  const shortcuts = [];
+  if (text.includes('/books')) shortcuts.push({ tab: 'catalog', label: 'Kho sách & Giáo trình' });
+  if (text.includes('/loans')) shortcuts.push({ tab: 'loans', label: 'Sách đang mượn' });
+  if (text.includes('/history')) shortcuts.push({ tab: 'history', label: 'Lịch sử mượn trả' });
+  if (text.includes('/checkout')) shortcuts.push({ tab: 'checkout', label: 'Đặt lịch Pick & Go' });
+  return shortcuts.slice(0, 2);
+}
+
+export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -226,14 +240,7 @@ export default function ChatBotWidget({ onNavigateToBook }) {
   };
 
   const handleResetChat = () => {
-    setMessages([
-      {
-        id: 'welcome',
-        role: 'model',
-        text: `Dạ chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nMình có thể hỗ trợ bạn tìm kiếm giáo trình, giải đáp quy chế mượn trả hoặc tra cứu thông tin 3 cơ sở UTH. Bạn cần hỗ trợ gì ạ?`,
-        timestamp: new Date(),
-      },
-    ]);
+    setMessages([createWelcomeMessage()]);
   };
 
   const renderFormattedText = (text) => {
@@ -297,7 +304,8 @@ export default function ChatBotWidget({ onNavigateToBook }) {
             touchAction: 'none',
           }}
         >
-          <div
+          <button
+            type="button"
             onMouseDown={(e) => {
               e.preventDefault();
               handleDragStart(e.clientX, e.clientY);
@@ -311,9 +319,8 @@ export default function ChatBotWidget({ onNavigateToBook }) {
             className={`group relative w-[58px] h-[58px] rounded-full bg-gradient-to-br from-[#00666B] via-[#007b82] to-[#004e52] text-white shadow-xl hover:shadow-2xl hover:shadow-[#00666B]/30 flex items-center justify-center border-2 border-white/50 transition-transform ${
               isDragging ? 'cursor-grabbing scale-105' : 'cursor-grab hover:scale-108 active:scale-95'
             }`}
-            title="Kéo thả để di chuyển · Click để trò chuyện với Thủ thư số UTH"
-            role="button"
-            tabIndex={0}
+            aria-label="Mở Trợ lý ảo AI Thư viện UTH"
+            title="Kéo thả để di chuyển · Click để trò chuyện với Trợ lý ảo Thủ thư số UTH"
           >
             {/* Hiệu ứng tỏa ra nhỏ và tinh tế (subtle pulse ripple) */}
             <span className="absolute -inset-1 rounded-full bg-teal-400/25 animate-pulse pointer-events-none" />
@@ -326,7 +333,7 @@ export default function ChatBotWidget({ onNavigateToBook }) {
             <span className="absolute -top-1 -right-1 px-1.5 py-0.2 bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 text-[9px] font-black rounded-full shadow-md uppercase border-2 border-white tracking-wider">
               AI
             </span>
-          </div>
+          </button>
         </div>
       )}
 
@@ -422,11 +429,32 @@ export default function ChatBotWidget({ onNavigateToBook }) {
                                 {book.title}
                               </h4>
                               <p className="text-[10px] text-slate-500 truncate">
-                                {book.location} • Còn {book.availableQuantity} cuốn
+                                {formatBookShelf(book)} • Còn {book.availableQuantity ?? 0} cuốn
+                                {book.documentType ? ` • ${book.documentType}` : ''}
                               </p>
                             </div>
                             <ArrowRight className="w-3.5 h-3.5 text-[#00666B] shrink-0 group-hover:translate-x-0.5 transition-transform" />
                           </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Nút điều hướng nhanh tới trang liên quan */}
+                    {!isUser && onNavigateToTab && getNavigationShortcuts(msg.text).length > 0 && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap gap-1.5">
+                        {getNavigationShortcuts(msg.text).map((shortcut) => (
+                          <button
+                            key={shortcut.tab}
+                            type="button"
+                            onClick={() => {
+                              onNavigateToTab(shortcut.tab);
+                              setIsOpen(false);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666B] text-[10px] font-bold border border-teal-200/80 transition-colors cursor-pointer"
+                          >
+                            <span>{shortcut.label}</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
                         ))}
                       </div>
                     )}

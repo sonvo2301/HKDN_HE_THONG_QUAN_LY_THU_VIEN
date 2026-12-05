@@ -715,6 +715,9 @@ export default function BookListPage({
                   type="button"
                   onClick={() => {
                     setSearchQuery(aiHint.correctedQuery);
+                    if (aiHint.category && aiHint.category !== 'ALL') {
+                      setSelectedCategory(aiHint.category);
+                    }
                     setAiHint(null);
                   }}
                   className="font-bold text-[#00666b] underline cursor-pointer"
