@@ -82,7 +82,14 @@ public class ReturnService {
                 throw new BadRequestException("Bạn không thể tạo phiếu trả cho sách của sinh viên khác");
             }
 
-            // 2. Kiểm tra trạng thái sách đang mượn
+            // 2. Chỉ cho phép tạo phiếu hẹn trả đối với đơn đã bàn giao tại quầy (BORROWED)
+            if (borrowDetail.getBorrowOrder().getStatus() != BorrowOrderStatus.BORROWED) {
+                throw new BadRequestException(
+                        "Cuốn sách '" + borrowDetail.getBook().getTitle()
+                                + "' thuộc đơn chưa bàn giao tại quầy, chưa thể tạo phiếu hẹn trả");
+            }
+
+            // 3. Kiểm tra trạng thái sách đang mượn
             if (borrowDetail.getStatus() == BorrowDetailStatus.RETURNED
                     || borrowDetail.getStatus() == BorrowDetailStatus.LOST) {
                 throw new BadRequestException("Cuốn sách '" + borrowDetail.getBook().getTitle() + "' đã được trả hoặc đã báo mất trước đó");

@@ -146,13 +146,21 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
   const [returnTickets, setReturnTickets] = useState([]);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
+  const [confirmCancelTicketId, setConfirmCancelTicketId] = useState(null);
+  const [cancellingTicketId, setCancellingTicketId] = useState(null);
 
   const ORDER_STATUS_UI = {
-    NEW: { label: 'Chờ lấy · Đơn mới', badgeClass: 'bg-sky-50 text-sky-800 border border-sky-200' },
-    PROCESSING: { label: 'Đang gom sách', badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200' },
-    PREPARING: { label: 'Đang gom sách', badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200' },
-    READY_FOR_PICKUP: { label: 'Sẵn sàng nhận', badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
+    NEW: { label: 'Chờ soạn · Đơn mới', badgeClass: 'bg-sky-50 text-sky-800 border border-sky-200' },
+    PROCESSING: { label: 'Đang soạn sách', badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200' },
+    PREPARING: { label: 'Đang soạn sách', badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200' },
+    READY_FOR_PICKUP: { label: 'Sẵn sàng lấy', badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
     BORROWED: { label: 'Đang mượn', badgeClass: 'bg-teal-50 text-[#00666B] border border-teal-200' },
+  };
+
+  const getOrderStage = (orderStatus) => {
+    if (['NEW', 'PROCESSING', 'PREPARING'].includes(orderStatus)) return 'PREPARING';
+    if (orderStatus === 'READY_FOR_PICKUP') return 'READY_FOR_PICKUP';
+    return 'BORROWED';
   };
 
   const formatDateDisplay = (isoStr, fallbackText) => {
@@ -202,9 +210,11 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
             code: b?.documentCode || `BK-${b?.id || rd?.id}`,
           };
         });
+    const ticketId = ticket?.ticketId ?? ticket?.id ?? null;
     const code = ticket?.ticketCode || ticket?.code || `RT-UTH-${ticket?.id}`;
     return {
-      id: ticket?.id ?? code,
+      id: ticketId ?? code,
+      ticketId,
       code,
       scheduledReturnDate: formatDateDisplay(ticket?.scheduledReturnDate, ''),
       campus: ticket?.campus || 'Quầy tiếp nhận UTH',
@@ -280,8 +290,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     };
   }, []);
 
-  // Bộ lọc trạng thái & tìm kiếm
-  const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | NORMAL | WARNING | OVERDUE
+  // Bộ lọc giai đoạn đơn & tìm kiếm
+  const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | PREPARING | READY_FOR_PICKUP | BORROWED
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBookIds, setSelectedBookIds] = useState([]);
 
@@ -291,18 +301,47 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
   // Modal hẹn lịch trả sách (BR06)
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
-  const [appointmentDate, setAppointmentDate] = useState('2026-11-10');
+  const [appointmentDate, setAppointmentDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [appointmentTimeSlot, setAppointmentTimeSlot] = useState('14:00 - 16:30');
   const [appointmentCampus, setAppointmentCampus] = useState('Cơ sở 1 - Võ Oanh (Bình Thạnh)');
   const [appointmentNote, setAppointmentNote] = useState('');
 
-  // Hạn trả tối đa được phép hẹn theo quy tắc BR06 (<= hạn trả nhỏ nhất trong các sách đã chọn)
+  // Danh sách các cuốn sách thực sự đang mượn (đơn BORROWED và chưa trả/chưa báo mất)
+  const returnableLoans = useMemo(() => {
+    return loans.filter((loan) => {
+      if (loan.status === 'RETURNED' || loan.status === 'LOST') return false;
+      const code = loan.orderCode || 'DON-KHAC';
+      const orderStatus = ordersByCode[code]?.status || loan.orderStatus || 'BORROWED';
+      return getOrderStage(orderStatus) === 'BORROWED';
+    });
+  }, [loans, ordersByCode]);
+
+  const computeDefaultReturnDate = (bookList = []) => {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayTs = todayStart.getTime();
+    const validFutureTs = bookList
+      .map((l) => l.dueTimestamp)
+      .filter((ts) => ts && ts >= todayTs);
+    const tomorrowTs = todayTs + 86400000;
+    if (validFutureTs.length > 0) {
+      const minFutureTs = Math.min(...validFutureTs);
+      return new Date(Math.min(tomorrowTs, minFutureTs)).toISOString().split('T')[0];
+    }
+    return new Date().toISOString().split('T')[0];
+  };
+
+  // Hạn trả tối đa được phép hẹn theo quy tắc BR06 (<= hạn trả nhỏ nhất trong các sách chưa quá hạn đã chọn)
   const maxAllowedDueDate = useMemo(() => {
-    const selected = loans.filter((l) => selectedBookIds.includes(l.id));
-    const timestamps = selected.map((l) => l.dueTimestamp).filter(Boolean);
-    if (timestamps.length === 0) return null;
-    return new Date(Math.min(...timestamps));
-  }, [loans, selectedBookIds]);
+    const selected = returnableLoans.filter((l) => selectedBookIds.includes(l.id));
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const validTimestamps = selected
+      .map((l) => l.dueTimestamp)
+      .filter((ts) => ts && ts >= todayStart.getTime());
+    if (validTimestamps.length === 0) return null;
+    return new Date(Math.min(...validTimestamps));
+  }, [returnableLoans, selectedBookIds]);
 
   // Tính toán số liệu thống kê nhanh
   const stats = useMemo(() => {
@@ -317,11 +356,42 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     return { totalBorrowed, warningCount, overdueCount, returnedCount, totalFines };
   }, [loans]);
 
-  // Lọc danh sách theo điều kiện tìm kiếm và tab trạng thái
+  // Đếm số lượng đơn duy nhất theo từng giai đoạn (Chờ soạn / Sẵn sàng lấy / Đang mượn)
+  const orderStageCounts = useMemo(() => {
+    const stageByCode = new Map();
+    loans.forEach((loan) => {
+      const code = loan.orderCode || 'DON-KHAC';
+      if (!stageByCode.has(code)) {
+        const orderStatus = ordersByCode[code]?.status || loan.orderStatus || 'BORROWED';
+        stageByCode.set(code, getOrderStage(orderStatus));
+      }
+    });
+
+    let preparing = 0;
+    let ready = 0;
+    let borrowed = 0;
+    stageByCode.forEach((stage) => {
+      if (stage === 'PREPARING') preparing += 1;
+      else if (stage === 'READY_FOR_PICKUP') ready += 1;
+      else borrowed += 1;
+    });
+
+    return {
+      all: stageByCode.size,
+      preparing,
+      ready,
+      borrowed,
+    };
+  }, [loans, ordersByCode]);
+
+  // Lọc danh sách theo điều kiện tìm kiếm và tab giai đoạn đơn
   const filteredLoans = useMemo(() => {
     return loans.filter((loan) => {
+      const code = loan.orderCode || 'DON-KHAC';
+      const orderStatus = ordersByCode[code]?.status || loan.orderStatus || 'BORROWED';
+      const orderStage = getOrderStage(orderStatus);
       const matchStatus =
-        statusFilter === 'ALL' ? true : loan.status === statusFilter;
+        statusFilter === 'ALL' ? true : orderStage === statusFilter;
       const query = searchQuery.trim().toLowerCase();
       const matchQuery =
         !query ||
@@ -333,7 +403,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         loan.category.toLowerCase().includes(query);
       return matchStatus && matchQuery;
     });
-  }, [loans, statusFilter, searchQuery]);
+  }, [loans, ordersByCode, statusFilter, searchQuery]);
 
   // Gom nhóm các sách đang hiển thị theo từng mã đơn mượn riêng biệt
   const groupedOrderLoans = useMemo(() => {
@@ -348,7 +418,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           id: code,
           orderId: null,
           orderCode: code,
-          status: 'NEW',
+          status: loan.orderStatus || 'BORROWED',
           pickupDate: loan.borrowDate || 'Trong vòng 48h (BR05)',
           campus: loan.campus || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
           qrCodeBase64: null,
@@ -370,18 +440,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     return groups;
   }, [filteredLoans, ordersByCode]);
 
-  const toggleSelectOrderBooks = (orderLoans, checked) => {
-    const orderIds = orderLoans
-      .filter((l) => l.status !== 'RETURNED' && l.status !== 'LOST')
-      .map((l) => l.id);
-    setSelectedBookIds((prev) => {
-      if (checked) {
-        return Array.from(new Set([...prev, ...orderIds]));
-      }
-      const removeSet = new Set(orderIds);
-      return prev.filter((id) => !removeSet.has(id));
-    });
-  };
   // Xử lý gia hạn trực tuyến (+7 ngày, tối đa 2 lần theo BR03)
   const handleRenew = async (loanId) => {
     const target = loans.find((item) => item.id === loanId);
@@ -603,89 +661,142 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     }
   };
 
-  // Xử lý chọn/bỏ chọn checkbox từng dòng
+  const executeCancelReturnTicket = async (ticket) => {
+    if (!ticket) return false;
+    const ticketKey = ticket.id || ticket.code;
+    const numericTicketId = Number(ticket.ticketId ?? ticket.id);
+    setCancellingTicketId(ticketKey);
+    try {
+      if (
+        Number.isFinite(numericTicketId) &&
+        numericTicketId > 0 &&
+        typeof returnApi?.cancelReturnTicket === 'function'
+      ) {
+        await returnApi.cancelReturnTicket(numericTicketId);
+      }
+      setReturnTickets((prev) => prev.filter((item) => (item.id || item.code) !== ticketKey));
+      setConfirmCancelTicketId(null);
+      if (onShowToast) {
+        onShowToast(`Đã hủy phiếu hẹn trả ${ticket.code}!`);
+      }
+      return true;
+    } catch (err) {
+      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+        if (onShowToast) onShowToast(err.message);
+        return false;
+      }
+      setReturnTickets((prev) => prev.filter((item) => (item.id || item.code) !== ticketKey));
+      setConfirmCancelTicketId(null);
+      if (onShowToast) {
+        onShowToast(`Đã hủy phiếu hẹn trả ${ticket.code} (chế độ mô phỏng offline)!`);
+      }
+      return true;
+    } finally {
+      setCancellingTicketId(null);
+    }
+  };
+
+  const handleCancelReturnTicket = async (ticket) => {
+    if (!ticket) return;
+    const ticketKey = ticket.id || ticket.code;
+    if (confirmCancelTicketId !== ticketKey) {
+      setConfirmCancelTicketId(ticketKey);
+      return;
+    }
+    await executeCancelReturnTicket(ticket);
+  };
+
+  // Xử lý chọn/bỏ chọn sách đang mượn bên trong modal hẹn trả
   const toggleSelectBook = (id) => {
-    const target = loans.find((item) => item.id === id);
-    if (target && (target.status === 'RETURNED' || target.status === 'LOST')) return;
+    if (!returnableLoans.some((item) => item.id === id)) return;
     setSelectedBookIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
 
-  // Chọn hoặc bỏ chọn tất cả các dòng đang hiển thị
-  const handleSelectAll = (e) => {
-    if (e.target.checked) {
-      setSelectedBookIds(
-        filteredLoans.filter((l) => l.status !== 'RETURNED' && l.status !== 'LOST').map((l) => l.id)
-      );
+  // Chọn hoặc bỏ chọn tất cả sách đang mượn bên trong modal hẹn trả
+  const handleToggleSelectAllReturnable = (selectAll) => {
+    if (selectAll) {
+      setSelectedBookIds(returnableLoans.map((l) => l.id));
     } else {
       setSelectedBookIds([]);
     }
   };
 
-  // Mở nhanh modal hẹn trả cho toàn bộ sách chưa trả trong một đơn
+  // Mở nhanh modal hẹn trả cho toàn bộ sách chưa trả trong một đơn đang mượn
   const handleOpenOrderReturnModal = (remainingLoans) => {
-    if (!Array.isArray(remainingLoans) || remainingLoans.length === 0) return;
-    setSelectedBookIds(remainingLoans.map((l) => l.id));
-    const timestamps = remainingLoans.map((l) => l.dueTimestamp).filter(Boolean);
-    if (timestamps.length > 0) {
-      const maxTs = Math.max(...timestamps);
-      const targetDate = new Date(Math.min(Date.now() + 86400000, maxTs)).toISOString().split('T')[0];
-      setAppointmentDate(targetDate);
+    const returnableSet = new Set(returnableLoans.map((l) => l.id));
+    const validRemaining = (remainingLoans || []).filter((l) => returnableSet.has(l.id));
+    if (validRemaining.length === 0) {
+      if (onShowToast) {
+        onShowToast('Chỉ những sách thuộc đơn đã nhận tại quầy (đang mượn) mới có thể tạo phiếu hẹn trả!');
+      }
+      return;
     }
+    setSelectedBookIds(validRemaining.map((l) => l.id));
+    setAppointmentDate(computeDefaultReturnDate(validRemaining));
     setIsScheduleModalOpen(true);
   };
 
-  // Mở modal đặt lịch hẹn trả (BR06)
+  // Mở modal đặt lịch hẹn trả (BR06): hiển thị tất cả sách đang mượn để sinh viên chọn
   const handleOpenScheduleModal = () => {
-    if (selectedBookIds.length === 0) {
-      if (onShowToast) onShowToast('Vui lòng chọn ít nhất 1 cuốn sách để đặt lịch hẹn trả!');
-      return;
-    }
-    const selected = loans.filter((l) => selectedBookIds.includes(l.id));
-    const timestamps = selected.map((l) => l.dueTimestamp).filter(Boolean);
-    if (timestamps.length > 0) {
-      const maxTs = Math.max(...timestamps);
-      const targetDate = new Date(Math.min(Date.now() + 86400000, maxTs)).toISOString().split('T')[0];
-      setAppointmentDate(targetDate);
-    }
+    setSelectedBookIds([]);
+    setAppointmentDate(computeDefaultReturnDate(returnableLoans));
     setIsScheduleModalOpen(true);
+    if (returnableLoans.length === 0 && onShowToast) {
+      onShowToast('Hiện chưa có sách ở trạng thái Đang mượn (đã nhận tại quầy) để tạo phiếu hẹn trả.');
+    }
   };
 
   // Xác nhận tạo lịch hẹn trả và sinh mã QR phiếu trả
   const handleConfirmScheduleReturn = async (e) => {
     e.preventDefault();
-    const returningBooks = loans.filter((l) => selectedBookIds.includes(l.id));
-    const timestamps = returningBooks.map((l) => l.dueTimestamp).filter(Boolean);
-    if (timestamps.length > 0) {
-      const maxTs = Math.max(...timestamps);
-      if (new Date(appointmentDate).getTime() > maxTs) {
+    const returningBooks = returnableLoans.filter((l) => selectedBookIds.includes(l.id));
+    if (returningBooks.length === 0) {
+      if (onShowToast) onShowToast('Vui lòng chọn ít nhất 1 cuốn sách đang mượn để tạo phiếu hẹn trả!');
+      return;
+    }
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const validTimestamps = returningBooks
+      .map((l) => l.dueTimestamp)
+      .filter((ts) => ts && ts >= todayStart.getTime());
+    if (validTimestamps.length > 0) {
+      const minDueTs = Math.min(...validTimestamps);
+      if (new Date(appointmentDate).getTime() > minDueTs) {
         if (onShowToast) {
-          onShowToast('Ngày hẹn trả không được muộn hơn hạn trả lớn nhất của sách đã chọn (Quy tắc BR06)!');
+          onShowToast('Ngày hẹn trả không được muộn hơn hạn trả của sách đã chọn (Quy tắc BR06)!');
         }
         return;
       }
     }
     let returnTicketCode = `PT-UTH-2026-${Math.floor(100 + Math.random() * 900)}`;
+    let returnTicketId = null;
     let qrCodeBase64 = null;
 
     try {
       const res = await returnApi.createReturnTicket({
-        borrowDetailIds: selectedBookIds,
+        borrowDetailIds: returningBooks.map((b) => Number(b.borrowDetailId || b.id)),
         scheduledReturnDate: appointmentDate,
       });
       if (res?.ticketCode) {
         returnTicketCode = res.ticketCode;
+        returnTicketId = res.ticketId ?? null;
         qrCodeBase64 = res.qrCodeBase64;
       }
     } catch (err) {
+      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+        if (onShowToast) onShowToast(err.message);
+        return;
+      }
       console.warn('[handleConfirmScheduleReturn] API fallback:', err);
     }
 
     setIsScheduleModalOpen(false);
 
     const createdTicket = {
-      id: returnTicketCode,
+      id: returnTicketId || returnTicketCode,
+      ticketId: returnTicketId,
       mode: 'return',
       lockMode: true,
       code: returnTicketCode,
@@ -705,7 +816,10 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     }
 
     if (onOpenQrModal) {
-      onOpenQrModal(createdTicket);
+      onOpenQrModal({
+        ...createdTicket,
+        onCancelReturnTicket: () => executeCancelReturnTicket(createdTicket),
+      });
     }
 
     setSelectedBookIds([]);
@@ -906,9 +1020,14 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {returnTickets.map((ticket, idx) => (
+            {returnTickets.map((ticket, idx) => {
+              const ticketKey = ticket.id || ticket.code;
+              const isConfirmingTicket = confirmCancelTicketId === ticketKey;
+              const isCancellingTicket = cancellingTicketId === ticketKey;
+
+              return (
               <div
-                key={ticket.id || ticket.code}
+                key={ticketKey}
                 className="rounded-xl border border-amber-200 bg-white p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1">
@@ -930,30 +1049,57 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenQrModal &&
-                    onOpenQrModal({
-                      mode: 'return',
-                      lockMode: true,
-                      code: ticket.code,
-                      campus: ticket.campus,
-                      pickupDate: ticket.scheduledReturnDate
-                        ? `Hẹn trả: ${ticket.scheduledReturnDate}`
-                        : ticket.pickupDate,
-                      books: ticket.books,
-                      status: ticket.status,
-                      qrCodeBase64: ticket.qrCodeBase64 || null,
-                    })
-                  }
-                  className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>Xem mã QR trả</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenQrModal &&
+                      onOpenQrModal({
+                        mode: 'return',
+                        lockMode: true,
+                        ticketId: ticket.ticketId,
+                        code: ticket.code,
+                        campus: ticket.campus,
+                        pickupDate: ticket.scheduledReturnDate
+                          ? `Hẹn trả: ${ticket.scheduledReturnDate}`
+                          : ticket.pickupDate,
+                        books: ticket.books,
+                        status: ticket.status,
+                        qrCodeBase64: ticket.qrCodeBase64 || null,
+                        onCancelReturnTicket: () => executeCancelReturnTicket(ticket),
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>Xem mã QR trả</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isCancellingTicket}
+                    onClick={() => handleCancelReturnTicket(ticket)}
+                    onBlur={() => setConfirmCancelTicketId(null)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer border ${
+                      isConfirmingTicket
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
+                    } disabled:opacity-50 disabled:cursor-not-allowed`}
+                    title={`Hủy phiếu hẹn trả ${ticket.code}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {isCancellingTicket
+                        ? 'Đang hủy...'
+                        : isConfirmingTicket
+                        ? 'Xác nhận hủy?'
+                        : 'Hủy phiếu'}
+                    </span>
+                  </button>
+                </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -980,19 +1126,25 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
               <button
                 type="button"
                 onClick={handleOpenScheduleModal}
-                disabled={selectedBookIds.length === 0}
-                className="px-3.5 py-2 bg-[#00666B] hover:bg-[#005458] disabled:opacity-40 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                title={
+                  returnableLoans.length === 0
+                    ? 'Chưa có sách ở trạng thái đang mượn — bấm để xem hướng dẫn'
+                    : 'Chọn các sách đang mượn để tạo phiếu hẹn trả'
+                }
               >
                 <QrCode className="w-3.5 h-3.5" />
-                <span>Tạo phiếu hẹn trả ({selectedBookIds.length})</span>
+                <span>
+                  Tạo phiếu hẹn trả{returnableLoans.length > 0 ? ` (${returnableLoans.length})` : ''}
+                </span>
               </button>
             </div>
           </div>
 
           {/* Thanh Filter Tabs & Input Search */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2">
-            {/* Tabs phân loại trạng thái */}
-            <div className="flex items-center gap-1.5 p-1 bg-slate-200/70 rounded-xl w-fit">
+            {/* Tabs phân loại theo giai đoạn đơn */}
+            <div className="flex items-center flex-wrap gap-1.5 p-1 bg-slate-200/70 rounded-xl w-fit">
               <button
                 type="button"
                 onClick={() => setStatusFilter('ALL')}
@@ -1002,57 +1154,44 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Tất cả ({loans.length})
+                Tất cả ({orderStageCounts.all})
               </button>
 
               <button
                 type="button"
-                onClick={() => setStatusFilter('NORMAL')}
+                onClick={() => setStatusFilter('PREPARING')}
                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  statusFilter === 'NORMAL'
-                    ? 'bg-white text-emerald-800 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Đang mượn an toàn ({loans.filter((l) => l.status === 'NORMAL').length})
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStatusFilter('WARNING')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  statusFilter === 'WARNING'
+                  statusFilter === 'PREPARING'
                     ? 'bg-white text-amber-800 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Sắp đến hạn ({stats.warningCount})
+                Đơn chờ soạn ({orderStageCounts.preparing})
               </button>
 
               <button
                 type="button"
-                onClick={() => setStatusFilter('OVERDUE')}
+                onClick={() => setStatusFilter('READY_FOR_PICKUP')}
                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  statusFilter === 'OVERDUE'
-                    ? 'bg-white text-rose-800 shadow-2xs'
+                  statusFilter === 'READY_FOR_PICKUP'
+                    ? 'bg-white text-emerald-700 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Quá hạn ({stats.overdueCount})
+                Đơn sẵn sàng lấy ({orderStageCounts.ready})
               </button>
-              {stats.returnedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('RETURNED')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                    statusFilter === 'RETURNED'
-                      ? 'bg-white text-emerald-700 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Đã trả ({stats.returnedCount})
-                </button>
-              )}
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter('BORROWED')}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  statusFilter === 'BORROWED'
+                    ? 'bg-white text-[#00666B] shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Đơn đang mượn ({orderStageCounts.borrowed})
+              </button>
             </div>
 
             {/* Ô tìm kiếm nhanh */}
@@ -1077,45 +1216,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
             </div>
           </div>
         </div>
-
-        {/* Thanh thao tác nhanh khi chọn nhiều sách (Batch action toolbar) */}
-        {selectedBookIds.length > 0 && (
-          <div className="px-5 py-3 bg-teal-50 border-b border-teal-200/80 flex items-center justify-between text-xs animate-in fade-in duration-150">
-            <div className="flex items-center gap-2 text-[#00666B] font-bold">
-              <span className="w-2 h-2 rounded-full bg-[#00666B] animate-pulse" />
-              <span>Đang chọn {selectedBookIds.length} tài liệu</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleBatchRenew}
-                className="px-3 py-1.5 bg-white border border-teal-300 hover:bg-teal-100/50 text-[#00666B] font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Gia hạn các sách hợp lệ (+7d)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleOpenScheduleModal}
-                className="px-3 py-1.5 bg-[#00666B] hover:bg-[#005458] text-white font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              >
-                <Calendar className="w-3.5 h-3.5" />
-                <span>Hẹn lịch trả hàng loạt</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedBookIds([])}
-                className="p-1.5 text-slate-500 hover:text-slate-700 cursor-pointer"
-                title="Bỏ chọn tất cả"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Nhóm theo từng đơn mượn (hiển thị các quyển sách theo bề ngang + QR nhận sách riêng ở cuối mỗi đơn) */}
         {groupedOrderLoans.length === 0 ? (
@@ -1152,9 +1252,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                 (l) => l.status !== 'RETURNED' && l.status !== 'LOST'
               );
               const returnedInOrder = orderLoans.filter((l) => l.status === 'RETURNED').length;
-              const allOrderBooksSelected =
-                selectableOrderLoans.length > 0 &&
-                selectableOrderLoans.every((l) => selectedBookIds.includes(l.id));
 
               return (
                 <section
@@ -1196,7 +1293,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                   {!isDesktopTable ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
                       {orderLoans.map((loan) => {
-                        const isSelected = selectedBookIds.includes(loan.id);
                         const isReturned = loan.status === 'RETURNED';
                         const isLost = loan.status === 'LOST';
                         const isCompletedItem = isReturned || isLost;
@@ -1207,9 +1303,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                           <article
                             key={loan.id}
                             className={`rounded-2xl border p-4 space-y-3 transition-all ${
-                              isSelected
-                                ? 'bg-teal-50/40 border-[#00666B] ring-2 ring-[#00666B]/15'
-                                : isReturned
+                              isReturned
                                 ? 'bg-emerald-50/30 border-emerald-200/80 opacity-90'
                                 : isLost
                                 ? 'bg-slate-50 border-slate-200 opacity-80'
@@ -1217,16 +1311,9 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  disabled={isCompletedItem}
-                                  onChange={() => toggleSelectBook(loan.id)}
-                                  className="rounded text-[#00666B] focus:ring-[#00666B] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                                />
-                                <span className="font-mono text-[11px] text-slate-500">{loan.copyBarcode}</span>
-                              </label>
+                              <span className="font-mono text-[11px] font-semibold text-slate-500">
+                                {loan.copyBarcode}
+                              </span>
 
                               {isReturned ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 whitespace-nowrap">
@@ -1351,16 +1438,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[10px] tracking-wider">
-                            <th className="p-2.5 xl:p-3.5 w-10 text-center">
-                              <input
-                                type="checkbox"
-                                checked={allOrderBooksSelected}
-                                disabled={selectableOrderLoans.length === 0}
-                                onChange={(e) => toggleSelectOrderBooks(orderLoans, e.target.checked)}
-                                className="rounded text-[#00666B] focus:ring-[#00666B] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                                title={`Chọn tất cả sách chưa trả trong đơn ${orderCode}`}
-                              />
-                            </th>
                             <th className="p-2.5 xl:p-3.5">Thông tin tài liệu</th>
                             <th className="p-2.5 xl:p-3.5 whitespace-nowrap">Ngày mượn</th>
                             <th className="p-2.5 xl:p-3.5 whitespace-nowrap">Hạn trả</th>
@@ -1371,7 +1448,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {orderLoans.map((loan) => {
-                            const isSelected = selectedBookIds.includes(loan.id);
                             const isReturned = loan.status === 'RETURNED';
                             const isLost = loan.status === 'LOST';
                             const isCompletedItem = isReturned || isLost;
@@ -1387,20 +1463,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                                     : isLost
                                     ? 'bg-slate-50 opacity-75'
                                     : 'hover:bg-teal-50/20'
-                                } ${
-                                  isSelected ? 'bg-teal-50/40' : ''
                                 }`}
                               >
-                                <td className="p-2.5 xl:p-3.5 text-center">
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    disabled={isCompletedItem}
-                                    onChange={() => toggleSelectBook(loan.id)}
-                                    className="rounded text-[#00666B] focus:ring-[#00666B] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                                  />
-                                </td>
-
                                 <td className="p-2.5 xl:p-3.5">
                                   <div className="flex items-center gap-3">
                                     <div
@@ -1646,7 +1710,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
               • <strong>Phạt trễ hạn (BR04):</strong> Mức phạt là <strong>5.000 VNĐ / ngày / cuốn</strong> tính tự động từ ngày quá hạn. Khi có nợ phạt, bạn không thể tạo yêu cầu mượn sách mới (BR01).
             </p>
             <p>
-              • <strong>Quy trình hẹn trả (BR06):</strong> Chọn các sách muốn trả và bấm <em>"Tạo phiếu hẹn trả"</em> để lấy mã QR. Khi mang sách đến quầy tiếp nhận, thủ thư quét mã trong dưới 30 giây để hoàn tất.
+              • <strong>Quy trình hẹn trả (BR06):</strong> Bấm <em>"Tạo phiếu hẹn trả"</em> để xem và chọn các cuốn sách đang ở trạng thái mượn cần trả rồi nhận mã QR. Khi mang sách đến quầy tiếp nhận, thủ thư quét mã trong dưới 30 giây để hoàn tất.
             </p>
           </div>
         </div>
@@ -1926,12 +1990,20 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
                 <button
                   type="button"
+                  disabled={!returnableLoans.some((l) => l.id === selectedDetailLoan.id)}
                   onClick={() => {
-                    setSelectedBookIds([selectedDetailLoan.id]);
+                    const targetLoan = selectedDetailLoan;
+                    setSelectedBookIds([targetLoan.id]);
+                    setAppointmentDate(computeDefaultReturnDate([targetLoan]));
                     setSelectedDetailLoan(null);
                     setIsScheduleModalOpen(true);
                   }}
-                  className="flex-1 sm:flex-initial px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 text-xs cursor-pointer"
+                  className="flex-1 sm:flex-initial px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 text-xs cursor-pointer"
+                  title={
+                    returnableLoans.some((l) => l.id === selectedDetailLoan.id)
+                      ? 'Đặt lịch hẹn trả cuốn sách này'
+                      : 'Chỉ có thể hẹn trả sau khi đã nhận sách tại quầy (đang mượn)'
+                  }
                 >
                   <Calendar className="w-3.5 h-3.5" />
                   <span>Hẹn lịch trả sách</span>
@@ -1956,7 +2028,11 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       <ReturnScheduleModal
         isOpen={isScheduleModalOpen}
         onClose={() => setIsScheduleModalOpen(false)}
-        selectedLoans={loans.filter((l) => selectedBookIds.includes(l.id))}
+        selectedLoans={returnableLoans.filter((l) => selectedBookIds.includes(l.id))}
+        returnableLoans={returnableLoans}
+        selectedIds={selectedBookIds}
+        onToggleSelect={toggleSelectBook}
+        onToggleSelectAll={handleToggleSelectAllReturnable}
         appointmentCampus={appointmentCampus}
         setAppointmentCampus={setAppointmentCampus}
         appointmentDate={appointmentDate}

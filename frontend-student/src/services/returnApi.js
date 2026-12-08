@@ -155,6 +155,23 @@ export const returnApi = {
   },
 
   /**
+   * Hủy phiếu hẹn trả sách đang chờ quét (PENDING_RETURN)
+   * @param {number|string} ticketId - ID phiếu hẹn trả
+   */
+  async cancelReturnTicket(ticketId) {
+    if (!ticketId) {
+      throw new Error('Không tìm thấy mã định danh phiếu hẹn trả để hủy');
+    }
+    try {
+      const response = await axiosClient.post(`/returns/${ticketId}/cancel`);
+      return response?.data || response;
+    } catch (error) {
+      console.warn(`[returnApi.cancelReturnTicket] Lỗi khi hủy phiếu #${ticketId}:`, error?.message || error);
+      throw error;
+    }
+  },
+
+  /**
    * Tiện ích tính toán số ngày quá hạn và ước tính tiền phạt phát sinh (BR04)
    * @param {string|Date} dueDate - Hạn trả của cuốn sách
    * @param {string|Date} [returnDate=new Date()] - Ngày trả thực tế hoặc dự kiến

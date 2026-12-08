@@ -262,6 +262,7 @@ public class BorrowService {
         String fallbackStudentCode = currentUser.getUsername();
 
         for (BorrowOrder order : orders) {
+            initializeOrderAssociations(order);
             BorrowOrderStatus status = order.getStatus();
             if (status == BorrowOrderStatus.NEW
                     || status == BorrowOrderStatus.PROCESSING

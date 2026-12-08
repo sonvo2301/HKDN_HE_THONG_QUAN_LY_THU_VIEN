@@ -1,7 +1,11 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import borrowApi from '../../services/borrowApi';
-import { getStoredStudentProfile, mapOrderHistoryFromApi } from '../../utils/studentSession';
+import {
+  getStoredStudentProfile,
+  hasValidAuthToken,
+  mapReturnedHistoryItemsFromOrders,
+} from '../../utils/studentSession';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import {
   History,
@@ -248,29 +252,35 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
   const [selectedReceipt, setSelectedReceipt] = useState(null); // Bản ghi đang xem biên nhận
   const [unpaidFineTotal, setUnpaidFineTotal] = useState(0);
 
-  // Kết nối API lấy danh sách đơn mượn & tiền phạt thực tế khi Backend hoạt động
+  // Kết nối API lấy danh sách sách đã trả & tiền phạt thực tế (sắp xếp trả gần nhất lên đầu)
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      borrowApi.getMyOrders().catch(() => []),
-      typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
-    ])
-      .then(([data, finesData]) => {
-        if (cancelled) return;
-        const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
-        if (mapped.length > 0) {
-          setHistoryList(mapped);
-        }
-        if (Array.isArray(finesData)) {
-          const totalUnpaid = finesData
-            .filter((f) => f.status === 'UNPAID')
-            .reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0), 0);
-          setUnpaidFineTotal(totalUnpaid);
-        }
-      })
-      .catch(() => {});
+    const loadHistory = () => {
+      Promise.all([
+        borrowApi.getMyOrders().catch(() => []),
+        typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+      ])
+        .then(([data, finesData]) => {
+          if (cancelled) return;
+          const mapped = mapReturnedHistoryItemsFromOrders(data);
+          if (mapped.length > 0 || hasValidAuthToken()) {
+            setHistoryList(mapped);
+          }
+          if (Array.isArray(finesData)) {
+            const totalUnpaid = finesData
+              .filter((f) => f.status === 'UNPAID')
+              .reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0), 0);
+            setUnpaidFineTotal(totalUnpaid);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadHistory();
+    window.addEventListener('uth-orders-changed', loadHistory);
     return () => {
       cancelled = true;
+      window.removeEventListener('uth-orders-changed', loadHistory);
     };
   }, []);
 
@@ -535,7 +545,10 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[10px]">Trả thực tế</span>
-                      <strong className="font-mono text-emerald-700">{record.actualReturnDate}</strong>
+                      <strong className="font-mono text-emerald-700">
+                        {record.actualReturnDate}
+                        {record.actualReturnTime ? ` · ${record.actualReturnTime}` : ''}
+                      </strong>
                     </div>
                   </div>
 
@@ -658,7 +671,13 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                           </div>
                           <div className="flex items-center gap-1.5 text-slate-600">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            <span>Trả: <strong className="text-emerald-700 font-mono">{record.actualReturnDate}</strong></span>
+                            <span>
+                              Trả:{' '}
+                              <strong className="text-emerald-700 font-mono">
+                                {record.actualReturnDate}
+                                {record.actualReturnTime ? ` · ${record.actualReturnTime}` : ''}
+                              </strong>
+                            </span>
                           </div>
                         </div>
                       </td>

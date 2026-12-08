@@ -69,19 +69,23 @@ describe('LoansTableViewPC Component (TV3 Desktop Web)', () => {
     });
   });
 
-  it('mở modal hẹn trả sách (BR06) khi chọn sách và nhấn Tạo phiếu hẹn trả', async () => {
+  it('mở modal hẹn trả sách (BR06) và hiển thị các sách đang mượn để chọn bên trong modal', async () => {
     render(<LoansTableViewPC onOpenQrModal={vi.fn()} onShowToast={vi.fn()} />);
 
     await waitFor(() => {
       expect(screen.getAllByText('Lập trình Python từ cơ bản đến nâng cao').length).toBeGreaterThan(0);
     });
 
-    const checkboxes = screen.getAllByRole('checkbox');
-    fireEvent.click(checkboxes[1]);
+    expect(screen.queryAllByRole('checkbox').length).toBe(0);
 
     const scheduleBtn = screen.getByRole('button', { name: /Tạo phiếu hẹn trả/i });
     fireEvent.click(scheduleBtn);
 
     expect(screen.getByText('Đặt Lịch Hẹn Trả Sách Trực Tuyến')).toBeInTheDocument();
+
+    const modalCheckboxes = screen.getAllByRole('checkbox');
+    expect(modalCheckboxes.length).toBeGreaterThan(0);
+    fireEvent.click(modalCheckboxes[0]);
+    expect(modalCheckboxes[0]).toBeChecked();
   });
 });

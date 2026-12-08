@@ -13,6 +13,7 @@ import {
   Minimize2,
   QrCode,
   ShieldCheck,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -41,10 +42,14 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
   const [tabChoice, setTabChoice] = useState(null);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   useEffect(() => {
     if (isOpen && order) {
       setActiveTab(order.mode === 'return' ? 'return' : 'pickup');
+      setConfirmCancel(false);
+      setIsCancelling(false);
     }
   }, [isOpen, order]);
 
@@ -407,19 +412,58 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
             </div>
           </div>
 
-          {/* Footer nút đóng */}
-          <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+          {/* Footer nút đóng & hủy phiếu trả */}
+          <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[10px] text-slate-400 font-mono">
               Hệ thống Thư viện UTH · Pick &amp; Go
             </span>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs active:scale-98"
-              style={{ background: ui.themeColor }}
-            >
-              Đã hiểu &amp; Đóng
-            </button>
+            <div className="flex items-center gap-2 ml-auto">
+              {!isPickup && typeof order?.onCancelReturnTicket === 'function' && (
+                <button
+                  type="button"
+                  disabled={isCancelling}
+                  onBlur={() => setConfirmCancel(false)}
+                  onClick={async () => {
+                    if (!confirmCancel) {
+                      setConfirmCancel(true);
+                      return;
+                    }
+                    setIsCancelling(true);
+                    try {
+                      const ok = await order.onCancelReturnTicket();
+                      if (ok !== false) {
+                        setConfirmCancel(false);
+                        onClose();
+                      }
+                    } finally {
+                      setIsCancelling(false);
+                    }
+                  }}
+                  className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer inline-flex items-center gap-1.5 border ${
+                    confirmCancel
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600'
+                      : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
+                  } disabled:opacity-50 disabled:cursor-not-allowed`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isCancelling
+                      ? 'Đang hủy...'
+                      : confirmCancel
+                      ? 'Xác nhận hủy?'
+                      : 'Hủy phiếu trả'}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs active:scale-98"
+                style={{ background: ui.themeColor }}
+              >
+                Đã hiểu &amp; Đóng
+              </button>
+            </div>
           </div>
         </div>
       )}

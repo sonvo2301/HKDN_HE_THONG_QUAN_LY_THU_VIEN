@@ -19,7 +19,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { borrowApi } from '../services/borrowApi';
-import { getStoredStudentProfile, mapOrderHistoryFromApi } from '../utils/studentSession';
+import {
+  getStoredStudentProfile,
+  hasValidAuthToken,
+  mapReturnedHistoryItemsFromOrders,
+} from '../utils/studentSession';
 import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
 
 /**
@@ -154,25 +158,31 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedReceipt]);
 
-  // Kết nối API động borrowApi.getMyOrders() + Fallback mượt mà
+  // Kết nối API động borrowApi.getMyOrders() -> tách từng cuốn đã trả & xếp mới trả nhất lên đầu
   useEffect(() => {
     let cancelled = false;
-    borrowApi
-      .getMyOrders()
-      .then((data) => {
-        if (cancelled) return;
-        const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
-        setHistory(mapped.length > 0 ? mapped : INITIAL_HISTORY);
-        setIsLoading(false);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setHistory(INITIAL_HISTORY);
+    const loadHistory = () => {
+      borrowApi
+        .getMyOrders()
+        .then((data) => {
+          if (cancelled) return;
+          const mapped = mapReturnedHistoryItemsFromOrders(data);
+          setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
           setIsLoading(false);
-        }
-      });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setHistory(INITIAL_HISTORY);
+            setIsLoading(false);
+          }
+        });
+    };
+
+    loadHistory();
+    window.addEventListener('uth-orders-changed', loadHistory);
     return () => {
       cancelled = true;
+      window.removeEventListener('uth-orders-changed', loadHistory);
     };
   }, []);
 
@@ -181,8 +191,8 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
     borrowApi
       .getMyOrders()
       .then((data) => {
-        const mapped = Array.isArray(data) ? data.map(mapOrderHistoryFromApi).filter(Boolean) : [];
-        setHistory(mapped.length > 0 ? mapped : INITIAL_HISTORY);
+        const mapped = mapReturnedHistoryItemsFromOrders(data);
+        setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
         setIsLoading(false);
         if (onShowToast) onShowToast('Đã cập nhật lịch sử mượn trả mới nhất!');
       })
