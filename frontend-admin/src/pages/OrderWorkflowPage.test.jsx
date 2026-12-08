@@ -107,4 +107,32 @@ describe('OrderWorkflowPage', () => {
     /* Xac nhan da goi API updateStatus voi trang thai READY_FOR_PICKUP (San sang) */
     expect(orderApi.updateStatus).toHaveBeenCalledWith(1001, 'READY_FOR_PICKUP')
   })
+
+  it('mac dinh hien thi danh sach ngang va chuyen doi duoc sang bang Kanban', async () => {
+    await act(async () => {
+      render(<OrderWorkflowPage />)
+    })
+
+    /* Mac dinh dang o che do Danh sach ngang: co bang ngang (.order-list-table) */
+    expect(document.querySelectorAll('.order-list-table').length).toBeGreaterThan(0)
+    expect(document.querySelector('.kanban')).toBeNull()
+
+    /* Chuyen sang che do Bang Kanban */
+    const kanbanBtn = screen.getByRole('button', { name: /Bảng Kanban/i })
+    await act(async () => {
+      fireEvent.click(kanbanBtn)
+    })
+
+    expect(document.querySelector('.kanban')).not.toBeNull()
+    expect(screen.getByText('ORD-2026-1001')).toBeInTheDocument()
+
+    /* Chuyen lai ve Danh sach ngang */
+    const listBtn = screen.getByRole('button', { name: /Danh sách ngang/i })
+    await act(async () => {
+      fireEvent.click(listBtn)
+    })
+
+    expect(document.querySelectorAll('.order-list-table').length).toBeGreaterThan(0)
+    expect(document.querySelector('.kanban')).toBeNull()
+  })
 })
