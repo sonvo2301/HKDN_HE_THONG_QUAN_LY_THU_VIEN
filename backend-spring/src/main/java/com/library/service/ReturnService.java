@@ -82,7 +82,14 @@ public class ReturnService {
                 throw new BadRequestException("Bạn không thể tạo phiếu trả cho sách của sinh viên khác");
             }
 
-            // 2. Kiểm tra trạng thái sách đang mượn
+            // 2. Chỉ cho phép tạo phiếu hẹn trả đối với đơn đã bàn giao tại quầy (BORROWED)
+            if (borrowDetail.getBorrowOrder().getStatus() != BorrowOrderStatus.BORROWED) {
+                throw new BadRequestException(
+                        "Cuốn sách '" + borrowDetail.getBook().getTitle()
+                                + "' thuộc đơn chưa bàn giao tại quầy, chưa thể tạo phiếu hẹn trả");
+            }
+
+            // 3. Kiểm tra trạng thái sách đang mượn
             if (borrowDetail.getStatus() == BorrowDetailStatus.RETURNED
                     || borrowDetail.getStatus() == BorrowDetailStatus.LOST) {
                 throw new BadRequestException("Cuốn sách '" + borrowDetail.getBook().getTitle() + "' đã được trả hoặc đã báo mất trước đó");
@@ -308,11 +315,32 @@ public class ReturnService {
     }
 
     /**
-     * Lấy danh sách phiếu hẹn trả của sinh viên đang đăng nhập
+     * Lấy danh sách phiếu hẹn trả của sinh viên đang đăng nhập kèm mã QR riêng cho từng phiếu chờ trả
      */
     @Transactional(readOnly = true)
     public List<ReturnTicket> getMyReturnTickets(User currentUser) {
-        return returnTicketRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
+        List<ReturnTicket> tickets = returnTicketRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
+        for (ReturnTicket ticket : tickets) {
+            if (ticket.getStatus() == ReturnTicketStatus.PENDING_RETURN) {
+                try {
+                    List<String> titles = ticket.getReturnDetails() != null
+                            ? ticket.getReturnDetails().stream()
+                                .map(rd -> rd.getBorrowDetail() != null && rd.getBorrowDetail().getBook() != null
+                                        ? rd.getBorrowDetail().getBook().getTitle()
+                                        : null)
+                                .filter(Objects::nonNull)
+                                .toList()
+                            : List.of();
+                    String scheduledDateStr = ticket.getScheduledReturnDate() != null
+                            ? ticket.getScheduledReturnDate().toString()
+                            : "";
+                    ticket.setQrCodeBase64(qrService.generateReturnTicketQrBase64(ticket.getTicketCode(), scheduledDateStr, titles));
+                } catch (Exception ignored) {
+                    // Nếu tạo ảnh QR lỗi thì vẫn trả về danh sách phiếu bình thường
+                }
+            }
+        }
+        return tickets;
     }
 
     /**

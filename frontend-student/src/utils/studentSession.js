@@ -169,12 +169,38 @@ export function saveCartItems(items) {
   }
 }
 
+function toIsoDateTimeString(value) {
+  if (!value) return null;
+  if (Array.isArray(value)) {
+    const [y, m, d, hh = 0, mm = 0, ss = 0] = value;
+    if (!y || !m || !d) return null;
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${y}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+  }
+  return String(value);
+}
+
 function formatIsoDateVi(dateStr) {
-  if (!dateStr) return '—';
-  const str = String(dateStr).slice(0, 10);
+  const iso = toIsoDateTimeString(dateStr);
+  if (!iso) return '—';
+  const str = iso.slice(0, 10);
   const parts = str.split('-');
-  if (parts.length !== 3) return String(dateStr);
+  if (parts.length !== 3) return iso;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function formatIsoTimeHm(value) {
+  const iso = toIsoDateTimeString(value);
+  if (!iso) return null;
+  const match = iso.match(/[T ](\d{2}:\d{2})/);
+  return match ? match[1] : null;
+}
+
+function parseIsoTimestamp(value) {
+  const iso = toIsoDateTimeString(value);
+  if (!iso) return 0;
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 /**
@@ -199,22 +225,28 @@ export function mapLoanFromApi(raw) {
   const renewCount = raw.renewalCount ?? raw.renewCount ?? 0;
 
   let status = 'NORMAL';
-  if (raw.status === 'OVERDUE' || daysLeft < 0) {
+  if (raw.status === 'RETURNED') {
+    status = 'RETURNED';
+  } else if (raw.status === 'LOST') {
+    status = 'LOST';
+  } else if (raw.status === 'OVERDUE' || daysLeft < 0) {
     status = 'OVERDUE';
   } else if (daysLeft <= 3) {
     status = 'WARNING';
   }
 
-  const overdueDays = daysLeft < 0 ? Math.abs(daysLeft) : 0;
+  const overdueDays = status === 'RETURNED' || status === 'LOST' ? 0 : (daysLeft < 0 ? Math.abs(daysLeft) : 0);
   const totalDurationDays = 45 + renewCount * 7;
   const elapsedDays = Math.max(0, totalDurationDays - Math.max(0, daysLeft));
   const code = raw.documentCode || raw.code || `UTH-BK-${raw.bookId || id}`;
+  const actualReturnIso = raw.actualReturnDate ? String(raw.actualReturnDate).slice(0, 10) : null;
 
   return {
     id,
     borrowDetailId: id,
     bookId: raw.bookId || id,
     orderCode: raw.orderCode || `OD-UTH-${id}`,
+    orderStatus: raw.orderStatus || null,
     title: raw.title || 'Tài liệu thư viện UTH',
     code,
     author: raw.author || 'Giảng viên UTH',
@@ -223,20 +255,24 @@ export function mapLoanFromApi(raw) {
     publishYear: raw.publishYear || 2024,
     borrowDate: formatIsoDateVi(borrowIso),
     dueDate: formatIsoDateVi(dueIso),
+    actualReturnDate: actualReturnIso ? formatIsoDateVi(actualReturnIso) : null,
     dueTimestamp: dueObj.getTime(),
     totalDurationDays,
     elapsedDays,
     renewCount,
     daysLeft,
     status,
-    fineAmount: raw.fineAmount ?? overdueDays * 5000,
+    fineAmount: status === 'RETURNED' ? 0 : (raw.fineAmount ?? overdueDays * 5000),
     campus: raw.campus || 'Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)',
     shelfLocation: raw.shelfLocation || 'Khu Giáo trình · Cơ sở 1',
     callNumber: raw.callNumber || `UTH ${code}`,
     coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
     copyBarcode: raw.copyBarcode || `UTH-BC-${id}`,
     librarian: raw.librarian || 'Thủ thư trực quầy UTH',
-    canRenew: raw.canRenew ?? (status !== 'OVERDUE' && renewCount < 2),
+    canRenew:
+      status === 'RETURNED' || status === 'LOST'
+        ? false
+        : (raw.canRenew ?? (status !== 'OVERDUE' && renewCount < 2)),
   };
 }
 
@@ -252,6 +288,9 @@ export function mapOrderHistoryFromApi(order) {
   const details = Array.isArray(order.borrowDetails) ? order.borrowDetails : [];
   const firstDetail = details[0] || {};
   const book = firstDetail.book || {};
+  const returnedDetailsCount = details.filter(
+    (d) => d.status === 'RETURNED' || d.status === 'LOST'
+  ).length;
 
   const statusMap = {
     CANCELLED: 'CANCELLED',
@@ -262,6 +301,10 @@ export function mapOrderHistoryFromApi(order) {
     BORROWED: 'IN_PROGRESS',
   };
   const uiStatus = statusMap[order.status] || 'ON_TIME';
+  const partialNote =
+    order.status !== 'RETURNED' && order.status !== 'CANCELLED' && returnedDetailsCount > 0
+      ? `Đã trả thành công ${returnedDetailsCount}/${details.length} cuốn (các cuốn còn lại đang mượn).`
+      : null;
 
   return {
     id: `ORD-${order.id}`,
@@ -289,6 +332,137 @@ export function mapOrderHistoryFromApi(order) {
     finePaid: true,
     status: uiStatus,
     bookCondition: 'Đã đối soát tại quầy',
-    note: order.note || 'Giao dịch được đồng bộ từ hệ thống thư viện UTH.',
+    note: partialNote || order.note || 'Giao dịch được đồng bộ từ hệ thống thư viện UTH.',
   };
+}
+
+/**
+ * Tách từng cuốn sách đã trả (RETURNED/LOST) từ các đơn mượn của sinh viên thành danh sách lịch sử riêng,
+ * kể cả khi đơn cha vẫn còn sách khác đang mượn, và sắp xếp cuốn trả gần nhất lên đầu.
+ */
+export function mapReturnedHistoryItemsFromOrders(orders = []) {
+  if (!Array.isArray(orders)) return [];
+
+  const items = [];
+
+  orders.forEach((order) => {
+    if (!order) return;
+
+    if (
+      order.actualReturnDate &&
+      order.title &&
+      order.orderCode &&
+      !Array.isArray(order.borrowDetails)
+    ) {
+      items.push({
+        ...order,
+        isReturnedBook: order.status !== 'CANCELLED',
+        sortTimestamp: order.sortTimestamp || 0,
+      });
+      return;
+    }
+
+    if (order.status === 'CANCELLED') {
+      const cancelledRecord = mapOrderHistoryFromApi(order);
+      if (cancelledRecord) {
+        items.push({
+          ...cancelledRecord,
+          isReturnedBook: false,
+          sortTimestamp: parseIsoTimestamp(order.updatedAt || order.createdAt),
+        });
+      }
+      return;
+    }
+
+    const details = Array.isArray(order.borrowDetails) ? order.borrowDetails : [];
+    if (order.status === 'RETURNED' && details.length === 0) {
+      const fallbackRecord = mapOrderHistoryFromApi(order);
+      if (fallbackRecord) {
+        items.push({
+          ...fallbackRecord,
+          isReturnedBook: true,
+          sortTimestamp: parseIsoTimestamp(order.updatedAt || order.createdAt),
+        });
+      }
+      return;
+    }
+
+    details.forEach((detail, idx) => {
+      if (!detail) return;
+      const isReturnedItem =
+        detail.status === 'RETURNED' ||
+        detail.status === 'LOST' ||
+        order.status === 'RETURNED';
+      if (!isReturnedItem) return;
+
+      const book = detail.book || {};
+      const actualRaw =
+        detail.actualReturnDate || detail.updatedAt || order.updatedAt || order.createdAt;
+      const dueIsoRaw = toIsoDateTimeString(detail.dueDate);
+      const actualIsoRaw = toIsoDateTimeString(actualRaw);
+
+      let overdueDays = 0;
+      if (dueIsoRaw && actualIsoRaw) {
+        const dueDateOnly = new Date(dueIsoRaw.slice(0, 10));
+        const actualDateOnly = new Date(actualIsoRaw.slice(0, 10));
+        if (
+          !Number.isNaN(dueDateOnly.getTime()) &&
+          !Number.isNaN(actualDateOnly.getTime()) &&
+          actualDateOnly > dueDateOnly
+        ) {
+          overdueDays = Math.round(
+            (actualDateOnly.getTime() - dueDateOnly.getTime()) / 86400000
+          );
+        }
+      }
+
+      const itemStatus =
+        detail.status === 'LOST' ? 'LATE' : overdueDays > 0 ? 'LATE' : 'ON_TIME';
+      const isPartialOrder = order.status !== 'RETURNED';
+
+      items.push({
+        id: `BD-${detail.id || `${order.id}-${idx}`}`,
+        borrowDetailId: detail.id || null,
+        bookId: book.id || detail.bookId || null,
+        orderCode: order.orderCode || `OD-${order.id}`,
+        receiptCode: `BL-UTH-${order.id}-${detail.id || idx + 1}`,
+        title: book.title || order.title || 'Tài liệu thư viện UTH',
+        code: book.documentCode || book.code || `UTH-${book.id || order.id}`,
+        author: book.author || 'Thư viện UTH',
+        category: book.category || 'GIÁO TRÌNH UTH',
+        semester: 'HK1 (2026 - 2027)',
+        borrowDate: formatIsoDateVi(
+          order.actualPickupDate || order.pickupDate || detail.createdAt || order.createdAt
+        ),
+        dueDate: formatIsoDateVi(detail.dueDate),
+        actualReturnDate: formatIsoDateVi(actualRaw),
+        actualReturnTime: formatIsoTimeHm(actualRaw),
+        campusCode: 'CS1',
+        campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+        deskCounter: 'Quầy Pick & Go · Tầng trệt Tòa H1',
+        librarian: 'Thủ thư trực quầy UTH',
+        overdueDays,
+        fineAmount: overdueDays * 5000,
+        finePaid: true,
+        status: itemStatus,
+        bookCondition:
+          detail.status === 'LOST' ? 'Báo mất / Đã đối soát' : 'Đã đối soát tại quầy',
+        note: isPartialOrder
+          ? 'Đã trả lẻ thành công tại quầy (các sách khác cùng đơn đang tiếp tục mượn).'
+          : 'Hoàn tất trả sách và đối soát tại quầy thư viện UTH.',
+        isReturnedBook: true,
+        sortTimestamp: parseIsoTimestamp(actualRaw),
+      });
+    });
+  });
+
+  return items.sort((a, b) => {
+    if (Boolean(a.isReturnedBook) !== Boolean(b.isReturnedBook)) {
+      return a.isReturnedBook ? -1 : 1;
+    }
+    if (b.sortTimestamp !== a.sortTimestamp) {
+      return b.sortTimestamp - a.sortTimestamp;
+    }
+    return Number(b.borrowDetailId || 0) - Number(a.borrowDetailId || 0);
+  });
 }

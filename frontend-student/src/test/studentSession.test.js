@@ -9,6 +9,7 @@ import {
   saveCartItems,
   mapLoanFromApi,
   mapOrderHistoryFromApi,
+  mapReturnedHistoryItemsFromOrders,
 } from '../utils/studentSession';
 
 describe('studentSession helpers (TV2 & TV3 Sync)', () => {
@@ -97,5 +98,55 @@ describe('studentSession helpers (TV2 & TV3 Sync)', () => {
     expect(mapped.status).toBe('ON_TIME');
     expect(mapped.title).toBe('Kinh tế học vi mô');
     expect(mapped.code).toBe('KT-VM-002');
+  });
+
+  it('tách từng cuốn sách đã trả (kể cả trả lẻ trong đơn BORROWED) và sắp xếp trả gần nhất lên đầu', () => {
+    const result = mapReturnedHistoryItemsFromOrders([
+      {
+        id: 101,
+        orderCode: 'OD-20261201-0101',
+        status: 'BORROWED',
+        actualPickupDate: '2026-12-01T08:00:00',
+        borrowDetails: [
+          {
+            id: 501,
+            status: 'RETURNED',
+            dueDate: '2026-12-20',
+            actualReturnDate: '2026-12-05T10:45:00',
+            book: { id: 1, title: 'Sách trả mới nhất (Đơn 1)', documentCode: 'BK-1' },
+          },
+          {
+            id: 502,
+            status: 'BORROWING',
+            dueDate: '2026-12-20',
+            book: { id: 2, title: 'Sách vẫn đang mượn', documentCode: 'BK-2' },
+          },
+        ],
+      },
+      {
+        id: 102,
+        orderCode: 'OD-20261110-0102',
+        status: 'RETURNED',
+        actualPickupDate: '2026-11-10T08:00:00',
+        borrowDetails: [
+          {
+            id: 503,
+            status: 'RETURNED',
+            dueDate: '2026-12-01',
+            actualReturnDate: '2026-12-03T15:30:00',
+            book: { id: 3, title: 'Sách trả trễ trước đó (Đơn 2)', documentCode: 'BK-3' },
+          },
+        ],
+      },
+    ]);
+
+    expect(result).toHaveLength(2);
+    expect(result[0].title).toBe('Sách trả mới nhất (Đơn 1)');
+    expect(result[0].status).toBe('ON_TIME');
+    expect(result[0].actualReturnTime).toBe('10:45');
+    expect(result[1].title).toBe('Sách trả trễ trước đó (Đơn 2)');
+    expect(result[1].status).toBe('LATE');
+    expect(result[1].overdueDays).toBe(2);
+    expect(result[1].fineAmount).toBe(10000);
   });
 });

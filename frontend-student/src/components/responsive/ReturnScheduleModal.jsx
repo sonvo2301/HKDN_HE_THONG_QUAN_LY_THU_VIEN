@@ -11,6 +11,10 @@ export default function ReturnScheduleModal({
   isOpen,
   onClose,
   selectedLoans,
+  returnableLoans = [],
+  selectedIds = [],
+  onToggleSelect,
+  onToggleSelectAll,
   appointmentCampus,
   setAppointmentCampus,
   appointmentDate,
@@ -24,6 +28,17 @@ export default function ReturnScheduleModal({
 }) {
   const [todayIso] = useState(() => new Date().toISOString().split('T')[0]);
   if (!isOpen || typeof document === 'undefined') return null;
+
+  const availableLoans =
+    Array.isArray(returnableLoans) && returnableLoans.length > 0
+      ? returnableLoans
+      : selectedLoans || [];
+  const effectiveSelectedIds = Array.isArray(selectedIds)
+    ? selectedIds
+    : (selectedLoans || []).map((item) => item.id);
+  const selectedIdSet = new Set(effectiveSelectedIds);
+  const selectedCount = availableLoans.filter((item) => selectedIdSet.has(item.id)).length;
+  const allSelected = availableLoans.length > 0 && selectedCount === availableLoans.length;
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
@@ -54,26 +69,81 @@ export default function ReturnScheduleModal({
         </div>
 
         {/* Nội dung form hẹn lịch */}
-        <form onSubmit={onConfirm} className="p-6 space-y-4">
+        <form onSubmit={onConfirm} className="p-6 space-y-4 overflow-y-auto">
           <div>
-            <span className="text-xs font-semibold text-slate-700 block mb-2">
-              Danh sách tài liệu đã chọn ({selectedLoans.length} cuốn):
-            </span>
-            <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200">
-              {selectedLoans.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between text-xs p-1.5 bg-white rounded-lg border border-slate-100"
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs font-semibold text-slate-700">
+                Chọn sách đang mượn cần trả (đã chọn {selectedCount}/{availableLoans.length} cuốn):
+              </span>
+              {typeof onToggleSelectAll === 'function' && availableLoans.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onToggleSelectAll(!allSelected)}
+                  className="text-[11px] font-bold text-[#00666B] hover:underline cursor-pointer shrink-0"
                 >
-                  <span className="font-bold text-slate-800 truncate max-w-[280px]">
-                    {item.title}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-500">
-                    Hạn: {item.dueDate}
-                  </span>
-                </div>
-              ))}
+                  {allSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                </button>
+              )}
             </div>
+
+            {availableLoans.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
+                Hiện chưa có cuốn sách nào ở trạng thái đang mượn để trả.
+              </div>
+            ) : (
+              <div className="max-h-48 overflow-y-auto space-y-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200">
+                {availableLoans.map((item) => {
+                  const isChecked = selectedIdSet.has(item.id);
+                  return (
+                    <label
+                      key={item.id}
+                      className={`flex items-center justify-between gap-2.5 text-xs p-2 rounded-lg border transition-colors cursor-pointer ${
+                        isChecked
+                          ? 'bg-teal-50/70 border-[#00666B]/40'
+                          : 'bg-white border-slate-100 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => onToggleSelect && onToggleSelect(item.id)}
+                          className="rounded text-[#00666B] focus:ring-[#00666B] cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-800 block truncate max-w-[240px]">
+                            {item.title}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500 block">
+                            Đơn {item.orderCode} · Hạn: {item.dueDate}
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
+                          item.status === 'OVERDUE'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : item.status === 'WARNING'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        {item.status === 'OVERDUE'
+                          ? `Quá hạn ${Math.abs(item.daysLeft)}d`
+                          : item.status === 'WARNING'
+                          ? `Còn ${item.daysLeft}d`
+                          : `Còn ${item.daysLeft}d`}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            {availableLoans.length > 0 && selectedCount === 0 && (
+              <span className="text-[11px] text-amber-700 font-medium block mt-1.5">
+                Vui lòng tick chọn ít nhất 1 cuốn sách cần trả ở danh sách trên.
+              </span>
+            )}
           </div>
 
           {/* Chọn điểm quầy tiếp nhận */}
@@ -162,10 +232,13 @@ export default function ReturnScheduleModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+              disabled={selectedCount === 0}
+              className="px-4 py-2 bg-[#00666B] hover:bg-[#005458] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <QrCode className="w-3.5 h-3.5" />
-              <span>Xác nhận & Nhận mã QR</span>
+              <span>
+                {selectedCount > 0 ? `Xác nhận & Nhận mã QR (${selectedCount} cuốn)` : 'Xác nhận & Nhận mã QR'}
+              </span>
             </button>
           </div>
         </form>

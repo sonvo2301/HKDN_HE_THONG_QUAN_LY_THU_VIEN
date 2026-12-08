@@ -217,14 +217,17 @@ public class BorrowService {
     /**
      * Lấy danh sách các cuốn sách sinh viên đang cầm kèm trạng thái cho phép gia hạn (canRenew)
      */
+    /**
+     * Lấy danh sách chi tiết sách thuộc các đơn còn hiệu lực (chưa hoàn tất toàn đơn / chưa hủy).
+     * Các cuốn đã trả lẻ trong đơn trả một phần vẫn được trả về với status RETURNED để UI hiển thị "Đã trả thành công".
+     */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getMyActiveLoans(User currentUser) {
         List<BorrowDetail> details = borrowDetailRepository.findByBorrowOrderUserIdOrderByCreatedAtDesc(currentUser.getId());
         LocalDate today = LocalDate.now();
 
         return details.stream()
-                .filter(bd -> (bd.getStatus() == BorrowDetailStatus.BORROWING || bd.getStatus() == BorrowDetailStatus.OVERDUE)
-                        && bd.getBorrowOrder() != null
+                .filter(bd -> bd.getBorrowOrder() != null
                         && bd.getBorrowOrder().getStatus() != BorrowOrderStatus.RETURNED
                         && bd.getBorrowOrder().getStatus() != BorrowOrderStatus.CANCELLED)
                 .map(bd -> {
@@ -238,6 +241,7 @@ public class BorrowService {
                     item.put("coverImage", bd.getBook().getCoverImage());
                     item.put("borrowDate", bd.getCreatedAt().toLocalDate());
                     item.put("dueDate", bd.getDueDate());
+                    item.put("actualReturnDate", bd.getActualReturnDate());
                     item.put("renewalCount", bd.getRenewalCount());
                     boolean canRenew = bd.getStatus() == BorrowDetailStatus.BORROWING
                             && bd.getRenewalCount() < MAX_RENEWAL_COUNT
@@ -250,11 +254,36 @@ public class BorrowService {
     }
 
     /**
-     * Lấy danh sách các đơn mượn của sinh viên đang đăng nhập
+     * Lấy danh sách các đơn mượn của sinh viên đang đăng nhập kèm mã QR riêng cho từng đơn chờ nhận
      */
     @Transactional(readOnly = true)
     public List<BorrowOrder> getMyOrders(User currentUser) {
-        return borrowOrderRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
+        List<BorrowOrder> orders = borrowOrderRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
+        String fallbackStudentCode = currentUser.getUsername();
+
+        for (BorrowOrder order : orders) {
+            initializeOrderAssociations(order);
+            BorrowOrderStatus status = order.getStatus();
+            if (status == BorrowOrderStatus.NEW
+                    || status == BorrowOrderStatus.PROCESSING
+                    || status == BorrowOrderStatus.READY_FOR_PICKUP) {
+                try {
+                    List<String> titles = order.getBorrowDetails() != null
+                            ? order.getBorrowDetails().stream()
+                                .map(d -> d.getBook() != null ? d.getBook().getTitle() : null)
+                                .filter(Objects::nonNull)
+                                .toList()
+                            : List.of();
+                    String studentCode = order.getUser() != null && order.getUser().getUsername() != null
+                            ? order.getUser().getUsername()
+                            : fallbackStudentCode;
+                    order.setQrCodeBase64(qrService.generateBorrowQrBase64(order.getOrderCode(), studentCode, titles));
+                } catch (Exception ignored) {
+                    // Nếu tạo ảnh QR lỗi thì vẫn trả về danh sách đơn bình thường
+                }
+            }
+        }
+        return orders;
     }
 
     /**
