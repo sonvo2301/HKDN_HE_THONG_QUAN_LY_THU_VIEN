@@ -33,13 +33,19 @@ const CONDITION_OPTIONS = [
   { value: 'LOST', label: 'Làm mất sách hoàn toàn', fee: 120000, badgeClass: 'status--hủy' }
 ]
 
+const CAMPUS_LABELS = {
+  CS1: 'Cơ sở 1 (Bình Thạnh)',
+  CS2: 'Cơ sở 2 (Thủ Đức)',
+  CS3: 'Cơ sở 3 (Quận 12)'
+}
+
 /*
   Component ReturnVerificationView
   Bang doi soat danh sach sach khi quet ma QR phieu hen tra sach tai quay thu vien.
   Ho tro thu thu kiem tra tinh trang sach, tinh toan tien phat qua han (5.000d/ngay)
   va xac nhan hoan tat nhan tra de tu dong cap nhat lai so luong ton kho.
 */
-export default function ReturnVerificationView({ verificationData, onComplete, onCancel }) {
+export default function ReturnVerificationView({ verificationData, stationCampus = 'CS1', onComplete, onCancel }) {
   const [data, setData] = useState(() => {
     if (!verificationData) return null
     return {
@@ -142,14 +148,27 @@ export default function ReturnVerificationView({ verificationData, onComplete, o
     }
   }
 
+  const requiredReturnCampus =
+    data.returnCampus || data.items?.[0]?.pickupCampus || 'CS1'
+  const isWrongCampus = Boolean(
+    stationCampus && requiredReturnCampus && stationCampus !== requiredReturnCampus
+  )
+
   /* Xac nhan hoan tat nhan tra sach tai quay */
   async function handleConfirmReturn() {
+    if (isWrongCampus) {
+      setErrorMessage(
+        `Sai cơ sở trả sách! Phiếu ${data.ticketCode} bắt buộc phải trả về ${CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}.`
+      )
+      return
+    }
     setSubmitting(true)
     setErrorMessage(null)
     try {
       const payload = {
         librarianNote: librarianSummaryNote,
         paymentMethod: data.totalFineAmount > 0 ? paymentMethod : null,
+        stationCampus,
         items: data.items.map((it) => ({
           borrowDetailId: it.borrowDetailId,
           bookCondition: it.condition,
@@ -265,7 +284,7 @@ export default function ReturnVerificationView({ verificationData, onComplete, o
             <FileCheck2 size={22} />
           </span>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <h2 style={{ margin: 0, fontSize: '16px', color: '#1e293b' }}>
                 Đối soát Phiếu hẹn trả sách
               </h2>
@@ -280,6 +299,19 @@ export default function ReturnVerificationView({ verificationData, onComplete, o
               >
                 {data.ticketCode}
               </strong>
+              <span
+                style={{
+                  padding: '2px 8px',
+                  background: isWrongCampus ? '#fee2e2' : '#dcfce7',
+                  color: isWrongCampus ? '#b91c1c' : '#15803d',
+                  border: `1px solid ${isWrongCampus ? '#fca5a5' : '#86efac'}`,
+                  borderRadius: '6px',
+                  fontSize: '11px',
+                  fontWeight: 700
+                }}
+              >
+                Bắt buộc trả tại: {CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}
+              </span>
             </div>
             <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#64748b' }}>
               Quét mã QR tại quầy lúc {new Date().toLocaleTimeString('vi-VN')} - Ngày hẹn trả:{' '}
@@ -294,6 +326,36 @@ export default function ReturnVerificationView({ verificationData, onComplete, o
           </button>
         )}
       </div>
+
+      {isWrongCampus && (
+        <div
+          role="alert"
+          style={{
+            padding: '14px 18px',
+            borderRadius: '10px',
+            background: '#fef2f2',
+            border: '1px solid #f87171',
+            color: '#991b1b',
+            fontSize: '13px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '10px'
+          }}
+        >
+          <ShieldAlert size={20} color="#dc2626" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div>
+            <strong style={{ display: 'block', marginBottom: '2px' }}>
+              SAI CƠ SỞ TRẢ SÁCH — KHÔNG THỂ TIẾP NHẬN TẠI QUẦY NÀY!
+            </strong>
+            <span>
+              Phiếu trả này gồm các cuốn sách mượn tại{' '}
+              <strong>{CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}</strong> nên bắt buộc phải trả về đúng{' '}
+              <strong>{CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}</strong>. Quầy hiện tại đang chọn là{' '}
+              <strong>{CAMPUS_LABELS[stationCampus] || stationCampus}</strong>.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Thong tin sinh vien muon tra sach */}
       <div
@@ -400,13 +462,25 @@ export default function ReturnVerificationView({ verificationData, onComplete, o
                     <strong style={{ display: 'block', color: '#0f172a', marginBottom: '2px' }}>
                       {item.title}
                     </strong>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11px', color: '#64748b' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11px', color: '#64748b', flexWrap: 'wrap' }}>
                       <span>{item.author}</span>
                       {item.shelfLocation && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                           <MapPin size={11} /> {item.shelfLocation}
                         </span>
                       )}
+                      <span
+                        style={{
+                          padding: '1px 6px',
+                          borderRadius: '4px',
+                          background: '#f0fdfa',
+                          color: '#0f766e',
+                          border: '1px solid #99f6e4',
+                          fontWeight: 700
+                        }}
+                      >
+                        Mượn tại {item.pickupCampus || requiredReturnCampus}
+                      </span>
                     </div>
                   </td>
 
@@ -608,12 +682,21 @@ export default function ReturnVerificationView({ verificationData, onComplete, o
             <button
               type="button"
               className="button button--primary"
-              style={{ flex: 2, background: '#16a34a', borderColor: '#16a34a' }}
+              style={{
+                flex: 2,
+                background: isWrongCampus ? '#94a3b8' : '#16a34a',
+                borderColor: isWrongCampus ? '#94a3b8' : '#16a34a',
+                cursor: isWrongCampus ? 'not-allowed' : 'pointer'
+              }}
               onClick={handleConfirmReturn}
-              disabled={submitting}
+              disabled={submitting || isWrongCampus}
             >
               <Check size={14} />
-              {submitting ? 'Đang hoàn tất...' : 'Xác nhận hoàn tất trả sách & Nhập kho'}
+              {submitting
+                ? 'Đang hoàn tất...'
+                : isWrongCampus
+                ? `Sai cơ sở (Bắt buộc trả tại ${requiredReturnCampus})`
+                : 'Xác nhận hoàn tất trả sách & Nhập kho'}
             </button>
           </div>
         </div>

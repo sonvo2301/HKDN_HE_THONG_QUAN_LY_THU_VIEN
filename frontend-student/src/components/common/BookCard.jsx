@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Eye, Check, MapPin, Star } from 'lucide-react';
+import { Plus, Eye, Check, MapPin, Star, BookOpen } from 'lucide-react';
 
 /**
  * Component BookCard - Thiết kế chuẩn Impeccable cho Desktop (TV3):
@@ -14,6 +14,7 @@ const BookCard = ({
     onAddToCart,
     onViewDetail,
     isInCart = false,
+    isAlreadyBorrowed = false,
     viewMode = 'grid',
     _badge
 }) => {
@@ -22,6 +23,7 @@ const BookCard = ({
     const handleAdd = (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (isAlreadyBorrowed || isInCart) return;
         if (onAddToCart) {
             onAddToCart(book);
         }
@@ -151,13 +153,28 @@ const BookCard = ({
                         <button
                             type="button"
                             onClick={handleAdd}
-                            disabled={isInCart}
-                            className={`h-9 px-3.5 sm:px-4 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 whitespace-nowrap select-none ${isInCart
+                            disabled={isInCart || isAlreadyBorrowed}
+                            title={
+                                isAlreadyBorrowed
+                                    ? 'Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này'
+                                    : isInCart
+                                    ? 'Sách đã có trong giỏ mượn'
+                                    : 'Thêm sách vào giỏ mượn'
+                            }
+                            className={`h-9 px-3.5 sm:px-4 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all whitespace-nowrap select-none ${
+                                isAlreadyBorrowed
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed'
+                                    : isInCart
                                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
-                                    : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-xs'
-                                }`}
+                                    : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-xs cursor-pointer active:scale-95'
+                            }`}
                         >
-                            {isInCart ? (
+                            {isAlreadyBorrowed ? (
+                                <>
+                                    <BookOpen className="w-3.5 h-3.5 shrink-0 stroke-[2.3]" />
+                                    <span>Đang mượn / Đã đặt</span>
+                                </>
+                            ) : isInCart ? (
                                 <>
                                     <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
                                     <span>Đã trong giỏ</span>
@@ -316,14 +333,28 @@ const BookCard = ({
                     <button
                         type="button"
                         onClick={handleAdd}
-                        disabled={isInCart}
-                        className={`w-full h-10 sm:h-11 px-3 text-xs sm:text-[13px] font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98] whitespace-nowrap select-none ${isInCart
+                        disabled={isInCart || isAlreadyBorrowed}
+                        className={`w-full h-10 sm:h-11 px-3 text-xs sm:text-[13px] font-bold rounded-xl flex items-center justify-center gap-2 transition-all whitespace-nowrap select-none ${
+                            isAlreadyBorrowed
+                                ? 'bg-amber-50 text-amber-800 border-2 border-amber-300 font-bold cursor-not-allowed'
+                                : isInCart
                                 ? 'bg-emerald-100 text-emerald-800 border-2 border-emerald-300 font-bold cursor-default shadow-xs'
-                                : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-md hover:shadow-lg active:bg-[#00383b]'
-                            }`}
-                        title={isInCart ? 'Sách đã có trong giỏ mượn' : 'Thêm sách vào giỏ mượn'}
+                                : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-md hover:shadow-lg active:bg-[#00383b] cursor-pointer active:scale-[0.98]'
+                        }`}
+                        title={
+                            isAlreadyBorrowed
+                                ? 'Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này'
+                                : isInCart
+                                ? 'Sách đã có trong giỏ mượn'
+                                : 'Thêm sách vào giỏ mượn'
+                        }
                     >
-                        {isInCart ? (
+                        {isAlreadyBorrowed ? (
+                            <>
+                                <BookOpen className="w-4 h-4 shrink-0 stroke-[2.3]" />
+                                <span className="truncate">Đang mượn / Đã đặt</span>
+                            </>
+                        ) : isInCart ? (
                             <>
                                 <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
                                 <span className="truncate">Đã trong giỏ</span>

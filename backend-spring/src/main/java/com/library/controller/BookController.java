@@ -65,6 +65,18 @@ public class BookController {
     }
 
     /**
+     * Kiểm tra tồn kho khả dụng của danh sách sách tại các cơ sở UTH (CS1, CS2, CS3)
+     */
+    @GetMapping("/campus-availability")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> checkCampusAvailability(
+            @RequestParam List<Long> bookIds,
+            @RequestParam(required = false) String campus
+    ) {
+        Map<String, Object> result = bookService.checkCampusAvailability(bookIds, campus);
+        return ResponseEntity.ok(ApiResponse.success("Kiểm tra tồn kho theo cơ sở thành công", result));
+    }
+
+    /**
      * Xem thông tin chi tiết 1 cuốn sách theo ID
      */
     @GetMapping("/{id}")

@@ -44,6 +44,8 @@ public class BorrowController {
                 currentUser,
                 request.getBookIds(),
                 request.getPickupDate(),
+                request.getPickupCampus(),
+                request.getPickupTimeSlot(),
                 request.getNote()
         );
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -133,6 +135,10 @@ public class BorrowController {
 
         @NotNull(message = "Ngày hẹn lấy sách không được để trống")
         private LocalDate pickupDate;
+
+        private String pickupCampus;
+
+        private String pickupTimeSlot;
 
         private String note;
     }

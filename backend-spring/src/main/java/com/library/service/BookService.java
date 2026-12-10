@@ -6,6 +6,7 @@ import com.library.entity.Book;
 import com.library.entity.User;
 import com.library.enums.BorrowDetailStatus;
 import com.library.enums.BorrowOrderStatus;
+import com.library.enums.CampusCode;
 import com.library.enums.ShelfLocation;
 import com.library.repository.BookRepository;
 import com.library.repository.BorrowDetailRepository;
@@ -398,6 +399,72 @@ public class BookService {
     }
 
     /**
+     * Kiểm tra tồn kho khả dụng của danh sách sách theo từng cơ sở (CS1, CS2, CS3)
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> checkCampusAvailability(List<Long> bookIds, String campus) {
+        String normalizedCampus = null;
+        if (campus != null && !campus.isBlank()) {
+            normalizedCampus = CampusCode.normalize(campus);
+            if (normalizedCampus == null) {
+                throw new BadRequestException("Cơ sở tiếp nhận không hợp lệ. Vui lòng chọn CS1, CS2 hoặc CS3");
+            }
+        }
+
+        List<Long> safeIds = bookIds != null ? bookIds.stream().filter(java.util.Objects::nonNull).distinct().toList() : List.of();
+        List<Book> books = safeIds.isEmpty() ? List.of() : bookRepository.findAllById(safeIds);
+        Map<Long, Book> bookMap = new HashMap<>();
+        for (Book b : books) {
+            bookMap.put(b.getId(), b);
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        List<Long> unavailableBookIds = new ArrayList<>();
+
+        for (Long id : safeIds) {
+            Book b = bookMap.get(id);
+            if (b == null) {
+                if (normalizedCampus != null) {
+                    unavailableBookIds.add(id);
+                }
+                continue;
+            }
+            int c1 = b.getCampusQuantity("CS1");
+            int c2 = b.getCampusQuantity("CS2");
+            int c3 = b.getCampusQuantity("CS3");
+            List<String> availableCampuses = new ArrayList<>();
+            if (c1 > 0) availableCampuses.add("CS1");
+            if (c2 > 0) availableCampuses.add("CS2");
+            if (c3 > 0) availableCampuses.add("CS3");
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", b.getId());
+            item.put("title", b.getTitle());
+            item.put("availableQuantity", b.getAvailableQuantity() != null ? b.getAvailableQuantity() : 0);
+            item.put("cs1Quantity", c1);
+            item.put("cs2Quantity", c2);
+            item.put("cs3Quantity", c3);
+            item.put("availableCampuses", availableCampuses);
+            if (normalizedCampus != null) {
+                int campusQty = b.getCampusQuantity(normalizedCampus);
+                boolean ok = campusQty > 0;
+                item.put("campusQuantity", campusQty);
+                item.put("availableAtCampus", ok);
+                if (!ok) {
+                    unavailableBookIds.add(b.getId());
+                }
+            }
+            items.add(item);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("campus", normalizedCampus);
+        result.put("items", items);
+        result.put("unavailableBookIds", unavailableBookIds);
+        return result;
+    }
+
+    /**
      * Khóa bản ghi sách (Pessimistic Write Lock), kiểm tra số lượng khả dụng và trừ 1 cuốn khi đặt mượn
      */
     @Transactional
@@ -415,27 +482,86 @@ public class BookService {
     }
 
     /**
+     * Khóa bản ghi sách (Pessimistic Write Lock), kiểm tra tồn kho tại đúng cơ sở tiếp nhận
+     * và trừ 1 cuốn ở cơ sở đó khi sinh viên tạo đơn mượn.
+     */
+    @Transactional
+    public Book reserveBookForBorrow(Long bookId, String pickupCampus) {
+        String campus = CampusCode.normalize(pickupCampus);
+        if (campus == null) {
+            throw new BadRequestException("Cơ sở tiếp nhận không hợp lệ. Vui lòng chọn Cơ sở 1, Cơ sở 2 hoặc Cơ sở 3");
+        }
+
+        Book book = bookRepository.findByIdForUpdate(bookId)
+                .orElseThrow(() -> new ResourceNotFoundException("Sách", "id", bookId));
+
+        int campusQty = book.getCampusQuantity(campus);
+        if (campusQty <= 0) {
+            List<String> otherCampuses = new ArrayList<>();
+            for (CampusCode candidate : CampusCode.values()) {
+                if (!candidate.name().equals(campus) && book.getCampusQuantity(candidate.name()) > 0) {
+                    otherCampuses.add(candidate.getLabel() + " (" + book.getCampusQuantity(candidate.name()) + " cuốn)");
+                }
+            }
+            if (!otherCampuses.isEmpty()) {
+                throw new BadRequestException(String.format(
+                        "Sách '%s' hiện không còn tồn kho tại %s (Hiện còn tại: %s)",
+                        book.getTitle(), CampusCode.getLabel(campus), String.join(", ", otherCampuses)
+                ));
+            }
+            throw new BadRequestException(String.format(
+                    "Sách '%s' hiện đã hết bản khả dụng tại %s",
+                    book.getTitle(), CampusCode.getLabel(campus)
+            ));
+        }
+
+        if (book.getAvailableQuantity() == null || book.getAvailableQuantity() <= 0) {
+            throw new BadRequestException("Sách '" + book.getTitle() + "' hiện đã hết bản khả dụng trong kho");
+        }
+
+        book.setCampusQuantity(campus, campusQty - 1);
+        book.setAvailableQuantity(book.getAvailableQuantity() - 1);
+        return bookRepository.save(book);
+    }
+
+    /**
      * Hoàn trả sách về kho khi sinh viên trả sách hoặc hủy đơn (hoặc giảm tổng kho nếu mất sách)
      */
     @Transactional
     public Book releaseBookToStock(Book book, boolean isLost) {
+        return releaseBookToStock(book, isLost, "CS1");
+    }
+
+    /**
+     * Hoàn trả sách về đúng kho của cơ sở đã mượn (hoặc giảm tổng kho nếu mất sách)
+     */
+    @Transactional
+    public Book releaseBookToStock(Book book, boolean isLost, String campusCode) {
+        Book targetBook = (book != null && book.getId() != null)
+                ? bookRepository.findByIdForUpdate(book.getId()).orElse(book)
+                : book;
+        if (targetBook == null) {
+            throw new ResourceNotFoundException("Sách", "id", "null");
+        }
+
         if (isLost) {
-            int newTotal = Math.max(0, (book.getTotalQuantity() != null ? book.getTotalQuantity() : 1) - 1);
-            book.setTotalQuantity(newTotal);
-            if (book.getAvailableQuantity() != null && book.getAvailableQuantity() > newTotal) {
-                book.setAvailableQuantity(newTotal);
-                clampCampusTotals(book, newTotal);
+            int newTotal = Math.max(0, (targetBook.getTotalQuantity() != null ? targetBook.getTotalQuantity() : 1) - 1);
+            targetBook.setTotalQuantity(newTotal);
+            if (targetBook.getAvailableQuantity() != null && targetBook.getAvailableQuantity() > newTotal) {
+                targetBook.setAvailableQuantity(newTotal);
+                clampCampusTotals(targetBook, newTotal);
             }
         } else {
-            int currentAvail = book.getAvailableQuantity() != null ? book.getAvailableQuantity() : 0;
-            int total = book.getTotalQuantity() != null ? book.getTotalQuantity() : currentAvail + 1;
+            String targetCampus = CampusCode.resolveOrDefault(campusCode, null);
+            int currentAvail = targetBook.getAvailableQuantity() != null ? targetBook.getAvailableQuantity() : 0;
+            int total = targetBook.getTotalQuantity() != null ? targetBook.getTotalQuantity() : currentAvail + 1;
             int nextAvail = Math.min(total, currentAvail + 1);
             if (nextAvail > currentAvail) {
-                book.setCs1Quantity((book.getCs1Quantity() != null ? book.getCs1Quantity() : 0) + 1);
+                targetBook.setCampusQuantity(targetCampus, targetBook.getCampusQuantity(targetCampus) + 1);
             }
-            book.setAvailableQuantity(nextAvail);
+            targetBook.setAvailableQuantity(nextAvail);
         }
-        return bookRepository.save(book);
+        return bookRepository.save(targetBook);
     }
 
     private void decrementBestCampus(Book book) {

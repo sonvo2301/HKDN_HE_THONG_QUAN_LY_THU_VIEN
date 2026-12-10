@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Search,
@@ -41,6 +41,7 @@ import LoanHistoryTableViewPC from '../components/responsive/LoanHistoryTableVie
 import BookListPage from './BookListPage';
 import CheckoutSchedulePage from './CheckoutSchedulePage';
 import bookApi from '../services/bookApi';
+import borrowApi from '../services/borrowApi';
 import { useRecommendations } from '../hooks/useRecommendations';
 import { loadCartItems, saveCartItems } from '../utils/studentSession';
 import mockBooks from '../mockPCBooks.json';
@@ -269,10 +270,53 @@ export default function DesktopApp() {
     }
   };
 
+  // Số sách hiện đang mượn / đặt giữ (đồng bộ với NavbarPC và hạn mức 20 cuốn BR01)
+  const [activeBorrowCount, setActiveBorrowCount] = useState(0);
+  const [borrowedBookIds, setBorrowedBookIds] = useState([]);
+  const borrowedBookIdSet = useMemo(
+    () => new Set(borrowedBookIds.map(String)),
+    [borrowedBookIds]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncActiveBorrowCount = () => {
+      borrowApi
+        .getActiveBorrowState()
+        .then((state) => {
+          if (cancelled || !state) return;
+          if (Number.isFinite(state.activeBorrowCount)) {
+            setActiveBorrowCount(state.activeBorrowCount);
+          }
+          if (Array.isArray(state.borrowedBookIds)) {
+            setBorrowedBookIds(state.borrowedBookIds);
+          }
+        })
+        .catch(() => {});
+    };
+    syncActiveBorrowCount();
+    window.addEventListener('uth-orders-changed', syncActiveBorrowCount);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('uth-orders-changed', syncActiveBorrowCount);
+    };
+  }, []);
+
   // Giỏ mượn sách khởi tạo: Tự động khôi phục từ localStorage dùng chung giữa Mobile & Desktop
   const [cartItems, setCartItems] = useState(() =>
     loadCartItems([mockBooks[0], mockBooks[1]])
   );
+
+  // Tự động loại bỏ khỏi giỏ các cuốn sinh viên đang mượn hoặc đã đặt giữ
+  useEffect(() => {
+    if (borrowedBookIdSet.size === 0) return;
+    setCartItems((prev) => {
+      const filtered = prev.filter(
+        (item) => !borrowedBookIdSet.has(String(item.id ?? item.bookId))
+      );
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [borrowedBookIdSet]);
 
   // Tự động đồng bộ giỏ mượn vào localStorage khi có thay đổi
   useEffect(() => {
@@ -285,6 +329,14 @@ export default function DesktopApp() {
   };
 
   const handleAddToCart = (book) => {
+    if (!book) return;
+    const bookIdKey = String(book.id ?? book.bookId ?? '');
+    if (bookIdKey && borrowedBookIdSet.has(bookIdKey)) {
+      showToast(
+        `Bạn hiện đang mượn hoặc đã đặt giữ cuốn "${book.title}" — không thể thêm vào giỏ!`
+      );
+      return;
+    }
     if (cartItems.some((item) => item.id === book.id)) {
       showToast(`Cuốn "${book.title}" đã có sẵn trong giỏ mượn!`);
       return;
@@ -293,8 +345,15 @@ export default function DesktopApp() {
       showToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định thư viện UTH.');
       return;
     }
+    const nextCartLength = cartItems.length + 1;
     setCartItems((prev) => [...prev, book]);
-    showToast(`Đã thêm "${book.title}" vào giỏ mượn thành công!`);
+    if (activeBorrowCount + nextCartLength > 20) {
+      showToast(
+        `Đã thêm "${book.title}" vào giỏ. Lưu ý: đang mượn ${activeBorrowCount} + giỏ ${nextCartLength} vượt hạn mức 20 cuốn — hãy mở giỏ để chọn bớt sách!`
+      );
+    } else {
+      showToast(`Đã thêm "${book.title}" vào giỏ mượn thành công!`);
+    }
   };
 
   const handleRemoveCartItem = (id) => {
@@ -302,7 +361,14 @@ export default function DesktopApp() {
   };
 
   const handleCheckoutSuccess = (newOrder) => {
-    setCartItems([]);
+    const borrowedIds = Array.isArray(newOrder?.books)
+      ? new Set(newOrder.books.map((b) => String(b.id ?? b.bookId)))
+      : null;
+    if (borrowedIds && borrowedIds.size > 0) {
+      setCartItems((prev) => prev.filter((item) => !borrowedIds.has(String(item.id))));
+    } else {
+      setCartItems([]);
+    }
     setQrModalOrder(newOrder);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('uth-orders-changed'));
@@ -394,6 +460,8 @@ export default function DesktopApp() {
           onBack={handleBackFromDetail}
           onAddToCart={handleAddToCart}
           isInCart={cartItems.some((item) => item.id === viewingBook.id)}
+          isAlreadyBorrowed={borrowedBookIdSet.has(String(viewingBook.id ?? viewingBook.bookId))}
+          borrowedBookIds={borrowedBookIds}
           onOpenCart={() => setIsCartOpen(true)}
           allBooks={books}
           onSelectBook={handleViewBookDetail}
@@ -869,14 +937,33 @@ export default function DesktopApp() {
                   </div>
 
                   <div className="pt-5 mt-4 border-t border-white/15 flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleAddToCart(featuredBook)}
-                      className="flex-1 min-w-[130px] bg-amber-400 hover:bg-amber-300 text-slate-900 text-xs font-bold py-2.5 px-3 rounded-xl shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Check className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{cartItems.some(i => i.id === featuredBook.id) ? 'Đã trong giỏ' : 'Thêm vào giỏ'}</span>
-                    </button>
+                    {(() => {
+                      const isFeaturedBorrowed = borrowedBookIdSet.has(String(featuredBook.id));
+                      const isFeaturedInCart = cartItems.some((i) => i.id === featuredBook.id);
+                      return (
+                        <button
+                          type="button"
+                          disabled={isFeaturedBorrowed || isFeaturedInCart}
+                          onClick={() => handleAddToCart(featuredBook)}
+                          className={`flex-1 min-w-[130px] text-xs font-bold py-2.5 px-3 rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                            isFeaturedBorrowed
+                              ? 'bg-amber-200/90 text-amber-950 cursor-not-allowed opacity-90'
+                              : isFeaturedInCart
+                              ? 'bg-emerald-300 text-slate-900 cursor-default'
+                              : 'bg-amber-400 hover:bg-amber-300 text-slate-900 cursor-pointer'
+                          }`}
+                        >
+                          <Check className="w-4 h-4 shrink-0" />
+                          <span className="truncate">
+                            {isFeaturedBorrowed
+                              ? 'Đang mượn / Đã đặt'
+                              : isFeaturedInCart
+                              ? 'Đã trong giỏ'
+                              : 'Thêm vào giỏ'}
+                          </span>
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => handleViewBookDetail(featuredBook)}
@@ -900,6 +987,7 @@ export default function DesktopApp() {
                       onAddToCart={handleAddToCart}
                       onViewDetail={(item) => handleViewBookDetail(item || book)}
                       isInCart={isInCart}
+                      isAlreadyBorrowed={borrowedBookIdSet.has(String(book.id))}
                     />
                   );
                 })}
@@ -952,6 +1040,7 @@ export default function DesktopApp() {
                         onAddToCart={handleAddToCart}
                         onViewDetail={(item) => handleViewBookDetail(item || book)}
                         isInCart={isInCart}
+                        isAlreadyBorrowed={borrowedBookIdSet.has(String(book.id))}
                       />
                     );
                   })}
@@ -1061,6 +1150,7 @@ export default function DesktopApp() {
         <BookListPage
           books={books}
           cartItems={cartItems}
+          borrowedBookIds={borrowedBookIds}
           onAddToCart={handleAddToCart}
           onViewDetail={handleViewBookDetail}
           searchQuery={searchQuery}
@@ -1083,11 +1173,13 @@ export default function DesktopApp() {
       {activeTab === 'checkout' && (
         <CheckoutSchedulePage
           cartItems={cartItems}
+          activeBorrowCount={activeBorrowCount}
           onRemoveItem={handleRemoveCartItem}
           onClearCart={() => setCartItems([])}
           onCheckoutSuccess={handleCheckoutSuccess}
           onBackToCatalog={() => setActiveTab('catalog')}
           onOpenQrModal={(order) => setQrModalOrder(order)}
+          onShowToast={showToast}
         />
       )}
         </>
@@ -1099,8 +1191,10 @@ export default function DesktopApp() {
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
         cartItems={cartItems}
+        activeBorrowCount={activeBorrowCount}
         onRemoveItem={handleRemoveCartItem}
         onCheckoutSuccess={handleCheckoutSuccess}
+        onShowToast={showToast}
         onOpenFullCheckout={() => {
           setIsCartOpen(false);
           setActiveTab('checkout');
@@ -1153,7 +1247,11 @@ export default function DesktopApp() {
         <aside
           role="status"
           aria-live="polite"
-          className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-3 duration-200 select-none max-w-sm"
+          className={`fixed top-20 z-[60] animate-in fade-in slide-in-from-top-3 duration-200 select-none ${
+            isCartOpen
+              ? 'right-0 w-full max-w-xl px-4 sm:px-5'
+              : 'right-6 w-[calc(100%-3rem)] max-w-md'
+          }`}
         >
           <div className="relative overflow-hidden rounded-2xl bg-slate-900/95 text-white p-3.5 pl-4 pr-4 shadow-2xl shadow-slate-950/40 border border-slate-700/80 backdrop-blur-md ring-1 ring-white/10 flex items-center gap-3">
             {/* Thanh vạch phát sáng đỉnh */}

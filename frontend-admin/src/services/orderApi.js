@@ -30,10 +30,25 @@ function mapBorrowOrderToCard(order) {
 
   const firstDueDate = details.find((d) => d.dueDate)?.dueDate || ''
   const hasOverdueDetail = details.some((d) => d.status === 'OVERDUE')
+  const rawCampus = String(order.pickupCampus || '').trim().toUpperCase()
+  const pickupCampus = ['CS1', 'CS2', 'CS3'].includes(rawCampus)
+    ? rawCampus
+    : /cs2|cơ sở 2/i.test(order.note || '')
+      ? 'CS2'
+      : /cs3|cơ sở 3/i.test(order.note || '')
+        ? 'CS3'
+        : 'CS1'
+  const campusLabels = {
+    CS1: 'CS1 · Bình Thạnh',
+    CS2: 'CS2 · Thủ Đức',
+    CS3: 'CS3 · Quận 12'
+  }
 
   return {
     id: order.id,
     orderCode: order.orderCode,
+    pickupCampus,
+    campusLabel: campusLabels[pickupCampus] || 'CS1 · Bình Thạnh',
     studentId: order.user?.username || '',
     studentName: order.user?.fullName || 'Sinh viên',
     studentPhone: order.user?.phone || '',

@@ -88,9 +88,12 @@ public class OperationController {
 
         BorrowOrder savedOrder = borrowOrderRepository.save(order);
 
+        String pickupCampus = CampusCode.resolveOrDefault(savedOrder.getPickupCampus(), savedOrder.getNote());
         Map<String, Object> responseData = new LinkedHashMap<>();
         responseData.put("orderId", savedOrder.getId());
         responseData.put("orderCode", savedOrder.getOrderCode());
+        responseData.put("pickupCampus", pickupCampus);
+        responseData.put("pickupCampusLabel", CampusCode.getFullAddress(pickupCampus));
         responseData.put("studentName", savedOrder.getUser().getFullName());
         responseData.put("studentUsername", savedOrder.getUser().getUsername());
         responseData.put("status", savedOrder.getStatus().name());
@@ -169,9 +172,17 @@ public class OperationController {
             BigDecimal totalDamageFee = BigDecimal.ZERO;
             final BigDecimal DAILY_LATE_FEE = BigDecimal.valueOf(5000);
 
+            String firstOriginCampus = null;
             for (ReturnDetail detail : ticket.getReturnDetails()) {
                 BorrowDetail borrowDetail = detail.getBorrowDetail();
                 Book book = borrowDetail.getBook();
+                String itemOriginCampus = CampusCode.resolveOrDefault(
+                        borrowDetail.getBorrowOrder() != null ? borrowDetail.getBorrowOrder().getPickupCampus() : null,
+                        borrowDetail.getBorrowOrder() != null ? borrowDetail.getBorrowOrder().getNote() : null
+                );
+                if (firstOriginCampus == null) {
+                    firstOriginCampus = itemOriginCampus;
+                }
 
                 Map<String, Object> itemData = new LinkedHashMap<>();
                 itemData.put("detailId", detail.getId());
@@ -181,6 +192,8 @@ public class OperationController {
                 itemData.put("author", book.getAuthor());
                 itemData.put("isbn", book.getDocumentCode() != null ? book.getDocumentCode() : "");
                 itemData.put("shelfLocation", book.getShelfLocation());
+                itemData.put("pickupCampus", itemOriginCampus);
+                itemData.put("pickupCampusLabel", CampusCode.getLabel(itemOriginCampus));
                 itemData.put("dueDate", borrowDetail.getDueDate());
                 itemData.put("bookCondition", detail.getBookCondition().name());
                 itemData.put("note", detail.getNote());
@@ -212,6 +225,11 @@ public class OperationController {
                 itemsList.add(itemData);
             }
 
+            String requiredCampus = firstOriginCampus != null
+                    ? firstOriginCampus
+                    : CampusCode.resolveOrDefault(ticket.getReturnCampus(), null);
+            payload.put("returnCampus", requiredCampus);
+            payload.put("returnCampusLabel", CampusCode.getFullAddress(requiredCampus));
             payload.put("items", itemsList);
             payload.put("totalBooks", itemsList.size());
             payload.put("totalOverdueDays", totalOverdueDays);
@@ -237,10 +255,13 @@ public class OperationController {
             BorrowOrder order = borrowOpt.get();
             User student = order.getUser();
 
+            String orderCampus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
             payload.put("scanType", "BORROW_ORDER_RETURN");
             payload.put("orderId", order.getId());
             payload.put("orderCode", order.getOrderCode());
             payload.put("orderStatus", order.getStatus().name());
+            payload.put("returnCampus", orderCampus);
+            payload.put("returnCampusLabel", CampusCode.getFullAddress(orderCampus));
 
             Map<String, Object> studentInfo = new LinkedHashMap<>();
             studentInfo.put("studentId", student.getId());
@@ -261,6 +282,8 @@ public class OperationController {
                 itemData.put("bookId", book.getId());
                 itemData.put("title", book.getTitle());
                 itemData.put("author", book.getAuthor());
+                itemData.put("pickupCampus", orderCampus);
+                itemData.put("pickupCampusLabel", CampusCode.getLabel(orderCampus));
                 itemData.put("dueDate", detail.getDueDate());
                 itemData.put("bookCondition", "NORMAL");
 

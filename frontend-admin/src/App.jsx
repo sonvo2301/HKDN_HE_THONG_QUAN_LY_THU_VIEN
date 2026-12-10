@@ -10,7 +10,6 @@ const FineTrackingPage = lazy(() => import('./pages/FineTrackingPage'))
 const UserManagementPage = lazy(() => import('./pages/UserManagementPage'))
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage'))
 const ScanStationPage = lazy(() => import('./pages/ScanStationPage'))
-const UserManagementPage = lazy(() => import('./pages/UserManagementPage'))
 const RemoteScannerPage = lazy(() => import('./pages/RemoteScannerPage'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 

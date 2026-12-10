@@ -21,15 +21,15 @@ import java.util.Optional;
 @Repository
 public interface ReturnTicketRepository extends JpaRepository<ReturnTicket, Long> {
 
-    @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book"})
+    @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book", "returnDetails.borrowDetail.borrowOrder"})
     Optional<ReturnTicket> findByTicketCode(String ticketCode);
 
     boolean existsByTicketCode(String ticketCode);
 
-    @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book"})
+    @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book", "returnDetails.borrowDetail.borrowOrder"})
     List<ReturnTicket> findByUserIdOrderByCreatedAtDesc(Long userId);
 
-    @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book"})
+    @EntityGraph(attributePaths = {"user", "returnDetails", "returnDetails.borrowDetail", "returnDetails.borrowDetail.book", "returnDetails.borrowDetail.borrowOrder"})
     List<ReturnTicket> findByStatusOrderByScheduledReturnDateAsc(ReturnTicketStatus status);
 
     Page<ReturnTicket> findByStatus(ReturnTicketStatus status, Pageable pageable);

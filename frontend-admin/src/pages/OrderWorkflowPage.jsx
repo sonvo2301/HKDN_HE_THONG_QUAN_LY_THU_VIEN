@@ -198,14 +198,14 @@ export default function OrderWorkflowPage() {
             order.status === 'OVERDUE'
               ? '#fee2e2'
               : order.status === 'RETURNED'
-              ? '#f0fdf4'
-              : '#eff6ff',
+                ? '#f0fdf4'
+                : '#eff6ff',
           color:
             order.status === 'OVERDUE'
               ? '#b91c1c'
               : order.status === 'RETURNED'
-              ? '#15803d'
-              : '#1d4ed8'
+                ? '#15803d'
+                : '#1d4ed8'
         }}
       >
         {order.statusLabel || order.status}
@@ -241,6 +241,66 @@ export default function OrderWorkflowPage() {
     )
   }
 
+  /* Hien thi dong thoi cot TÀI LIỆU va VỊ TRÍ KỆ tren cung hang ngang tuong ung tung cuon */
+  function renderBookAndShelfTableCells(order) {
+    const items = order.items || order.books || []
+    if (items.length === 0) {
+      return (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 28fr) minmax(0, 9fr)',
+            alignItems: 'center'
+          }}
+        >
+          <span style={{ fontSize: '11px', color: '#94a3b8', padding: '0 12px' }}>
+            Chưa có dữ liệu tài liệu
+          </span>
+          <span style={{ fontSize: '11px', color: '#94a3b8', textAlign: 'center', padding: '0 8px' }}>
+            —
+          </span>
+        </div>
+      )
+    }
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        {items.slice(0, 2).map((item, idx) => (
+          <div
+            key={idx}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 28fr) minmax(0, 9fr)',
+              alignItems: 'center'
+            }}
+          >
+            <div className="order-book-title" style={{ padding: '0 12px' }} title={item.title}>
+              {item.title}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '0 8px' }}>
+              <span className="order-shelf-pill">
+                {item.shelfLocation || 'Chưa định vị'}
+              </span>
+            </div>
+          </div>
+        ))}
+        {items.length > 2 && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 28fr) minmax(0, 9fr)'
+            }}
+          >
+            <div style={{ fontSize: '10px', color: '#94a3b8', fontStyle: 'italic', padding: '0 12px' }}>
+              +{items.length - 2} tài liệu khác...
+            </div>
+            <div />
+          </div>
+        )}
+      </div>
+    )
+  }
+
   /* Hien thi nut chuyen trang thai theo tung giai doan don */
   function renderStageActionButtons(order, compact = false) {
     const btnPadding = compact ? '4px 6px' : '5px 9px'
@@ -248,26 +308,15 @@ export default function OrderWorkflowPage() {
 
     if (order.status === 'NEW' || order.status === 'PENDING') {
       return (
-        <>
-          <button
-            type="button"
-            className="button button--secondary"
-            style={{ padding: btnPadding, fontSize: btnFont }}
-            title="Chuyển sang trạng thái Chờ gom sách"
-            onClick={() => handleAdvanceStatus(order, 'PROCESSING', 'Chờ gom')}
-          >
-            Chờ gom <ArrowRight size={10} />
-          </button>
-          <button
-            type="button"
-            className="button button--primary"
-            style={{ padding: btnPadding, fontSize: btnFont }}
-            title="Chuyển sang trạng thái Sẵn sàng"
-            onClick={() => handleAdvanceStatus(order, 'READY_FOR_PICKUP', 'Sẵn sàng')}
-          >
-            Soạn xong <Check size={10} />
-          </button>
-        </>
+        <button
+          type="button"
+          className="button button--primary"
+          style={{ padding: btnPadding, fontSize: btnFont, whiteSpace: 'nowrap' }}
+          title="Chuyển sang trạng thái Sẵn sàng lấy sách"
+          onClick={() => handleAdvanceStatus(order, 'READY_FOR_PICKUP', 'Sẵn sàng lấy sách')}
+        >
+          Soạn xong <Check size={10} />
+        </button>
       )
     }
 
@@ -276,7 +325,7 @@ export default function OrderWorkflowPage() {
         <button
           type="button"
           className="button button--primary"
-          style={{ padding: compact ? '4px 8px' : '5px 10px', fontSize: btnFont }}
+          style={{ padding: compact ? '4px 8px' : '5px 10px', fontSize: btnFont, whiteSpace: 'nowrap' }}
           title="Gom sách xong, chuyển sang Sẵn sàng"
           onClick={() => handleAdvanceStatus(order, 'READY_FOR_PICKUP', 'Sẵn sàng')}
         >
@@ -294,7 +343,8 @@ export default function OrderWorkflowPage() {
             padding: compact ? '4px 8px' : '5px 10px',
             fontSize: btnFont,
             background: '#16a34a',
-            borderColor: '#16a34a'
+            borderColor: '#16a34a',
+            whiteSpace: 'nowrap'
           }}
           onClick={() => handleAdvanceStatus(order, 'BORROWED', 'Đang mượn')}
         >
@@ -308,7 +358,7 @@ export default function OrderWorkflowPage() {
         <button
           type="button"
           className="button button--secondary"
-          style={{ padding: compact ? '4px 8px' : '5px 10px', fontSize: btnFont }}
+          style={{ padding: compact ? '4px 8px' : '5px 10px', fontSize: btnFont, whiteSpace: 'nowrap' }}
           onClick={() => handleAdvanceStatus(order, 'RETURNED', 'Đã trả sách')}
         >
           Nhận trả <Check size={12} />
@@ -385,7 +435,7 @@ export default function OrderWorkflowPage() {
             <Clock size={20} />
           </span>
           <div className="metric-card__body">
-            <p>Chờ soạn từ kệ</p>
+            <p>Chờ soạn sách</p>
             <strong>{pendingOrders.length} đơn</strong>
           </div>
         </div>
@@ -395,7 +445,7 @@ export default function OrderWorkflowPage() {
             <PackageCheck size={20} />
           </span>
           <div className="metric-card__body">
-            <p>Sẵn sàng tại quầy</p>
+            <p>Sẵn sàng lấy sách</p>
             <strong>{readyOrders.length} đơn</strong>
           </div>
         </div>
@@ -535,18 +585,27 @@ export default function OrderWorkflowPage() {
                     <table className="order-list-table">
                       <thead>
                         <tr>
-                          <th style={{ width: '18%' }}>MÃ ĐƠN & TRẠNG THÁI</th>
-                          <th style={{ width: '16%' }}>SINH VIÊN</th>
-                          <th style={{ width: '29%' }}>TÀI LIỆU & VỊ TRÍ KỆ</th>
-                          <th style={{ width: '21%' }}>THỜI GIAN & GHI CHÚ</th>
-                          <th style={{ width: '16%', textAlign: 'right' }}>THAO TÁC</th>
+                          <th style={{ width: '16%', textAlign: 'left', padding: '10px 10px 10px 18px' }}>
+                            MÃ ĐƠN &amp; TRẠNG THÁI
+                          </th>
+                          <th style={{ width: '13%', textAlign: 'center', padding: '10px 36px 10px 12px' }}>
+                            SINH VIÊN
+                          </th>
+                          <th style={{ width: '28%', textAlign: 'center' }}>TÀI LIỆU</th>
+                          <th style={{ width: '9%', textAlign: 'center', whiteSpace: 'nowrap' }}>VỊ TRÍ KỆ</th>
+                          <th style={{ width: '17%', textAlign: 'center', padding: '10px 28px 10px 12px' }}>
+                            THỜI GIAN &amp; GHI CHÚ
+                          </th>
+                          <th style={{ width: '17%', textAlign: 'center', padding: '10px 8px 10px 28px' }}>
+                            THAO TÁC
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
                         {list.map((order) => (
                           <tr key={order.id}>
-                            <td>
-                              <strong style={{ display: 'block', color: 'var(--primary)', fontSize: '12px', marginBottom: '4px' }}>
+                            <td style={{ paddingLeft: '18px', paddingRight: '10px' }}>
+                              <strong style={{ display: 'block', color: 'var(--primary)', fontSize: '12px', marginBottom: '4px', whiteSpace: 'nowrap' }}>
                                 {order.orderCode}
                               </strong>
                               {renderStatusBadge(order)}
@@ -559,42 +618,56 @@ export default function OrderWorkflowPage() {
                                 <User size={12} color="#94a3b8" /> MSSV: <strong>{order.studentId}</strong>
                               </span>
                             </td>
-                            <td>{renderBookRows(order)}</td>
+                            <td colSpan={2} style={{ padding: '10px 0' }}>
+                              {renderBookAndShelfTableCells(order)}
+                            </td>
                             <td>
-                              <div className="order-card__meta" style={{ fontSize: '11px', color: '#334155' }}>
-                                <Calendar size={13} style={{ flexShrink: 0, marginTop: '2px', color: '#64748b' }} />
+                              <div
+                                className="order-card__meta"
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                  fontSize: '12px',
+                                  color: '#334155',
+                                  lineHeight: 1.4,
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                <Calendar size={14} style={{ flexShrink: 0, color: '#64748b' }} />
                                 {order.status === 'BORROWED' ? (
                                   <span>
                                     Hạn trả: <strong style={{ color: '#16a34a' }}>{order.dueDate}</strong>
                                   </span>
                                 ) : (
                                   <span>
-                                    Hẹn nhận: <strong>{order.pickupDate}</strong> ({order.pickupSlot})
+                                    Hẹn nhận: <strong style={{ color: '#0f172a' }}>{order.pickupDate}</strong>
                                   </span>
                                 )}
                               </div>
                               {order.notes && (
                                 <div
                                   style={{
-                                    fontSize: '10px',
-                                    color: '#64748b',
-                                    marginTop: '5px',
+                                    fontSize: '11px',
+                                    lineHeight: 1.4,
+                                    color: '#475569',
+                                    marginTop: '6px',
                                     background: '#fffbeb',
-                                    padding: '4px 6px',
-                                    borderRadius: '4px',
-                                    borderLeft: '2px solid #f59e0b'
+                                    padding: '5px 8px',
+                                    borderRadius: '6px',
+                                    borderLeft: '3px solid #f59e0b'
                                   }}
                                 >
                                   {order.notes}
                                 </div>
                               )}
                             </td>
-                            <td style={{ textAlign: 'right' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px', flexWrap: 'wrap' }}>
+                            <td style={{ textAlign: 'right', padding: '12px 8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px', flexWrap: 'nowrap' }}>
                                 <button
                                   type="button"
                                   className="text-button"
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}
                                   onClick={() => setSelectedOrder(order)}
                                 >
                                   <Eye size={12} /> Chi tiết
@@ -644,7 +717,22 @@ export default function OrderWorkflowPage() {
                       <div key={order.id} className="order-card" style={{ boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
                         {/* Header the: Ma don va trang thai */}
                         <div className="order-card__header">
-                          <strong>{order.orderCode}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <strong>{order.orderCode}</strong>
+                            <span
+                              style={{
+                                fontSize: '9px',
+                                fontWeight: 700,
+                                padding: '1px 5px',
+                                borderRadius: '4px',
+                                background: '#f0fdfa',
+                                color: '#0f766e',
+                                border: '1px solid #99f6e4'
+                              }}
+                            >
+                              {order.pickupCampus || 'CS1'}
+                            </span>
+                          </div>
                           {renderStatusBadge(order)}
                         </div>
 
@@ -674,15 +762,25 @@ export default function OrderWorkflowPage() {
                         </div>
 
                         {/* Thoi gian hen va ngay het han */}
-                        <span className="order-card__meta">
-                          <Calendar size={12} style={{ flexShrink: 0, marginTop: '2px' }} />
+                        <span
+                          className="order-card__meta"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            fontSize: '11px',
+                            color: '#334155',
+                            lineHeight: 1.4
+                          }}
+                        >
+                          <Calendar size={13} style={{ flexShrink: 0, color: '#64748b' }} />
                           {order.status === 'BORROWED' ? (
                             <span>
                               Hạn trả: <strong style={{ color: '#16a34a' }}>{order.dueDate}</strong>
                             </span>
                           ) : (
                             <span>
-                              Hẹn nhận: <strong>{order.pickupDate}</strong> ({order.pickupSlot})
+                              Hẹn nhận: <strong style={{ color: '#0f172a' }}>{order.pickupDate}</strong>
                             </span>
                           )}
                         </span>
@@ -691,13 +789,14 @@ export default function OrderWorkflowPage() {
                         {order.notes && (
                           <div
                             style={{
-                              fontSize: '10px',
-                              color: '#64748b',
+                              fontSize: '10.5px',
+                              lineHeight: 1.4,
+                              color: '#475569',
                               marginTop: '6px',
                               background: '#fffbeb',
-                              padding: '4px 6px',
-                              borderRadius: '4px',
-                              borderLeft: '2px solid #f59e0b',
+                              padding: '5px 8px',
+                              borderRadius: '6px',
+                              borderLeft: '3px solid #f59e0b',
                               overflowWrap: 'anywhere'
                             }}
                           >
@@ -791,7 +890,21 @@ export default function OrderWorkflowPage() {
                   CHI TIẾT ĐƠN MƯỢN SÁCH
                 </span>
                 <h3 style={{ margin: '2px 0 0', fontSize: '18px', color: '#172033' }}>
-                  {selectedOrder.orderCode}
+                  {selectedOrder.orderCode}{' '}
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '6px',
+                      background: '#f0fdfa',
+                      color: '#0f766e',
+                      border: '1px solid #99f6e4',
+                      verticalAlign: 'middle'
+                    }}
+                  >
+                    {selectedOrder.campusLabel || selectedOrder.pickupCampus || 'CS1'}
+                  </span>
                 </h3>
               </div>
               <button
@@ -868,28 +981,29 @@ export default function OrderWorkflowPage() {
               </div>
 
               <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
-                <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px' }}>
+                <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}>
                   <thead style={{ background: '#f8fafc' }}>
                     <tr>
-                      <th style={{ padding: '8px 12px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'left' }}>MÃ TÀI LIỆU</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'left' }}>VỊ TRÍ KỆ</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'center' }}>SL</th>
+                      <th style={{ width: '54%', padding: '8px 12px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
+                      <th style={{ width: '21%', padding: '8px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>MÃ TÀI LIỆU</th>
+                      <th style={{ width: '16%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>VỊ TRÍ KỆ</th>
+                      <th style={{ width: '9%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>SL</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(selectedOrder.items || selectedOrder.books)?.map((item, idx) => (
                       <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '8px 12px' }}>
+                        <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
                           <strong>{item.title}</strong>
                           <div style={{ fontSize: '11px', color: '#64748b' }}>{item.author}</div>
                         </td>
-                        <td style={{ padding: '8px 12px', color: '#475569' }}>{item.code}</td>
-                        <td style={{ padding: '8px 12px' }}>
+                        <td style={{ padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap' }}>{item.code}</td>
+                        <td style={{ padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           <span
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
+                              justifyContent: 'center',
                               gap: '4px',
                               color: '#1d4ed8',
                               fontWeight: 600
@@ -898,7 +1012,7 @@ export default function OrderWorkflowPage() {
                             <MapPin size={12} /> {item.shelfLocation}
                           </span>
                         </td>
-                        <td style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 600 }}>
+                        <td style={{ padding: '8px 8px', textAlign: 'center', fontWeight: 600, whiteSpace: 'nowrap' }}>
                           {item.quantity || 1}
                         </td>
                       </tr>
@@ -949,22 +1063,15 @@ export default function OrderWorkflowPage() {
               </button>
 
               {(selectedOrder.status === 'NEW' || selectedOrder.status === 'PENDING') && (
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    className="button button--secondary"
-                    onClick={() => handleAdvanceStatus(selectedOrder, 'PROCESSING', 'Chờ gom')}
-                  >
-                    Chuyển Chờ gom
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--primary"
-                    onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng')}
-                  >
-                    Xác nhận đã soạn xong
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() =>
+                    handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng lấy sách')
+                  }
+                >
+                  Xác nhận đã soạn xong
+                </button>
               )}
 
               {selectedOrder.status === 'PROCESSING' && (
