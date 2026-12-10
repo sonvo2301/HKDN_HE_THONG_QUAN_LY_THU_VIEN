@@ -30,6 +30,12 @@ import ManualSearchModal from '../components/scanner/ManualSearchModal'
 import PairingQrModal from '../components/scanner/PairingQrModal'
 import ReturnVerificationView from '../components/scanner/ReturnVerificationView'
 
+const STATION_CAMPUSES = [
+  { code: 'CS1', label: 'Cơ sở 1 · Bình Thạnh' },
+  { code: 'CS2', label: 'Cơ sở 2 · Thủ Đức' },
+  { code: 'CS3', label: 'Cơ sở 3 · Quận 12' }
+]
+
 /*
   Trang ScanStationPage
   Tram quet ma QR va barcode tai quay danh cho thu thu thu vien UTH.
@@ -38,6 +44,14 @@ import ReturnVerificationView from '../components/scanner/ReturnVerificationView
   va doi soat chi tiet phieu tra sach qua ReturnVerificationView.
 */
 export default function ScanStationPage() {
+  const [stationCampus, setStationCampus] = useState(() => {
+    try {
+      const saved = localStorage.getItem('uth_admin_station_campus')
+      return ['CS1', 'CS2', 'CS3'].includes(saved) ? saved : 'CS1'
+    } catch {
+      return 'CS1'
+    }
+  })
   const [activeTab, setActiveTab] = useState('ALL') /* ALL, BORROW, RETURN */
   const [cameraActive, setCameraActive] = useState(true)
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
@@ -218,6 +232,7 @@ export default function ScanStationPage() {
 
       setPendingHandoverOrder({
         orderCode: matchedOrder.orderCode || code,
+        pickupCampus: matchedOrder.pickupCampus || 'CS1',
         studentName: matchedOrder.studentName || 'Sinh viên',
         studentId: matchedOrder.studentId || '',
         phone: matchedOrder.studentPhone || 'Chưa cập nhật',
@@ -312,7 +327,33 @@ export default function ScanStationPage() {
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          {/* Bo chon quay co so thu thu dang truc */}
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#334155', fontWeight: 600 }}>
+            <MapPin size={14} color="#0f766e" />
+            <span>Quầy trực:</span>
+            <select
+              className="date-input"
+              style={{ padding: '5px 8px', fontSize: '12px', fontWeight: 600 }}
+              value={stationCampus}
+              onChange={(e) => {
+                const next = e.target.value
+                setStationCampus(next)
+                try {
+                  localStorage.setItem('uth_admin_station_campus', next)
+                } catch {
+                  /* Bỏ qua */
+                }
+              }}
+            >
+              {STATION_CAMPUSES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
           {/* Nut ghep doi dien thoai lam tay quet */}
           <button
             type="button"
@@ -343,6 +384,7 @@ export default function ScanStationPage() {
         <ReturnVerificationView
           key={verificationData.ticketCode || verificationData.ticketId || Date.now()}
           verificationData={verificationData}
+          stationCampus={stationCampus}
           onComplete={(res) => {
             showToast('Hoàn tất nhận trả sách và cập nhật tồn kho thành công!', 'success')
             setVerificationData(null)
@@ -384,10 +426,18 @@ export default function ScanStationPage() {
                   <strong style={{ padding: '2px 8px', background: '#dbeafe', color: '#1d4ed8', borderRadius: '4px', fontSize: '12px' }}>
                     {pendingHandoverOrder.orderCode}
                   </strong>
+                  <span style={{ padding: '2px 8px', background: '#f0fdfa', color: '#0f766e', border: '1px solid #99f6e4', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
+                    {pendingHandoverOrder.pickupCampus || 'CS1'}
+                  </span>
                 </div>
                 <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#64748b' }}>
                   Sinh viên: <strong>{pendingHandoverOrder.studentName}</strong> ({pendingHandoverOrder.studentId}) - SĐT: {pendingHandoverOrder.phone}
                 </p>
+                {pendingHandoverOrder.pickupCampus && pendingHandoverOrder.pickupCampus !== stationCampus && (
+                  <p style={{ margin: '6px 0 0', fontSize: '11px', color: '#b45309', background: '#fffbeb', padding: '4px 8px', borderRadius: '6px', border: '1px solid #fde68a' }}>
+                    Lưu ý: Đơn này đặt nhận tại <strong>{pendingHandoverOrder.pickupCampus}</strong> (khác quầy đang chọn: {stationCampus}).
+                  </p>
+                )}
               </div>
             </div>
 

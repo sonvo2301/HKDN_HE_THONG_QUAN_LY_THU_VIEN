@@ -2,6 +2,7 @@ package com.library.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.library.enums.BorrowOrderStatus;
+import com.library.enums.CampusCode;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -50,6 +51,10 @@ public class BorrowOrder {
     @Column(name = "actual_pickup_date")
     private LocalDateTime actualPickupDate;
 
+    @Column(name = "pickup_campus", length = 10)
+    @Builder.Default
+    private String pickupCampus = "CS1";
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
@@ -77,6 +82,9 @@ public class BorrowOrder {
         this.updatedAt = LocalDateTime.now();
         if (this.status == null) {
             this.status = BorrowOrderStatus.NEW;
+        }
+        if (this.pickupCampus == null || this.pickupCampus.isBlank()) {
+            this.pickupCampus = CampusCode.resolveOrDefault(null, this.note);
         }
     }
 

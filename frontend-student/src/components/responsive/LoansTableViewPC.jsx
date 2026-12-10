@@ -21,6 +21,7 @@ import {
 import borrowApi from '../../services/borrowApi';
 import returnApi, { MAX_RENEWALS_ALLOWED } from '../../services/returnApi';
 import { mapLoanFromApi, hasValidAuthToken } from '../../utils/studentSession';
+import { normalizeCampusCode, getCampusInfo } from '../../utils/campusStock';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import ReturnScheduleModal from './ReturnScheduleModal';
 
@@ -184,6 +185,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           shelfLocation: d.book?.shelfLocation || '',
         }));
     const code = order?.orderCode || order?.code || `OD-UTH-${order?.id}`;
+    const campusCode = normalizeCampusCode(order?.pickupCampus || order?.campusCode || order?.note) || 'CS1';
     return {
       id: order?.id ?? code,
       orderId: order?.id,
@@ -191,7 +193,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       status: order?.status || 'NEW',
       pickupDate: formatDateDisplay(order?.pickupDate, 'Trong vòng 48h (BR05)'),
       createdAt: formatDateDisplay(order?.createdAt, ''),
-      campus: order?.campus || order?.note || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+      campusCode,
+      campus: getCampusInfo(campusCode).fullName,
       qrCodeBase64: order?.qrCodeBase64 || null,
       books: mappedBooks,
     };
@@ -212,12 +215,19 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         });
     const ticketId = ticket?.ticketId ?? ticket?.id ?? null;
     const code = ticket?.ticketCode || ticket?.code || `RT-UTH-${ticket?.id}`;
+    const ticketCampusCode =
+      normalizeCampusCode(
+        ticket?.returnCampus ||
+          ticket?.campus ||
+          details[0]?.borrowDetail?.borrowOrder?.pickupCampus
+      ) || 'CS1';
     return {
       id: ticketId ?? code,
       ticketId,
       code,
       scheduledReturnDate: formatDateDisplay(ticket?.scheduledReturnDate, ''),
-      campus: ticket?.campus || 'Quầy tiếp nhận UTH',
+      campusCode: ticketCampusCode,
+      campus: getCampusInfo(ticketCampusCode).fullName,
       status: ticket?.status || 'PENDING_RETURN',
       qrCodeBase64: ticket?.qrCodeBase64 || null,
       books: mappedBooks,
@@ -308,13 +318,30 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
   // Danh sách các cuốn sách thực sự đang mượn (đơn BORROWED và chưa trả/chưa báo mất)
   const returnableLoans = useMemo(() => {
-    return loans.filter((loan) => {
-      if (loan.status === 'RETURNED' || loan.status === 'LOST') return false;
-      const code = loan.orderCode || 'DON-KHAC';
-      const orderStatus = ordersByCode[code]?.status || loan.orderStatus || 'BORROWED';
-      return getOrderStage(orderStatus) === 'BORROWED';
-    });
+    return loans
+      .filter((loan) => {
+        if (loan.status === 'RETURNED' || loan.status === 'LOST') return false;
+        const code = loan.orderCode || 'DON-KHAC';
+        const orderStatus = ordersByCode[code]?.status || loan.orderStatus || 'BORROWED';
+        return getOrderStage(orderStatus) === 'BORROWED';
+      })
+      .map((loan) => {
+        const orderCampus = ordersByCode[loan.orderCode]?.campusCode;
+        const campusCode =
+          normalizeCampusCode(orderCampus || loan.campusCode || loan.campus) || 'CS1';
+        return {
+          ...loan,
+          campusCode,
+          campus: getCampusInfo(campusCode).fullName,
+        };
+      });
   }, [loans, ordersByCode]);
+
+  const enforcedReturnCampusCode = useMemo(() => {
+    const selected = returnableLoans.filter((l) => selectedBookIds.includes(l.id));
+    if (selected.length === 0) return null;
+    return selected[0].campusCode || 'CS1';
+  }, [returnableLoans, selectedBookIds]);
 
   const computeDefaultReturnDate = (bookList = []) => {
     const todayStart = new Date();
@@ -706,34 +733,87 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     await executeCancelReturnTicket(ticket);
   };
 
-  // Xử lý chọn/bỏ chọn sách đang mượn bên trong modal hẹn trả
+  // Xử lý chọn/bỏ chọn sách đang mượn bên trong modal hẹn trả (bắt buộc cùng cơ sở mượn)
   const toggleSelectBook = (id) => {
-    if (!returnableLoans.some((item) => item.id === id)) return;
-    setSelectedBookIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    const target = returnableLoans.find((item) => item.id === id);
+    if (!target) return;
+
+    if (selectedBookIds.includes(id)) {
+      setSelectedBookIds((prev) => prev.filter((item) => item !== id));
+      return;
+    }
+
+    const existingSelected = returnableLoans.filter((l) => selectedBookIds.includes(l.id));
+    const targetCampus = target.campusCode || 'CS1';
+    if (existingSelected.length > 0) {
+      const lockedCampus = existingSelected[0].campusCode || 'CS1';
+      if (targetCampus !== lockedCampus) {
+        if (onShowToast) {
+          onShowToast(
+            `Sách "${target.title}" được mượn tại ${getCampusInfo(targetCampus).name}. Sách mượn ở cơ sở nào bắt buộc phải trả về đúng cơ sở đó — vui lòng tạo phiếu hẹn trả riêng!`
+          );
+        }
+        return;
+      }
+    }
+
+    setAppointmentCampus(getCampusInfo(targetCampus).fullName);
+    if (targetCampus !== 'CS1' && appointmentTimeSlot === '17:00 - 19:30') {
+      setAppointmentTimeSlot('14:00 - 16:30');
+    }
+    setSelectedBookIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   };
 
-  // Chọn hoặc bỏ chọn tất cả sách đang mượn bên trong modal hẹn trả
-  const handleToggleSelectAllReturnable = (selectAll) => {
-    if (selectAll) {
-      setSelectedBookIds(returnableLoans.map((l) => l.id));
-    } else {
+  // Chọn hoặc bỏ chọn tất cả sách đang mượn theo cơ sở trong modal hẹn trả
+  const handleToggleSelectAllReturnable = (selectAll, filterCampusCode = null) => {
+    if (!selectAll) {
       setSelectedBookIds([]);
+      return;
+    }
+    const targetCampus =
+      filterCampusCode ||
+      enforcedReturnCampusCode ||
+      returnableLoans[0]?.campusCode ||
+      'CS1';
+    const matching = returnableLoans.filter((l) => (l.campusCode || 'CS1') === targetCampus);
+    setSelectedBookIds(matching.map((l) => l.id));
+    setAppointmentCampus(getCampusInfo(targetCampus).fullName);
+    if (targetCampus !== 'CS1' && appointmentTimeSlot === '17:00 - 19:30') {
+      setAppointmentTimeSlot('14:00 - 16:30');
+    }
+    if (matching.length < returnableLoans.length && onShowToast) {
+      onShowToast(
+        `Đã chọn ${matching.length} cuốn mượn tại ${getCampusInfo(targetCampus).name}. Các sách mượn ở cơ sở khác cần tạo phiếu hẹn trả riêng.`
+      );
+    }
+  };
+
+  const handleSelectReturnCampusGroup = (campusCode) => {
+    setSelectedBookIds([]);
+    setAppointmentCampus(getCampusInfo(campusCode).fullName);
+    if (campusCode !== 'CS1' && appointmentTimeSlot === '17:00 - 19:30') {
+      setAppointmentTimeSlot('14:00 - 16:30');
     }
   };
 
   // Mở nhanh modal hẹn trả cho toàn bộ sách chưa trả trong một đơn đang mượn
   const handleOpenOrderReturnModal = (remainingLoans) => {
     const returnableSet = new Set(returnableLoans.map((l) => l.id));
-    const validRemaining = (remainingLoans || []).filter((l) => returnableSet.has(l.id));
+    const validRemaining = returnableLoans.filter((l) =>
+      (remainingLoans || []).some((r) => r.id === l.id && returnableSet.has(l.id))
+    );
     if (validRemaining.length === 0) {
       if (onShowToast) {
         onShowToast('Chỉ những sách thuộc đơn đã nhận tại quầy (đang mượn) mới có thể tạo phiếu hẹn trả!');
       }
       return;
     }
+    const firstCampus = validRemaining[0].campusCode || 'CS1';
     setSelectedBookIds(validRemaining.map((l) => l.id));
+    setAppointmentCampus(getCampusInfo(firstCampus).fullName);
+    if (firstCampus !== 'CS1' && appointmentTimeSlot === '17:00 - 19:30') {
+      setAppointmentTimeSlot('14:00 - 16:30');
+    }
     setAppointmentDate(computeDefaultReturnDate(validRemaining));
     setIsScheduleModalOpen(true);
   };
@@ -756,6 +836,16 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       if (onShowToast) onShowToast('Vui lòng chọn ít nhất 1 cuốn sách đang mượn để tạo phiếu hẹn trả!');
       return;
     }
+    const campusSet = new Set(returningBooks.map((b) => b.campusCode || 'CS1'));
+    if (campusSet.size > 1) {
+      if (onShowToast) {
+        onShowToast('Không thể gộp sách mượn từ nhiều cơ sở khác nhau vào cùng 1 phiếu hẹn trả!');
+      }
+      return;
+    }
+    const targetReturnCampusCode = returningBooks[0].campusCode || 'CS1';
+    const targetReturnCampusFull = getCampusInfo(targetReturnCampusCode).fullName;
+
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const validTimestamps = returningBooks
@@ -778,6 +868,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       const res = await returnApi.createReturnTicket({
         borrowDetailIds: returningBooks.map((b) => Number(b.borrowDetailId || b.id)),
         scheduledReturnDate: appointmentDate,
+        returnCampus: targetReturnCampusCode,
       });
       if (res?.ticketCode) {
         returnTicketCode = res.ticketCode;
@@ -801,7 +892,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       lockMode: true,
       code: returnTicketCode,
       scheduledReturnDate: formatDateDisplay(appointmentDate, appointmentDate),
-      campus: appointmentCampus,
+      returnCampus: targetReturnCampusCode,
+      campus: targetReturnCampusFull,
       pickupDate: `Hẹn trả: ${appointmentDate} (${appointmentTimeSlot})`,
       books: returningBooks,
       status: 'PENDING_VERIFICATION',
@@ -2033,6 +2125,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         selectedIds={selectedBookIds}
         onToggleSelect={toggleSelectBook}
         onToggleSelectAll={handleToggleSelectAllReturnable}
+        onSwitchCampusGroup={handleSelectReturnCampusGroup}
+        enforcedReturnCampusCode={enforcedReturnCampusCode}
         appointmentCampus={appointmentCampus}
         setAppointmentCampus={setAppointmentCampus}
         appointmentDate={appointmentDate}

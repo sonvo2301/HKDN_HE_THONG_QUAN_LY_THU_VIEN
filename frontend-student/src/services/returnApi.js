@@ -1,4 +1,5 @@
 import axiosClient from './axiosClient';
+import { normalizeCampusCode, getCampusInfo } from '../utils/campusStock';
 
 /**
  * Service API Quy trình Trả Sách, Lên Lịch Hẹn & Gia Hạn Trực Tuyến (TV3 - Desktop & Mobile)
@@ -83,7 +84,8 @@ export const returnApi = {
    * @returns {Promise<Object>} Phiếu hẹn trả kèm mã QR
    */
   async createReturnTicket(data) {
-    const { borrowDetailIds = [], scheduledReturnDate } = data;
+    const { borrowDetailIds = [], scheduledReturnDate, returnCampus = null } = data;
+    const normalizedCampus = normalizeCampusCode(returnCampus);
 
     if (!Array.isArray(borrowDetailIds) || borrowDetailIds.length === 0) {
       throw new Error('Vui lòng chọn ít nhất 1 cuốn sách để tạo phiếu hẹn trả');
@@ -96,16 +98,20 @@ export const returnApi = {
     const payload = {
       borrowDetailIds: borrowDetailIds.map((id) => Number(id)),
       scheduledReturnDate,
+      ...(normalizedCampus ? { returnCampus: normalizedCampus } : {}),
     };
 
     try {
       const response = await axiosClient.post('/returns/create-ticket', payload);
       const result = response?.data || response;
+      const resCampus = normalizeCampusCode(result.returnCampus) || normalizedCampus || 'CS1';
       return {
         success: true,
         ticketId: result.ticketId,
         ticketCode: result.ticketCode,
         scheduledReturnDate: result.scheduledReturnDate || scheduledReturnDate,
+        returnCampus: resCampus,
+        returnCampusLabel: result.returnCampusLabel || getCampusInfo(resCampus).fullName,
         status: result.status || 'PENDING_RETURN',
         qrCodeBase64: result.qrCodeBase64,
         books: result.books || [],
@@ -122,12 +128,15 @@ export const returnApi = {
       const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const randomPart = Math.floor(1000 + Math.random() * 9000);
       const mockTicketCode = `RT-${datePart}-${randomPart}`;
+      const fallbackCampus = normalizedCampus || 'CS1';
 
       return {
         success: true,
         ticketId: Date.now(),
         ticketCode: mockTicketCode,
         scheduledReturnDate,
+        returnCampus: fallbackCampus,
+        returnCampusLabel: getCampusInfo(fallbackCampus).fullName,
         status: 'PENDING_RETURN',
         qrCodeBase64: null,
         books: borrowDetailIds.map((id) => ({ borrowDetailId: id })),

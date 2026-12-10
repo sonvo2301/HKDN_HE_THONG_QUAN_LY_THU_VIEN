@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -39,7 +39,7 @@ import ChatBotWidget from '../components/common/ChatBotWidget';
 import CheckoutSchedulePage from './CheckoutSchedulePage';
 import authApi from '../services/authApi';
 import bookApi from '../services/bookApi';
-import { borrowApi } from '../services/borrowApi';
+import { borrowApi, extractActiveBorrowedBookIds } from '../services/borrowApi';
 import {
   loadCartItems,
   saveCartItems,
@@ -133,6 +133,11 @@ export default function MobileApp() {
   const [bookmarkedIds, setBookmarkedIds] = useState(() => readMobileBookmarks());
   const [recentlyViewedIds, setRecentlyViewedIds] = useState(() => readRecentlyViewed());
   const [activeLoansCount, setActiveLoansCount] = useState(0);
+  const [borrowedBookIds, setBorrowedBookIds] = useState([]);
+  const borrowedBookIdSet = useMemo(
+    () => new Set(borrowedBookIds.map(String)),
+    [borrowedBookIds]
+  );
   const [overdueCount, setOverdueCount] = useState(0);
   const [unpaidFinesTotal, setUnpaidFinesTotal] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -236,6 +241,17 @@ export default function MobileApp() {
     .map((id) => books.find((b) => String(b.id) === String(id)))
     .filter(Boolean);
 
+  // Tự động loại bỏ khỏi giỏ các cuốn sinh viên đang mượn hoặc đã đặt giữ
+  useEffect(() => {
+    if (borrowedBookIdSet.size === 0) return;
+    setCartItems((prev) => {
+      const filtered = prev.filter(
+        (item) => !borrowedBookIdSet.has(String(item.id ?? item.bookId))
+      );
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [borrowedBookIdSet]);
+
   // Đồng bộ giỏ mượn vào localStorage dùng chung với Desktop
   useEffect(() => {
     saveCartItems(cartItems);
@@ -262,91 +278,101 @@ export default function MobileApp() {
     const token =
       typeof window !== 'undefined' &&
       (localStorage.getItem('token') || localStorage.getItem('accessToken'));
-    if (!token) return;
+    if (!token || token === 'demo-offline-jwt-token') return undefined;
 
     let cancelled = false;
-    Promise.all([
-      borrowApi.getMyLoans().catch(() => []),
-      typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
-      typeof borrowApi.getMyOrders === 'function' ? borrowApi.getMyOrders().catch(() => []) : Promise.resolve([]),
-    ])
-      .then(([list, finesList, ordersList]) => {
-        if (cancelled) return;
-        const mapped = Array.isArray(list) ? list.map(mapLoanFromApi).filter(Boolean) : [];
-        const dynamicAlerts = mapped
-          .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
-          .slice(0, 4)
-          .map((l) => ({
-            id: `loan-${l.id}`,
-            type: 'warning',
-            title:
-              l.status === 'OVERDUE'
-                ? `Quá hạn trả ${Math.abs(l.daysLeft ?? l.daysRemaining ?? 0)} ngày`
-                : 'Sách sắp đến hạn trả!',
-            message: `Cuốn "${l.title || l.bookTitle}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
-            time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
-            tab: 'loans',
-          }));
+    const syncLoansAndNotifications = () => {
+      Promise.all([
+        borrowApi.getMyLoans().catch(() => []),
+        typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+        typeof borrowApi.getMyOrders === 'function' ? borrowApi.getMyOrders().catch(() => []) : Promise.resolve([]),
+      ])
+        .then(([list, finesList, ordersList]) => {
+          if (cancelled) return;
+          const mapped = Array.isArray(list) ? list.map(mapLoanFromApi).filter(Boolean) : [];
+          const activeLoans = mapped.filter(
+            (l) => l.status !== 'RETURNED' && l.status !== 'LOST'
+          );
+          const dynamicAlerts = activeLoans
+            .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
+            .slice(0, 4)
+            .map((l) => ({
+              id: `loan-${l.id}`,
+              type: 'warning',
+              title:
+                l.status === 'OVERDUE'
+                  ? `Quá hạn trả ${Math.abs(l.daysLeft ?? l.daysRemaining ?? 0)} ngày`
+                  : 'Sách sắp đến hạn trả!',
+              message: `Cuốn "${l.title || l.bookTitle}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
+              time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
+              tab: 'loans',
+            }));
 
-        const unpaidFines = Array.isArray(finesList)
-          ? finesList.filter((f) => f.status === 'UNPAID')
-          : [];
-        const totalUnpaid = unpaidFines.reduce(
-          (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
-          0
-        );
-        setUnpaidFinesTotal(totalUnpaid);
-        setOverdueCount(mapped.filter((l) => l.status === 'OVERDUE').length);
+          const unpaidFines = Array.isArray(finesList)
+            ? finesList.filter((f) => f.status === 'UNPAID')
+            : [];
+          const totalUnpaid = unpaidFines.reduce(
+            (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+            0
+          );
+          setUnpaidFinesTotal(totalUnpaid);
+          setOverdueCount(activeLoans.filter((l) => l.status === 'OVERDUE').length);
 
-        if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
-          dynamicAlerts.unshift({
-            id: 'unpaid-fines',
-            type: 'warning',
-            title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${totalUnpaid.toLocaleString('vi-VN')} đ)`,
-            message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách (BR01).',
-            time: 'Cần xử lý',
-            tab: 'history',
-          });
-        }
+          if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
+            dynamicAlerts.unshift({
+              id: 'unpaid-fines',
+              type: 'warning',
+              title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${totalUnpaid.toLocaleString('vi-VN')} đ)`,
+              message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách (BR01).',
+              time: 'Cần xử lý',
+              tab: 'history',
+            });
+          }
 
-        if (dynamicAlerts.length > 0) {
-          setNotifications(dynamicAlerts);
-        }
+          if (dynamicAlerts.length > 0) {
+            setNotifications(dynamicAlerts);
+          }
 
-        const pendingList = Array.isArray(ordersList)
-          ? ordersList.filter((o) =>
-              ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status)
-            )
-          : [];
-        setActiveLoansCount(mapped.length + pendingList.length);
-        if (pendingList.length > 0) {
-          const first = pendingList[0];
-          const details = Array.isArray(first.borrowDetails) ? first.borrowDetails : [];
-          const orderBooks = Array.isArray(first.books)
-            ? first.books
-            : details.map((d) => ({
-                title: d.book?.title || d.title || 'Giáo trình UTH',
-                code: d.book?.documentCode || d.book?.code || 'UTH',
-              }));
-          const code = first.orderCode || first.code || `DH-UTH-${first.id}`;
-          setLatestPendingOrder({
-            mode: 'pickup',
-            orderCode: code,
-            code,
-            campus: first.campus || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-            pickupDate: first.pickupDate
-              ? String(first.pickupDate).slice(0, 10)
-              : 'Trong vòng 48h (BR05)',
-            books: orderBooks,
-            status: first.status,
-            qrCodeBase64: first.qrCodeBase64 || null,
-          });
-        }
-      })
-      .catch(() => {});
+          const pendingList = Array.isArray(ordersList)
+            ? ordersList.filter((o) =>
+                ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status)
+              )
+            : [];
+          setActiveLoansCount(activeLoans.length);
+          setBorrowedBookIds(extractActiveBorrowedBookIds(list));
+          if (pendingList.length > 0) {
+            const first = pendingList[0];
+            const details = Array.isArray(first.borrowDetails) ? first.borrowDetails : [];
+            const orderBooks = Array.isArray(first.books)
+              ? first.books
+              : details.map((d) => ({
+                  title: d.book?.title || d.title || 'Giáo trình UTH',
+                  code: d.book?.documentCode || d.book?.code || 'UTH',
+                }));
+            const code = first.orderCode || first.code || `DH-UTH-${first.id}`;
+            setLatestPendingOrder({
+              mode: 'pickup',
+              orderCode: code,
+              code,
+              campus: first.campus || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+              pickupDate: first.pickupDate
+                ? String(first.pickupDate).slice(0, 10)
+                : 'Trong vòng 48h (BR05)',
+              books: orderBooks,
+              status: first.status,
+              qrCodeBase64: first.qrCodeBase64 || null,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncLoansAndNotifications();
+    window.addEventListener('uth-orders-changed', syncLoansAndNotifications);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('uth-orders-changed', syncLoansAndNotifications);
     };
   }, []);
 
@@ -456,6 +482,14 @@ export default function MobileApp() {
       books.find(
         (b) => b.id === book.id || (book.code && b.code === book.code)
       ) || book;
+    const bookIdKey = String(normalizedBook.id ?? normalizedBook.bookId ?? '');
+
+    if (bookIdKey && borrowedBookIdSet.has(bookIdKey)) {
+      showMobileToast(
+        `Bạn hiện đang mượn hoặc đã đặt giữ cuốn "${normalizedBook.title}" — không thể thêm vào giỏ!`
+      );
+      return;
+    }
 
     if (
       cartItems.some(
@@ -471,8 +505,15 @@ export default function MobileApp() {
       showMobileToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định UTH (BR01).');
       return;
     }
+    const nextCartLength = cartItems.length + 1;
     setCartItems((prev) => [...prev, normalizedBook]);
-    showMobileToast(`Đã thêm "${normalizedBook.title}" vào giỏ sách!`);
+    if (activeLoansCount + nextCartLength > 20) {
+      showMobileToast(
+        `Đã thêm "${normalizedBook.title}". Lưu ý: đang mượn ${activeLoansCount} + giỏ ${nextCartLength} vượt hạn mức 20 cuốn — mở giỏ để chọn bớt sách!`
+      );
+    } else {
+      showMobileToast(`Đã thêm "${normalizedBook.title}" vào giỏ sách!`);
+    }
   };
 
   const handleAddBatchToCart = (batchBooks = [], comboTitle = '') => {
@@ -490,12 +531,13 @@ export default function MobileApp() {
       .filter(
         (b) =>
           b &&
+          !borrowedBookIdSet.has(String(b.id ?? b.bookId)) &&
           !cartItems.some(
             (item) => item.id === b.id || (b.code && item.code === b.code)
           )
       );
     if (newItems.length === 0) {
-      showMobileToast(`Các sách trong ${comboTitle || 'combo'} đều đã có sẵn trong giỏ!`);
+      showMobileToast(`Các sách trong ${comboTitle || 'combo'} đều đang mượn hoặc đã có sẵn trong giỏ!`);
       return;
     }
     const added = newItems.slice(0, remainingSlots);
@@ -533,11 +575,21 @@ export default function MobileApp() {
   };
 
   const handleMobileCheckoutSuccess = (newOrder) => {
-    setCartItems([]);
+    const borrowedIds = Array.isArray(newOrder?.books)
+      ? new Set(newOrder.books.map((b) => String(b.id ?? b.bookId)))
+      : null;
+    if (borrowedIds && borrowedIds.size > 0) {
+      setCartItems((prev) => prev.filter((item) => !borrowedIds.has(String(item.id))));
+    } else {
+      setCartItems([]);
+    }
     setIsCartOpen(false);
     setMobileQrOrder(newOrder);
     if (newOrder) {
       setLatestPendingOrder({ mode: 'pickup', ...newOrder });
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('uth-orders-changed'));
     }
     showMobileToast(`Đặt mượn thành công! Mã đơn: ${newOrder.code}`);
   };
@@ -558,6 +610,8 @@ export default function MobileApp() {
           onAddToCart={handleAddToCart}
           onRemoveFromCart={handleRemoveFromCartWithToast}
           isInCart={cartItems.some((item) => item.id === mobileDetailBook.id)}
+          isAlreadyBorrowed={borrowedBookIdSet.has(String(mobileDetailBook.id ?? mobileDetailBook.bookId))}
+          borrowedBookIds={borrowedBookIds}
           onOpenCart={() => setIsCartOpen(true)}
           allBooks={books}
           cartItems={cartItems}
@@ -569,6 +623,8 @@ export default function MobileApp() {
           isOpen={isCartOpen}
           onClose={() => setIsCartOpen(false)}
           cartItems={cartItems}
+          activeBorrowCount={activeLoansCount}
+          borrowedBookIds={borrowedBookIds}
           onRemoveItem={handleRemoveCartItem}
           onAddItem={handleAddToCart}
           onClearCart={handleClearCart}
@@ -578,6 +634,7 @@ export default function MobileApp() {
             setActiveTab('search');
           }}
           onCheckoutSuccess={handleMobileCheckoutSuccess}
+          onShowToast={showMobileToast}
           onOpenSchedulePage={(items) => {
             setIsCartOpen(false);
             setScheduleData({ mode: 'pickup', items });
@@ -597,6 +654,7 @@ export default function MobileApp() {
       <CheckoutSchedulePage
         cartItems={effectiveScheduleData.items}
         mode={effectiveScheduleData.mode}
+        activeBorrowCount={activeLoansCount}
         onBack={() => {
           setScheduleData(null);
           if (location.pathname === '/checkout') {
@@ -605,12 +663,22 @@ export default function MobileApp() {
         }}
         onConfirm={(order) => {
           if (effectiveScheduleData.mode === 'pickup') {
-            setCartItems([]);
+            const borrowedIds = Array.isArray(order?.books)
+              ? new Set(order.books.map((b) => String(b.id ?? b.bookId)))
+              : null;
+            if (borrowedIds && borrowedIds.size > 0) {
+              setCartItems((prev) => prev.filter((item) => !borrowedIds.has(String(item.id))));
+            } else {
+              setCartItems([]);
+            }
             setLatestPendingOrder({ mode: 'pickup', ...order });
           }
           setScheduleData(null);
           setMobileQrOrder(order);
           setActiveTab('loans');
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('uth-orders-changed'));
+          }
           showMobileToast(`Đặt lịch thành công! Mã: ${order.code}`);
         }}
         onShowToast={showMobileToast}
@@ -754,6 +822,7 @@ export default function MobileApp() {
           onAddBatchToCart={handleAddBatchToCart}
           onViewDetail={handleOpenMobileDetail}
           cartItems={cartItems}
+          borrowedBookIds={borrowedBookIds}
           onClearCart={handleClearCart}
           onOpenCart={() => setIsCartOpen(true)}
           recentlyViewedBooks={recentlyViewedBooks}
@@ -796,6 +865,7 @@ export default function MobileApp() {
               onOpenCart={() => setIsCartOpen(true)}
               onViewDetail={handleOpenMobileDetail}
               cartItems={cartItems}
+              borrowedBookIds={borrowedBookIds}
               onNavigateTab={setActiveTab}
               onFilterOpenChange={setIsCatalogFilterOpen}
             />
@@ -1423,6 +1493,8 @@ export default function MobileApp() {
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
         cartItems={cartItems}
+        activeBorrowCount={activeLoansCount}
+        borrowedBookIds={borrowedBookIds}
         onRemoveItem={handleRemoveCartItem}
         onAddItem={handleAddToCart}
         onClearCart={handleClearCart}
@@ -1433,6 +1505,7 @@ export default function MobileApp() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onCheckoutSuccess={handleMobileCheckoutSuccess}
+        onShowToast={showMobileToast}
         onOpenSchedulePage={(items) => {
           setIsCartOpen(false);
           setScheduleData({ mode: 'pickup', items });

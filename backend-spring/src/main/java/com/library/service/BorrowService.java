@@ -8,6 +8,7 @@ import com.library.entity.BorrowOrder;
 import com.library.entity.User;
 import com.library.enums.BorrowDetailStatus;
 import com.library.enums.BorrowOrderStatus;
+import com.library.enums.CampusCode;
 import com.library.enums.FineStatus;
 import com.library.enums.Role;
 import com.library.repository.BorrowDetailRepository;
@@ -24,14 +25,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
  * Service xử lý toàn bộ nghiệp vụ Mượn sách, Tính hạn trả và Gia hạn trực tuyến
- * - Kiểm tra nợ phạt UNPAID, hạn mức tối đa 20 cuốn/sinh viên và chống đặt trùng đầu sách
- * - Phối hợp với BookService thực hiện khóa bi quan (Pessimistic Lock) trừ/hoàn tồn kho
- * - Tính toán hạn trả tiêu chuẩn (45 ngày) và gia hạn trực tuyến (+7 ngày, tối đa 2 lần)
+ * - Kiểm tra nợ phạt UNPAID, hạn mức tối đa 20 cuốn/sinh viên và chống đặt
+ * trùng đầu sách
+ * - Phối hợp với BookService thực hiện khóa bi quan (Pessimistic Lock) trừ/hoàn
+ * tồn kho
+ * - Tính toán hạn trả tiêu chuẩn (45 ngày) và gia hạn trực tuyến (+7 ngày, tối
+ * đa 2 lần)
  */
 @Service
 @RequiredArgsConstructor
@@ -57,18 +62,55 @@ public class BorrowService {
             User currentUser,
             List<Long> bookIds,
             LocalDate pickupDate,
-            String note
-    ) {
+            String note) {
+        return createBorrowOrder(currentUser, bookIds, pickupDate, null, note);
+    }
+
+    /**
+     * Tạo đơn đặt mượn sách trực tuyến cho Sinh viên tại một cơ sở tiếp nhận xác định (CS1/CS2/CS3)
+     */
+    @Transactional
+    public Map<String, Object> createBorrowOrder(
+            User currentUser,
+            List<Long> bookIds,
+            LocalDate pickupDate,
+            String pickupCampus,
+            String note) {
+        return createBorrowOrder(currentUser, bookIds, pickupDate, pickupCampus, null, note);
+    }
+
+    /**
+     * Tạo đơn đặt mượn sách trực tuyến cho Sinh viên tại một cơ sở tiếp nhận và khung giờ xác định
+     */
+    @Transactional
+    public Map<String, Object> createBorrowOrder(
+            User currentUser,
+            List<Long> bookIds,
+            LocalDate pickupDate,
+            String pickupCampus,
+            String pickupTimeSlot,
+            String note) {
         if (currentUser == null) {
             throw new BadRequestException("Vui lòng đăng nhập để đặt mượn sách");
         }
 
-        // 1. Chặn đặt mượn nếu sinh viên còn khoản phạt chưa thanh toán (UNPAID)
-        if (fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID)) {
-            throw new BadRequestException("Bạn đang có khoản phạt chưa thanh toán. Vui lòng hoàn tất nộp phạt trước khi mượn sách mới");
+        String resolvedCampus;
+        if (pickupCampus != null && !pickupCampus.isBlank()) {
+            resolvedCampus = CampusCode.normalize(pickupCampus);
+            if (resolvedCampus == null) {
+                throw new BadRequestException("Cơ sở tiếp nhận không hợp lệ. Vui lòng chọn Cơ sở 1, Cơ sở 2 hoặc Cơ sở 3");
+            }
+        } else {
+            resolvedCampus = CampusCode.resolveOrDefault(null, note);
         }
 
-        // 2. Kiểm tra ngày hẹn lấy sách hợp lệ (từ hôm nay đến tối đa 7 ngày tới)
+        // 1. Chặn đặt mượn nếu sinh viên còn khoản phạt chưa thanh toán (UNPAID)
+        if (fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID)) {
+            throw new BadRequestException(
+                    "Bạn đang có khoản phạt chưa thanh toán. Vui lòng hoàn tất nộp phạt trước khi mượn sách mới");
+        }
+
+        // 2. Kiểm tra ngày hẹn lấy sách hợp lệ (từ hôm nay đến tối đa 7 ngày tới) và khung giờ tiếp nhận
         LocalDate today = LocalDate.now();
         if (pickupDate.isBefore(today)) {
             throw new BadRequestException("Ngày hẹn lấy sách không được nhỏ hơn ngày hiện tại");
@@ -76,6 +118,7 @@ public class BorrowService {
         if (pickupDate.isAfter(today.plusDays(7))) {
             throw new BadRequestException("Ngày hẹn lấy sách chỉ được phép đặt trước tối đa 7 ngày");
         }
+        validatePickupTimeSlot(pickupDate, resolvedCampus, pickupTimeSlot, note);
 
         List<Long> distinctBookIds = bookIds.stream().distinct().toList();
 
@@ -83,13 +126,11 @@ public class BorrowService {
         long currentActiveCount = borrowDetailRepository.countActiveBorrowsByUser(
                 currentUser.getId(),
                 List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
-                List.of(BorrowOrderStatus.RETURNED, BorrowOrderStatus.CANCELLED)
-        );
+                List.of(BorrowOrderStatus.RETURNED, BorrowOrderStatus.CANCELLED));
         if (currentActiveCount + distinctBookIds.size() > MAX_ACTIVE_BOOKS_PER_STUDENT) {
             throw new BadRequestException(String.format(
                     "Mỗi sinh viên chỉ được mượn tối đa %d cuốn cùng lúc (Hiện đang giữ/đặt %d cuốn, yêu cầu thêm %d cuốn)",
-                    MAX_ACTIVE_BOOKS_PER_STUDENT, currentActiveCount, distinctBookIds.size()
-            ));
+                    MAX_ACTIVE_BOOKS_PER_STUDENT, currentActiveCount, distinctBookIds.size()));
         }
 
         // 4. Khởi tạo đơn mượn và tính hạn trả tiêu chuẩn
@@ -100,6 +141,7 @@ public class BorrowService {
                 .orderCode(orderCode)
                 .user(currentUser)
                 .pickupDate(pickupDate)
+                .pickupCampus(resolvedCampus)
                 .status(BorrowOrderStatus.NEW)
                 .note(note)
                 .build();
@@ -107,19 +149,18 @@ public class BorrowService {
         List<Map<String, Object>> borrowedBooksInfo = new ArrayList<>();
         List<String> bookTitles = new ArrayList<>();
 
-        // 5. Kiểm tra không mượn trùng sách đang giữ và trừ tồn kho bằng Pessimistic Write Lock
+        // 5. Kiểm tra không mượn trùng sách đang giữ và trừ tồn kho đúng cơ sở bằng Pessimistic Write Lock
         for (Long bookId : distinctBookIds) {
             boolean alreadyHolding = borrowDetailRepository.existsActiveBookBorrowByUser(
                     currentUser.getId(),
                     bookId,
                     List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
-                    List.of(BorrowOrderStatus.RETURNED, BorrowOrderStatus.CANCELLED)
-            );
+                    List.of(BorrowOrderStatus.RETURNED, BorrowOrderStatus.CANCELLED));
             if (alreadyHolding) {
                 throw new BadRequestException("Bạn đang mượn hoặc đã đặt giữ cuốn sách ID=" + bookId + " rồi");
             }
 
-            Book reservedBook = bookService.reserveBookForBorrow(bookId);
+            Book reservedBook = bookService.reserveBookForBorrow(bookId, resolvedCampus);
 
             BorrowDetail detail = BorrowDetail.builder()
                     .book(reservedBook)
@@ -130,13 +171,14 @@ public class BorrowService {
             order.addDetail(detail);
 
             bookTitles.add(reservedBook.getTitle());
-            borrowedBooksInfo.add(Map.of(
-                    "id", reservedBook.getId(),
-                    "title", reservedBook.getTitle(),
-                    "documentCode", reservedBook.getDocumentCode() != null ? reservedBook.getDocumentCode() : "",
-                    "shelfLocation", reservedBook.getShelfLocation() != null ? reservedBook.getShelfLocation().name() : "",
-                    "dueDate", expectedDueDate
-            ));
+            Map<String, Object> bookInfo = new LinkedHashMap<>();
+            bookInfo.put("id", reservedBook.getId());
+            bookInfo.put("title", reservedBook.getTitle());
+            bookInfo.put("documentCode", reservedBook.getDocumentCode() != null ? reservedBook.getDocumentCode() : "");
+            bookInfo.put("shelfLocation", reservedBook.getShelfLocation() != null ? reservedBook.getShelfLocation().name() : "");
+            bookInfo.put("pickupCampus", resolvedCampus);
+            bookInfo.put("dueDate", expectedDueDate);
+            borrowedBooksInfo.add(bookInfo);
         }
 
         BorrowOrder savedOrder = borrowOrderRepository.save(order);
@@ -150,6 +192,8 @@ public class BorrowService {
         responseData.put("orderCode", savedOrder.getOrderCode());
         responseData.put("status", savedOrder.getStatus().name());
         responseData.put("pickupDate", savedOrder.getPickupDate());
+        responseData.put("pickupCampus", resolvedCampus);
+        responseData.put("pickupCampusLabel", CampusCode.getFullAddress(resolvedCampus));
         responseData.put("expectedDueDate", expectedDueDate);
         responseData.put("qrCodeBase64", qrBase64);
         responseData.put("books", borrowedBooksInfo);
@@ -157,9 +201,9 @@ public class BorrowService {
         messagingTemplate.convertAndSend("/topic/orders", Map.of(
                 "event", "NEW_BORROW_ORDER",
                 "orderCode", savedOrder.getOrderCode(),
+                "pickupCampus", resolvedCampus,
                 "studentName", currentUser.getFullName(),
-                "bookCount", borrowedBooksInfo.size()
-        ));
+                "bookCount", borrowedBooksInfo.size()));
 
         return responseData;
     }
@@ -190,11 +234,13 @@ public class BorrowService {
 
         LocalDate today = LocalDate.now();
         if (detail.getDueDate() != null && detail.getDueDate().isBefore(today)) {
-            throw new BadRequestException("Sách đã quá hạn trả, không thể gia hạn trực tuyến. Vui lòng mang sách lên quầy");
+            throw new BadRequestException(
+                    "Sách đã quá hạn trả, không thể gia hạn trực tuyến. Vui lòng mang sách lên quầy");
         }
 
         if (detail.getRenewalCount() >= MAX_RENEWAL_COUNT) {
-            throw new BadRequestException("Cuốn sách này đã đạt giới hạn gia hạn tối đa (" + MAX_RENEWAL_COUNT + " lần)");
+            throw new BadRequestException(
+                    "Cuốn sách này đã đạt giới hạn gia hạn tối đa (" + MAX_RENEWAL_COUNT + " lần)");
         }
 
         LocalDate oldDueDate = detail.getDueDate() != null ? detail.getDueDate() : today;
@@ -215,15 +261,19 @@ public class BorrowService {
     }
 
     /**
-     * Lấy danh sách các cuốn sách sinh viên đang cầm kèm trạng thái cho phép gia hạn (canRenew)
+     * Lấy danh sách các cuốn sách sinh viên đang cầm kèm trạng thái cho phép gia
+     * hạn (canRenew)
      */
     /**
-     * Lấy danh sách chi tiết sách thuộc các đơn còn hiệu lực (chưa hoàn tất toàn đơn / chưa hủy).
-     * Các cuốn đã trả lẻ trong đơn trả một phần vẫn được trả về với status RETURNED để UI hiển thị "Đã trả thành công".
+     * Lấy danh sách chi tiết sách thuộc các đơn còn hiệu lực (chưa hoàn tất toàn
+     * đơn / chưa hủy).
+     * Các cuốn đã trả lẻ trong đơn trả một phần vẫn được trả về với status RETURNED
+     * để UI hiển thị "Đã trả thành công".
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getMyActiveLoans(User currentUser) {
-        List<BorrowDetail> details = borrowDetailRepository.findByBorrowOrderUserIdOrderByCreatedAtDesc(currentUser.getId());
+        List<BorrowDetail> details = borrowDetailRepository
+                .findByBorrowOrderUserIdOrderByCreatedAtDesc(currentUser.getId());
         LocalDate today = LocalDate.now();
 
         return details.stream()
@@ -232,9 +282,13 @@ public class BorrowService {
                         && bd.getBorrowOrder().getStatus() != BorrowOrderStatus.CANCELLED)
                 .map(bd -> {
                     Map<String, Object> item = new LinkedHashMap<>();
+                    String pickupCampus = CampusCode.resolveOrDefault(
+                            bd.getBorrowOrder().getPickupCampus(), bd.getBorrowOrder().getNote());
                     item.put("borrowDetailId", bd.getId());
                     item.put("orderCode", bd.getBorrowOrder().getOrderCode());
                     item.put("orderStatus", bd.getBorrowOrder().getStatus().name());
+                    item.put("pickupCampus", pickupCampus);
+                    item.put("campus", CampusCode.getFullAddress(pickupCampus));
                     item.put("bookId", bd.getBook().getId());
                     item.put("title", bd.getBook().getTitle());
                     item.put("author", bd.getBook().getAuthor());
@@ -254,7 +308,8 @@ public class BorrowService {
     }
 
     /**
-     * Lấy danh sách các đơn mượn của sinh viên đang đăng nhập kèm mã QR riêng cho từng đơn chờ nhận
+     * Lấy danh sách các đơn mượn của sinh viên đang đăng nhập kèm mã QR riêng cho
+     * từng đơn chờ nhận
      */
     @Transactional(readOnly = true)
     public List<BorrowOrder> getMyOrders(User currentUser) {
@@ -270,9 +325,9 @@ public class BorrowService {
                 try {
                     List<String> titles = order.getBorrowDetails() != null
                             ? order.getBorrowDetails().stream()
-                                .map(d -> d.getBook() != null ? d.getBook().getTitle() : null)
-                                .filter(Objects::nonNull)
-                                .toList()
+                                    .map(d -> d.getBook() != null ? d.getBook().getTitle() : null)
+                                    .filter(Objects::nonNull)
+                                    .toList()
                             : List.of();
                     String studentCode = order.getUser() != null && order.getUser().getUsername() != null
                             ? order.getUser().getUsername()
@@ -305,9 +360,12 @@ public class BorrowService {
             throw new BadRequestException("Không thể hủy đơn mượn đang ở trạng thái: " + order.getStatus());
         }
 
+        String campus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
         for (BorrowDetail detail : order.getBorrowDetails()) {
-            bookService.releaseBookToStock(detail.getBook(), false);
-            detail.setStatus(BorrowDetailStatus.RETURNED);
+            if (detail.getStatus() != BorrowDetailStatus.RETURNED && detail.getStatus() != BorrowDetailStatus.LOST) {
+                bookService.releaseBookToStock(detail.getBook(), false, campus);
+                detail.setStatus(BorrowDetailStatus.RETURNED);
+            }
         }
 
         order.setStatus(BorrowOrderStatus.CANCELLED);
@@ -347,13 +405,16 @@ public class BorrowService {
                 .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "id", orderId));
 
         BorrowOrderStatus previousStatus = order.getStatus();
+        String campus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
         if (status == BorrowOrderStatus.CANCELLED && previousStatus != BorrowOrderStatus.CANCELLED) {
             if (previousStatus == BorrowOrderStatus.BORROWED || previousStatus == BorrowOrderStatus.RETURNED) {
                 throw new BadRequestException("Không thể hủy đơn mượn đã bàn giao hoặc đã trả");
             }
             for (BorrowDetail detail : order.getBorrowDetails()) {
-                bookService.releaseBookToStock(detail.getBook(), false);
-                detail.setStatus(BorrowDetailStatus.RETURNED);
+                if (detail.getStatus() != BorrowDetailStatus.RETURNED && detail.getStatus() != BorrowDetailStatus.LOST) {
+                    bookService.releaseBookToStock(detail.getBook(), false, campus);
+                    detail.setStatus(BorrowDetailStatus.RETURNED);
+                }
             }
         } else if (status == BorrowOrderStatus.BORROWED && previousStatus != BorrowOrderStatus.BORROWED) {
             order.setActualPickupDate(LocalDateTime.now());
@@ -361,6 +422,15 @@ public class BorrowService {
             for (BorrowDetail detail : order.getBorrowDetails()) {
                 detail.setDueDate(dueDate);
                 detail.setStatus(BorrowDetailStatus.BORROWING);
+            }
+        } else if (status == BorrowOrderStatus.RETURNED && previousStatus != BorrowOrderStatus.RETURNED) {
+            LocalDateTime now = LocalDateTime.now();
+            for (BorrowDetail detail : order.getBorrowDetails()) {
+                if (detail.getStatus() != BorrowDetailStatus.RETURNED && detail.getStatus() != BorrowDetailStatus.LOST) {
+                    bookService.releaseBookToStock(detail.getBook(), false, campus);
+                    detail.setStatus(BorrowDetailStatus.RETURNED);
+                    detail.setActualReturnDate(now);
+                }
             }
         }
 
@@ -371,8 +441,7 @@ public class BorrowService {
         messagingTemplate.convertAndSend("/topic/orders", Map.of(
                 "event", "ORDER_STATUS_UPDATED",
                 "orderCode", updated.getOrderCode(),
-                "status", updated.getStatus().name()
-        ));
+                "status", updated.getStatus().name()));
 
         return updated;
     }
@@ -387,6 +456,42 @@ public class BorrowService {
                     detail.getBook().getTitle();
                 }
             });
+        }
+    }
+
+    private void validatePickupTimeSlot(
+            LocalDate pickupDate,
+            String resolvedCampus,
+            String pickupTimeSlot,
+            String note) {
+        String slotSource = (pickupTimeSlot != null && !pickupTimeSlot.isBlank())
+                ? pickupTimeSlot.trim().toLowerCase(Locale.ROOT)
+                : (note != null ? note.trim().toLowerCase(Locale.ROOT) : "");
+        if (slotSource.isEmpty()) {
+            return;
+        }
+
+        LocalTime slotStart = null;
+        String slotLabel = null;
+        if (slotSource.contains("morning") || slotSource.contains("08:00") || slotSource.contains("buổi sáng")) {
+            slotStart = LocalTime.of(8, 0);
+            slotLabel = "Buổi Sáng (08:00 – 11:30)";
+        } else if (slotSource.contains("afternoon") || slotSource.contains("13:30") || slotSource.contains("buổi chiều")) {
+            slotStart = LocalTime.of(13, 30);
+            slotLabel = "Buổi Chiều (13:30 – 17:00)";
+        } else if (slotSource.contains("evening") || slotSource.contains("17:30") || slotSource.contains("buổi tối")) {
+            slotStart = LocalTime.of(17, 30);
+            slotLabel = "Buổi Tối (17:30 – 20:00)";
+            if (!"CS1".equals(resolvedCampus)) {
+                throw new BadRequestException("Khung giờ buổi tối (17:30 – 20:00) chỉ áp dụng tại Cơ sở 1 (Bình Thạnh)");
+            }
+        }
+
+        if (slotStart != null && LocalDate.now().equals(pickupDate) && !LocalTime.now().isBefore(slotStart)) {
+            throw new BadRequestException(String.format(
+                    "Khung giờ %s hôm nay đã qua giờ tiếp nhận (bắt đầu từ %s). Vui lòng chọn ca tiếp theo hoặc đặt sang ngày khác",
+                    slotLabel, slotStart.toString()
+            ));
         }
     }
 

@@ -44,7 +44,8 @@ public class ReturnController {
         Map<String, Object> responseData = returnService.createReturnTicket(
                 currentUser,
                 request.getBorrowDetailIds(),
-                request.getScheduledReturnDate()
+                request.getScheduledReturnDate(),
+                request.getReturnCampus()
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Tạo phiếu hẹn trả sách thành công! Vui lòng đưa mã QR tại quầy", responseData));
@@ -98,8 +99,9 @@ public class ReturnController {
         List<ReturnItemInspection> items = (request != null) ? request.getItems() : null;
         String librarianNote = (request != null) ? request.getLibrarianNote() : null;
         String paymentMethod = (request != null) ? request.getPaymentMethod() : null;
+        String stationCampus = (request != null) ? request.getStationCampus() : null;
 
-        Map<String, Object> responseData = returnService.completeReturnTicket(ticketId, items, librarianNote, paymentMethod);
+        Map<String, Object> responseData = returnService.completeReturnTicket(ticketId, items, librarianNote, paymentMethod, stationCampus);
         return ResponseEntity.ok(ApiResponse.success("Hoàn tất nhận trả sách và đối soát thành công", responseData));
     }
 
@@ -124,6 +126,8 @@ public class ReturnController {
 
         @NotNull(message = "Ngày hẹn trả không được để trống")
         private LocalDate scheduledReturnDate;
+
+        private String returnCampus;
     }
 
     @Data
@@ -131,5 +135,6 @@ public class ReturnController {
         private List<ReturnItemInspection> items;
         private String librarianNote;
         private String paymentMethod;
+        private String stationCampus;
     }
 }
