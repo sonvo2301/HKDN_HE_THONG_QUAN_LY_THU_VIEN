@@ -125,6 +125,14 @@ export default function HomePage({
     };
   }, []);
 
+  const categoryStatNames = useMemo(
+    () =>
+      Array.isArray(categoryStats?.items)
+        ? categoryStats.items.map((item) => item.category).filter(Boolean)
+        : [],
+    [categoryStats]
+  );
+
   const {
     isAuthenticated,
     userMajor,
@@ -140,7 +148,7 @@ export default function HomePage({
     savingMajor,
     handleSaveMajor,
     guestTabs,
-  } = useRecommendations();
+  } = useRecommendations(categoryStatNames);
 
   const handleSaveStudentMajor = async (newMajor) => {
     const res = await handleSaveMajor(newMajor);

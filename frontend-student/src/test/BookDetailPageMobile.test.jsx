@@ -192,4 +192,27 @@ describe('BookDetailPageMobile Component (TV2 Mobile & Tablet)', () => {
     expect(screen.getByText('D3')).toBeInTheDocument();
     expect(screen.getByText('Chính trị')).toBeInTheDocument();
   });
+
+  it('disables borrow actions and shows Tạm hết bản sao when availableQuantity is 0', async () => {
+    const outOfStockBook = { ...MOCK_BOOK, availableQuantity: 0 };
+    bookApi.getBookById.mockResolvedValueOnce(outOfStockBook);
+    const onAddToCart = vi.fn();
+
+    render(
+      <BookDetailPageMobile
+        book={outOfStockBook}
+        onBack={vi.fn()}
+        onAddToCart={onAddToCart}
+      />
+    );
+
+    expect(screen.getAllByText('Tạm hết bản sao').length).toBeGreaterThanOrEqual(2);
+    const outOfStockBtn = screen.getByRole('button', { name: /Tạm hết sách/i });
+    const borrowNowBtn = screen.getByRole('button', { name: /Mượn ngay/i });
+    expect(outOfStockBtn).toBeDisabled();
+    expect(borrowNowBtn).toBeDisabled();
+
+    fireEvent.click(outOfStockBtn);
+    expect(onAddToCart).not.toHaveBeenCalled();
+  });
 });

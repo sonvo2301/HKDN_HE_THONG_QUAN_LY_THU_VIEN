@@ -139,4 +139,40 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     });
     expect(screen.getByText('Đã khôi phục kết nối mạng!')).toBeInTheDocument();
   });
+
+  it('shows empty notification state instead of sample alerts when authenticated student has no warnings', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MobileApp onLogout={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(borrowApi.getMyOrders).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Thông báo thư viện/i }));
+    expect(screen.getByText('Không có thông báo mới')).toBeInTheDocument();
+  });
+
+  it('opens Library Rules modal and toggles persisted Email Reminder switch from Account Drawer', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MobileApp onLogout={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Tài khoản sinh viên/i }));
+
+    const emailSwitch = screen.getByRole('switch', { name: /Thông báo nhắc hạn qua Email/i });
+    expect(emailSwitch).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(emailSwitch);
+    expect(emailSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(localStorage.getItem('uth_mobile_email_reminder')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: /Nội quy & Hướng dẫn mượn trả/i }));
+    expect(screen.getByText(/Nội quy & Quy trình Pick & Go UTH/i)).toBeInTheDocument();
+  });
 });

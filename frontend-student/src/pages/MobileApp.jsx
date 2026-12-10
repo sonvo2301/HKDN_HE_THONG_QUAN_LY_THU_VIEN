@@ -44,6 +44,7 @@ import {
   loadCartItems,
   saveCartItems,
   getStoredStudentProfile,
+  hasValidAuthToken,
   clearAuthSession,
   mapLoanFromApi,
 } from '../utils/studentSession';
@@ -84,6 +85,31 @@ const DEFAULT_MOBILE_NOTIFICATIONS = [
 
 const BOOKMARKS_KEY = 'uth_mobile_bookmarks';
 const RECENTLY_VIEWED_KEY = 'uth_mobile_recently_viewed';
+const EMAIL_REMINDER_KEY = 'uth_mobile_email_reminder';
+const PREFERRED_CAMPUS_KEY = 'uth_mobile_preferred_campus';
+const CAMPUS_OPTIONS = [
+  { id: 'CS1', label: 'Cơ sở 1' },
+  { id: 'CS2', label: 'Cơ sở 2' },
+  { id: 'CS3', label: 'Cơ sở 3' },
+];
+
+function readEmailReminderEnabled() {
+  try {
+    const raw = localStorage.getItem(EMAIL_REMINDER_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+function readPreferredCampus() {
+  try {
+    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
+    return ['CS1', 'CS2', 'CS3'].includes(raw) ? raw : 'CS1';
+  } catch {
+    return 'CS1';
+  }
+}
 
 function readMobileBookmarks() {
   try {
@@ -125,6 +151,12 @@ export default function MobileApp() {
   const [isMenuSheetOpen, setIsMenuSheetOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isCatalogFilterOpen, setIsCatalogFilterOpen] = useState(false);
+  const [isSubModalOpen, setIsSubModalOpen] = useState(false);
+  const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
+  const [emailReminderEnabled, setEmailReminderEnabled] = useState(() =>
+    readEmailReminderEnabled()
+  );
+  const [preferredCampus, setPreferredCampus] = useState(() => readPreferredCampus());
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [notifications, setNotifications] = useState(DEFAULT_MOBILE_NOTIFICATIONS);
   const [isOnline, setIsOnline] = useState(() =>
@@ -257,98 +289,152 @@ export default function MobileApp() {
     };
   }, []);
 
-  // Nạp thông báo nhắc hạn trả sách động khi đã đăng nhập (đồng bộ với NavbarPC)
+  // Nạp thông báo nhắc hạn trả sách động khi đã đăng nhập + lắng nghe sự kiện đồng bộ đơn & tài khoản
   useEffect(() => {
-    const token =
-      typeof window !== 'undefined' &&
-      (localStorage.getItem('token') || localStorage.getItem('accessToken'));
-    if (!token) return;
-
     let cancelled = false;
-    Promise.all([
-      borrowApi.getMyLoans().catch(() => []),
-      typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
-      typeof borrowApi.getMyOrders === 'function' ? borrowApi.getMyOrders().catch(() => []) : Promise.resolve([]),
-    ])
-      .then(([list, finesList, ordersList]) => {
-        if (cancelled) return;
-        const mapped = Array.isArray(list) ? list.map(mapLoanFromApi).filter(Boolean) : [];
-        const dynamicAlerts = mapped
-          .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
-          .slice(0, 4)
-          .map((l) => ({
-            id: `loan-${l.id}`,
-            type: 'warning',
-            title:
-              l.status === 'OVERDUE'
-                ? `Quá hạn trả ${Math.abs(l.daysLeft ?? l.daysRemaining ?? 0)} ngày`
-                : 'Sách sắp đến hạn trả!',
-            message: `Cuốn "${l.title || l.bookTitle}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
-            time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
-            tab: 'loans',
-          }));
 
-        const unpaidFines = Array.isArray(finesList)
-          ? finesList.filter((f) => f.status === 'UNPAID')
-          : [];
-        const totalUnpaid = unpaidFines.reduce(
-          (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
-          0
-        );
-        setUnpaidFinesTotal(totalUnpaid);
-        setOverdueCount(mapped.filter((l) => l.status === 'OVERDUE').length);
+    const loadStudentSummary = () => {
+      if (!hasValidAuthToken()) {
+        setNotifications(DEFAULT_MOBILE_NOTIFICATIONS);
+        setActiveLoansCount(0);
+        setOverdueCount(0);
+        setUnpaidFinesTotal(0);
+        setLatestPendingOrder(null);
+        return;
+      }
 
-        if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
-          dynamicAlerts.unshift({
-            id: 'unpaid-fines',
-            type: 'warning',
-            title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${totalUnpaid.toLocaleString('vi-VN')} đ)`,
-            message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách (BR01).',
-            time: 'Cần xử lý',
-            tab: 'history',
-          });
-        }
+      Promise.all([
+        borrowApi.getMyLoans().catch(() => []),
+        typeof borrowApi.getMyFines === 'function'
+          ? borrowApi.getMyFines().catch(() => [])
+          : Promise.resolve([]),
+        typeof borrowApi.getMyOrders === 'function'
+          ? borrowApi.getMyOrders().catch(() => [])
+          : Promise.resolve([]),
+      ])
+        .then(([list, finesList, ordersList]) => {
+          if (cancelled) return;
+          const mapped = Array.isArray(list) ? list.map(mapLoanFromApi).filter(Boolean) : [];
+          const activeMapped = mapped.filter(
+            (l) => l.status !== 'RETURNED' && l.status !== 'LOST'
+          );
+          const dynamicAlerts = activeMapped
+            .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
+            .slice(0, 4)
+            .map((l) => ({
+              id: `loan-${l.id}`,
+              type: 'warning',
+              title:
+                l.status === 'OVERDUE'
+                  ? `Quá hạn trả ${Math.abs(l.daysLeft ?? l.daysRemaining ?? 0)} ngày`
+                  : 'Sách sắp đến hạn trả!',
+              message: `Cuốn "${l.title || l.bookTitle}" — bấm để xem chi tiết hoặc gia hạn trực tuyến.`,
+              time: `Hạn: ${l.dueDate || 'Đang cập nhật'}`,
+              tab: 'loans',
+            }));
 
-        if (dynamicAlerts.length > 0) {
+          const unpaidFines = Array.isArray(finesList)
+            ? finesList.filter((f) => f.status === 'UNPAID')
+            : [];
+          const totalUnpaid = unpaidFines.reduce(
+            (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+            0
+          );
+          setUnpaidFinesTotal(totalUnpaid);
+          setOverdueCount(activeMapped.filter((l) => l.status === 'OVERDUE').length);
+
+          if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
+            dynamicAlerts.unshift({
+              id: 'unpaid-fines',
+              type: 'warning',
+              title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${totalUnpaid.toLocaleString('vi-VN')} đ)`,
+              message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách (BR01).',
+              time: 'Cần xử lý',
+              tab: 'history',
+            });
+          }
+
           setNotifications(dynamicAlerts);
-        }
 
-        const pendingList = Array.isArray(ordersList)
-          ? ordersList.filter((o) =>
-              ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status)
-            )
-          : [];
-        setActiveLoansCount(mapped.length + pendingList.length);
-        if (pendingList.length > 0) {
-          const first = pendingList[0];
-          const details = Array.isArray(first.borrowDetails) ? first.borrowDetails : [];
-          const orderBooks = Array.isArray(first.books)
-            ? first.books
-            : details.map((d) => ({
-                title: d.book?.title || d.title || 'Giáo trình UTH',
-                code: d.book?.documentCode || d.book?.code || 'UTH',
-              }));
-          const code = first.orderCode || first.code || `DH-UTH-${first.id}`;
-          setLatestPendingOrder({
-            mode: 'pickup',
-            orderCode: code,
-            code,
-            campus: first.campus || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-            pickupDate: first.pickupDate
-              ? String(first.pickupDate).slice(0, 10)
-              : 'Trong vòng 48h (BR05)',
-            books: orderBooks,
-            status: first.status,
-            qrCodeBase64: first.qrCodeBase64 || null,
-          });
-        }
-      })
-      .catch(() => {});
+          const pendingList = Array.isArray(ordersList)
+            ? ordersList.filter((o) =>
+                ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status)
+              )
+            : [];
+          setActiveLoansCount(activeMapped.length + pendingList.length);
+          if (pendingList.length > 0) {
+            const first = pendingList[0];
+            const details = Array.isArray(first.borrowDetails) ? first.borrowDetails : [];
+            const orderBooks = Array.isArray(first.books)
+              ? first.books
+              : details.map((d) => ({
+                  title: d.book?.title || d.title || 'Giáo trình UTH',
+                  code: d.book?.documentCode || d.book?.code || 'UTH',
+                }));
+            const code = first.orderCode || first.code || `DH-UTH-${first.id}`;
+            setLatestPendingOrder({
+              mode: 'pickup',
+              orderCode: code,
+              code,
+              campus: first.campus || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
+              pickupDate: first.pickupDate
+                ? String(first.pickupDate).slice(0, 10)
+                : 'Trong vòng 48h (BR05)',
+              books: orderBooks,
+              status: first.status,
+              qrCodeBase64: first.qrCodeBase64 || null,
+            });
+          } else {
+            setLatestPendingOrder(null);
+          }
+        })
+        .catch(() => {});
+    };
+
+    const syncAuthAndSummary = () => {
+      setStudentProfile(getStoredStudentProfile());
+      loadStudentSummary();
+    };
+
+    loadStudentSummary();
+    window.addEventListener('uth-orders-changed', loadStudentSummary);
+    window.addEventListener('uth-auth-changed', syncAuthAndSummary);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('uth-orders-changed', loadStudentSummary);
+      window.removeEventListener('uth-auth-changed', syncAuthAndSummary);
     };
   }, []);
+
+  // Khóa cuộn nền & đóng nhanh các Sheet / Ngăn kéo / Modal bằng phím Escape
+  useEffect(() => {
+    const hasOverlay =
+      isMenuSheetOpen || isDrawerOpen || isNotifOpen || isRulesModalOpen;
+    if (!hasOverlay) return undefined;
+
+    const prevOverflow =
+      typeof document !== 'undefined' ? document.body.style.overflow : '';
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = 'hidden';
+    }
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsMenuSheetOpen(false);
+        setIsDrawerOpen(false);
+        setIsNotifOpen(false);
+        setIsRulesModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = prevOverflow;
+      }
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMenuSheetOpen, isDrawerOpen, isNotifOpen, isRulesModalOpen]);
 
   // Đồng bộ hồ sơ sinh viên thật qua authApi.getMe() nếu có JWT hợp lệ
   useEffect(() => {
@@ -458,6 +544,14 @@ export default function MobileApp() {
       ) || book;
 
     if (
+      normalizedBook.availableQuantity !== undefined &&
+      Number(normalizedBook.availableQuantity) <= 0
+    ) {
+      showMobileToast('Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.');
+      return;
+    }
+
+    if (
       cartItems.some(
         (item) =>
           item.id === normalizedBook.id ||
@@ -539,6 +633,9 @@ export default function MobileApp() {
     if (newOrder) {
       setLatestPendingOrder({ mode: 'pickup', ...newOrder });
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('uth-orders-changed'));
+    }
     showMobileToast(`Đặt mượn thành công! Mã đơn: ${newOrder.code}`);
   };
 
@@ -611,6 +708,9 @@ export default function MobileApp() {
           setScheduleData(null);
           setMobileQrOrder(order);
           setActiveTab('loans');
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('uth-orders-changed'));
+          }
           showMobileToast(`Đặt lịch thành công! Mã: ${order.code}`);
         }}
         onShowToast={showMobileToast}
@@ -620,7 +720,7 @@ export default function MobileApp() {
 
   return (
     <div className="min-h-screen bg-[#f4f8f7] flex flex-col justify-between text-slate-800">
-      <header className="sticky top-0 z-30 bg-[#00666b] text-white px-4 sm:px-6 md:px-8 py-3 flex items-center justify-between shadow-md">
+      <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-4 sm:px-6 md:px-8 flex items-center justify-between shadow-md">
         {/* Vùng logo góc trái: bấm để quay về Trang chủ từ bất kỳ tab nào */}
         <button
           type="button"
@@ -806,6 +906,7 @@ export default function MobileApp() {
             onOpenQrModal={(order) => setMobileQrOrder(order)}
             onShowToast={showMobileToast}
             onOpenScheduleReturn={(books) => setScheduleData({ mode: 'return', items: books })}
+            onModalOpenChange={setIsSubModalOpen}
           />
         )}
 
@@ -813,6 +914,7 @@ export default function MobileApp() {
           <LoanHistoryPage
             onBorrowAgain={handleAddToCart}
             onShowToast={showMobileToast}
+            onModalOpenChange={setIsSubModalOpen}
           />
         )}
       </main>
@@ -1003,6 +1105,11 @@ export default function MobileApp() {
             type="button"
             onClick={() => {
               setIsMenuSheetOpen(false);
+              if (!latestPendingOrder && hasValidAuthToken()) {
+                setActiveTab('loans');
+                showMobileToast('Hiện chưa có đơn chờ nhận tại quầy — xem mục Phiếu mượn.');
+                return;
+              }
               setMobileQrOrder(
                 latestPendingOrder || {
                   code: 'DH-UTH-2026-089',
@@ -1173,10 +1280,28 @@ export default function MobileApp() {
                   {unpaidFinesTotal > 0 ? `${unpaidFinesTotal.toLocaleString('vi-VN')} đ` : '0 VNĐ'}
                 </div>
               </div>
-              <div className="bg-white/10 rounded-xl py-1.5 px-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = CAMPUS_OPTIONS.findIndex((c) => c.id === preferredCampus);
+                  const next = CAMPUS_OPTIONS[(idx + 1) % CAMPUS_OPTIONS.length];
+                  setPreferredCampus(next.id);
+                  try {
+                    localStorage.setItem(PREFERRED_CAMPUS_KEY, next.id);
+                  } catch {
+                    // Bỏ qua lỗi bộ nhớ trình duyệt
+                  }
+                  showMobileToast(`Đã đặt cơ sở mặc định: ${next.label} (${next.id})`);
+                }}
+                className="bg-white/10 hover:bg-white/20 rounded-xl py-1.5 px-1 transition-colors cursor-pointer"
+                title="Chạm để đổi cơ sở chính mặc định"
+                aria-label="Đổi cơ sở chính mặc định"
+              >
                 <div className="text-[10px] text-teal-200">Cơ sở chính</div>
-                <div className="text-xs font-bold text-white mt-0.5">Cơ sở 1</div>
-              </div>
+                <div className="text-xs font-bold text-white mt-0.5">
+                  {CAMPUS_OPTIONS.find((c) => c.id === preferredCampus)?.label || 'Cơ sở 1'}
+                </div>
+              </button>
             </div>
 
             {/* Huy hiệu Bạn đọc UTH */}
@@ -1278,7 +1403,7 @@ export default function MobileApp() {
               type="button"
               onClick={() => {
                 setIsDrawerOpen(false);
-                showMobileToast('Quy định UTH: Tối đa 20 cuốn · 45 ngày · Gia hạn 2 lần (+7 ngày) · Phạt 5.000đ/ngày.');
+                setIsRulesModalOpen(true);
               }}
               className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-white active:bg-slate-100 transition-colors text-left cursor-pointer"
             >
@@ -1296,9 +1421,21 @@ export default function MobileApp() {
 
             <button
               type="button"
+              role="switch"
+              aria-checked={emailReminderEnabled}
               onClick={() => {
-                setIsDrawerOpen(false);
-                showMobileToast(`Đã bật nhắc hạn trả sách qua email ${studentProfile.email} (trước 2 ngày).`);
+                const next = !emailReminderEnabled;
+                setEmailReminderEnabled(next);
+                try {
+                  localStorage.setItem(EMAIL_REMINDER_KEY, String(next));
+                } catch {
+                  // Bỏ qua lỗi bộ nhớ trình duyệt
+                }
+                showMobileToast(
+                  next
+                    ? `Đã bật nhắc hạn trả sách qua email ${studentProfile.email} (trước 2 ngày).`
+                    : 'Đã tắt thông báo nhắc hạn qua email.'
+                );
               }}
               className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-white active:bg-slate-100 transition-colors text-left cursor-pointer"
             >
@@ -1308,10 +1445,18 @@ export default function MobileApp() {
                 </span>
                 <div>
                   <div className="text-xs font-semibold text-slate-800">Thông báo nhắc hạn qua Email</div>
-                  <div className="text-[10px] text-slate-500">Đang bật (Nhắc trước hạn 2 ngày)</div>
+                  <div className="text-[10px] text-slate-500">
+                    {emailReminderEnabled ? 'Đang bật (Nhắc trước hạn 2 ngày)' : 'Đang tắt'}
+                  </div>
                 </div>
               </div>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <span
+                className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                  emailReminderEnabled ? 'bg-[#00666b] justify-end' : 'bg-slate-300 justify-start'
+                }`}
+              >
+                <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+              </span>
             </button>
           </div>
 
@@ -1383,38 +1528,48 @@ export default function MobileApp() {
         </div>
 
         <div className="overflow-y-auto divide-y divide-slate-100 px-2 py-2">
-          {notifications.map((notif) => (
-            <button
-              key={notif.id}
-              type="button"
-              onClick={() => {
-                setNotificationsRead(true);
-                setIsNotifOpen(false);
-                setActiveTab(notif.tab || 'loans');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="w-full p-3 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition-colors flex items-start gap-3 text-left cursor-pointer"
-            >
-              <span
-                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                  notif.type === 'warning'
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-teal-50 text-[#00666b]'
-                }`}
+          {notifications.length === 0 ? (
+            <div className="py-8 px-4 text-center space-y-1.5">
+              <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+              <p className="text-xs font-bold text-slate-800">Không có thông báo mới</p>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Hiện không có thông báo nhắc hạn hay khoản phạt nào. Các phiếu mượn của bạn đều đang đúng hạn!
+              </p>
+            </div>
+          ) : (
+            notifications.map((notif) => (
+              <button
+                key={notif.id}
+                type="button"
+                onClick={() => {
+                  setNotificationsRead(true);
+                  setIsNotifOpen(false);
+                  setActiveTab(notif.tab || 'loans');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="w-full p-3 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition-colors flex items-start gap-3 text-left cursor-pointer"
               >
-                {notif.type === 'warning' ? (
-                  <AlertCircle className="w-4 h-4" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-slate-900 truncate">{notif.title}</p>
-                <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">{notif.message}</p>
-                <span className="text-[10px] text-slate-400 mt-1 inline-block">{notif.time}</span>
-              </div>
-            </button>
-          ))}
+                <span
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                    notif.type === 'warning'
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-teal-50 text-[#00666b]'
+                  }`}
+                >
+                  {notif.type === 'warning' ? (
+                    <AlertCircle className="w-4 h-4" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-slate-900 truncate">{notif.title}</p>
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">{notif.message}</p>
+                  <span className="text-[10px] text-slate-400 mt-1 inline-block">{notif.time}</span>
+                </div>
+              </button>
+            ))
+          )}
         </div>
       </div>
 
@@ -1446,8 +1601,84 @@ export default function MobileApp() {
         order={mobileQrOrder}
       />
 
+      {/* Modal Nội quy & Hướng dẫn mượn trả UTH (BR01 - BR06) */}
+      {isRulesModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-rules-title"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
+            onClick={() => setIsRulesModalOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-5 py-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <HelpCircle className="w-4 h-4 text-amber-300" />
+                </span>
+                <div className="min-w-0">
+                  <h3 id="mobile-rules-title" className="text-sm font-bold truncate">
+                    Nội quy &amp; Quy trình Pick &amp; Go UTH
+                  </h3>
+                  <p className="text-[10px] text-teal-100/90">Áp dụng trên cả 3 cơ sở Thư viện UTH</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRulesModalOpen(false)}
+                aria-label="Đóng nội quy"
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 text-xs text-slate-700">
+              <div className="p-3 rounded-2xl bg-[#f4f8f7] border border-teal-100 space-y-1">
+                <strong className="text-[#00666b] block">Quy tắc nghiệp vụ UTH (BR01 – BR06)</strong>
+                <ul className="space-y-1 text-[11px] leading-relaxed">
+                  <li>• <strong>BR01 (Hạn mức):</strong> Mượn tối đa <strong>20 cuốn</strong> cùng lúc; tạm khóa nếu còn nợ phạt chưa thanh toán.</li>
+                  <li>• <strong>BR02 (Thời hạn):</strong> <strong>45 ngày</strong> kể từ ngày nhận sách tại quầy.</li>
+                  <li>• <strong>BR03 (Gia hạn):</strong> Tối đa <strong>2 lần</strong> online (+7 ngày/lần) khi sách chưa quá hạn.</li>
+                  <li>• <strong>BR04 (Phí trễ hạn):</strong> <strong>5.000 VNĐ/ngày/cuốn</strong> quá hạn.</li>
+                  <li>• <strong>BR05 (Giữ đơn):</strong> Thủ thư giữ đơn tại quầy trong <strong>48 giờ</strong>; quá 48h hệ thống tự hủy hoàn kho.</li>
+                  <li>• <strong>BR06 (Hẹn trả):</strong> Ngày hẹn trả sách trong hạn không vượt quá hạn trả hiện tại.</li>
+                </ul>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                <strong className="text-slate-900 block">3 bước nhận sách Pick &amp; Go (&lt; 30 giây)</strong>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  1. Thêm sách vào Giỏ mượn → 2. Chọn cơ sở, ngày &amp; ca nhận → 3. Quét mã QR đơn tại quầy Thủ thư để đối soát và nhận ngay.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsRulesModalOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-[#00666b] hover:bg-[#005458] text-white text-xs font-bold cursor-pointer"
+              >
+                Đã hiểu quy định
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Nút cuộn nhanh lên đầu trang (Back-to-Top) trên Mobile */}
-      {showBackToTop && !isDrawerOpen && !isMenuSheetOpen && !isNotifOpen && !isCartOpen && !isCatalogFilterOpen && (
+      {showBackToTop &&
+        !isDrawerOpen &&
+        !isMenuSheetOpen &&
+        !isNotifOpen &&
+        !isCartOpen &&
+        !isCatalogFilterOpen &&
+        !isSubModalOpen &&
+        !isRulesModalOpen && (
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -1460,7 +1691,14 @@ export default function MobileApp() {
       )}
 
       {/* Trợ lý ảo Chatbot AI trên Mobile – Tự động ẩn khi đang mở Giỏ sách hoặc Bottom Sheet tránh che nút CTA */}
-      {!isCartOpen && !isDrawerOpen && !isMenuSheetOpen && !isNotifOpen && !mobileQrOrder && !isCatalogFilterOpen && (
+      {!isCartOpen &&
+        !isDrawerOpen &&
+        !isMenuSheetOpen &&
+        !isNotifOpen &&
+        !mobileQrOrder &&
+        !isCatalogFilterOpen &&
+        !isSubModalOpen &&
+        !isRulesModalOpen && (
         <ChatBotWidget
           onNavigateToBook={(bookId) => {
             const book = books.find((b) => String(b.id) === String(bookId));
@@ -1471,6 +1709,15 @@ export default function MobileApp() {
             }
           }}
           onNavigateToTab={(tab) => {
+            if (tab === 'checkout') {
+              if (cartItems.length > 0) {
+                setScheduleData({ mode: 'pickup', items: cartItems });
+              } else {
+                setIsCartOpen(true);
+              }
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
             setActiveTab(tab === 'catalog' ? 'search' : tab === 'home' ? 'home' : tab);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}

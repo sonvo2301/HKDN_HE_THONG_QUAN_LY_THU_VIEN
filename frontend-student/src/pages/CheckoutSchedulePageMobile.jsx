@@ -156,6 +156,17 @@ function downloadScheduleIcs({ code, summary, description, location, isoDate }) 
   URL.revokeObjectURL(url);
 }
 
+const PREFERRED_CAMPUS_KEY = 'uth_mobile_preferred_campus';
+
+function readPreferredCampus() {
+  try {
+    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
+    return ['CS1', 'CS2', 'CS3'].includes(raw) ? raw : 'CS1';
+  } catch {
+    return 'CS1';
+  }
+}
+
 /* ─── Component chính ───────────────────────────────────────── */
 export default function CheckoutSchedulePageMobile({
   cartItems = [],
@@ -167,7 +178,7 @@ export default function CheckoutSchedulePageMobile({
   /* ── State lịch hẹn ── */
   const [todayIso] = useState(() => getToday());
   const [maxPickupIso] = useState(() => getMaxDate());
-  const [selectedCampus, setSelectedCampus] = useState('CS1');
+  const [selectedCampus, setSelectedCampus] = useState(() => readPreferredCampus());
   const [pickupDate, setPickupDate] = useState(() => getTomorrow());
   const [selectedSlot, setSelectedSlot] = useState(TIME_SLOTS[0].id);
   const [note, setNote] = useState('');
@@ -286,7 +297,12 @@ export default function CheckoutSchedulePageMobile({
       if (onShowToast) onShowToast('Vui lòng chọn ngày và khung giờ hợp lệ!');
       return;
     }
-    if (isReturn && maxReturnDateInfo.iso && effectivePickupDate > maxReturnDateInfo.iso) {
+    if (
+      isReturn &&
+      maxReturnDateInfo.iso &&
+      maxReturnDateInfo.iso >= todayIso &&
+      effectivePickupDate > maxReturnDateInfo.iso
+    ) {
       const msg = `Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`;
       setErrorMessage(msg);
       if (onShowToast) onShowToast(msg);
@@ -356,6 +372,9 @@ export default function CheckoutSchedulePageMobile({
 
     setIsSubmitting(false);
     setConfirmedOrder(order);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('uth-orders-changed'));
+    }
     if (onConfirm) onConfirm(order);
     if (onShowToast) onShowToast(`Đã tạo ${isReturn ? 'phiếu hẹn trả' : 'đơn mượn'}: ${order.code}`);
   };

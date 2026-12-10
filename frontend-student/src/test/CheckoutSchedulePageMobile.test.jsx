@@ -110,4 +110,29 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
       screen.getByRole('button', { name: /Lưu lịch \(\.ics\)/i })
     ).toBeInTheDocument();
   });
+
+  it('allows creating return schedule ticket even when selected loan is already overdue', async () => {
+    const overdueItems = [
+      { id: 3, borrowDetailId: 33, title: 'Sách quá hạn', code: 'LG-003', dueDate: '2020-01-01' },
+    ];
+
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={overdueItems}
+        mode="return"
+        onBack={vi.fn()}
+        onConfirm={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    const submitBtn = screen.getByRole('button', {
+      name: /XÁC NHẬN HẸN TRẢ & TẠO MÃ QR/i,
+    });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Phiếu hẹn trả đã tạo!')).toBeInTheDocument();
+    });
+  });
 });
