@@ -69,6 +69,7 @@ function BookCardSkeleton({ viewMode = 'grid' }) {
 export default function BookListPage({
   books = defaultMockBooks,
   cartItems = [],
+  borrowedBookIds = [],
   onAddToCart,
   onViewDetail,
   searchQuery: externalSearchQuery,
@@ -837,6 +838,9 @@ export default function BookListPage({
             >
               {currentBooks.map((book) => {
                 const isInCart = cartItems.some((item) => item.id === book.id);
+                const isAlreadyBorrowed = borrowedBookIds.some(
+                  (id) => String(id) === String(book.id)
+                );
                 return (
                   <BookCard
                     key={book.id}
@@ -844,6 +848,7 @@ export default function BookListPage({
                     onAddToCart={onAddToCart}
                     onViewDetail={onViewDetail}
                     isInCart={isInCart}
+                    isAlreadyBorrowed={isAlreadyBorrowed}
                     viewMode={viewMode}
                   />
                 );

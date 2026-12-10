@@ -51,6 +51,10 @@ public class ReturnTicket {
     @Column(name = "actual_return_date")
     private LocalDateTime actualReturnDate;
 
+    @Column(name = "return_campus", length = 10)
+    @Builder.Default
+    private String returnCampus = "CS1";
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
@@ -78,6 +82,9 @@ public class ReturnTicket {
         this.updatedAt = LocalDateTime.now();
         if (this.status == null) {
             this.status = ReturnTicketStatus.PENDING_RETURN;
+        }
+        if (this.returnCampus == null || this.returnCampus.isBlank()) {
+            this.returnCampus = "CS1";
         }
     }
 

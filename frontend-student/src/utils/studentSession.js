@@ -1,3 +1,5 @@
+import { normalizeCampusCode, getCampusInfo } from './campusStock';
+
 /**
  * Tiện ích quản lý phiên sinh viên, giỏ mượn đồng bộ giữa Mobile (TV2) & Desktop (TV3),
  * và chuyển đổi (mapper) dữ liệu từ Backend Spring Boot (TV4) sang giao diện UI.
@@ -240,6 +242,8 @@ export function mapLoanFromApi(raw) {
   const elapsedDays = Math.max(0, totalDurationDays - Math.max(0, daysLeft));
   const code = raw.documentCode || raw.code || `UTH-BK-${raw.bookId || id}`;
   const actualReturnIso = raw.actualReturnDate ? String(raw.actualReturnDate).slice(0, 10) : null;
+  const campusCode = normalizeCampusCode(raw.pickupCampus || raw.campusCode || raw.campus) || 'CS1';
+  const campusInfo = getCampusInfo(campusCode);
 
   return {
     id,
@@ -263,8 +267,9 @@ export function mapLoanFromApi(raw) {
     daysLeft,
     status,
     fineAmount: status === 'RETURNED' ? 0 : (raw.fineAmount ?? overdueDays * 5000),
-    campus: raw.campus || 'Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)',
-    shelfLocation: raw.shelfLocation || 'Khu Giáo trình · Cơ sở 1',
+    campusCode,
+    campus: campusInfo.fullName,
+    shelfLocation: raw.shelfLocation || `Khu Giáo trình · ${campusInfo.name}`,
     callNumber: raw.callNumber || `UTH ${code}`,
     coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
     copyBarcode: raw.copyBarcode || `UTH-BC-${id}`,
@@ -323,9 +328,9 @@ export function mapOrderHistoryFromApi(order) {
     dueDate: uiStatus === 'CANCELLED' ? '—' : formatIsoDateVi(firstDetail.dueDate),
     actualReturnDate:
       uiStatus === 'CANCELLED' ? '—' : formatIsoDateVi(firstDetail.actualReturnDate || order.updatedAt),
-    campusCode: 'CS1',
-    campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-    deskCounter: 'Quầy Pick & Go · Tầng trệt Tòa H1',
+    campusCode: normalizeCampusCode(order.pickupCampus || order.campusCode || order.note) || 'CS1',
+    campus: getCampusInfo(order.pickupCampus || order.campusCode || order.note).fullName,
+    deskCounter: getCampusInfo(order.pickupCampus || order.campusCode || order.note).counter,
     librarian: 'Thủ thư trực quầy UTH',
     overdueDays: 0,
     fineAmount: 0,
@@ -437,9 +442,9 @@ export function mapReturnedHistoryItemsFromOrders(orders = []) {
         dueDate: formatIsoDateVi(detail.dueDate),
         actualReturnDate: formatIsoDateVi(actualRaw),
         actualReturnTime: formatIsoTimeHm(actualRaw),
-        campusCode: 'CS1',
-        campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-        deskCounter: 'Quầy Pick & Go · Tầng trệt Tòa H1',
+        campusCode: normalizeCampusCode(order.pickupCampus || order.campusCode || order.note) || 'CS1',
+        campus: getCampusInfo(order.pickupCampus || order.campusCode || order.note).fullName,
+        deskCounter: getCampusInfo(order.pickupCampus || order.campusCode || order.note).counter,
         librarian: 'Thủ thư trực quầy UTH',
         overdueDays,
         fineAmount: overdueDays * 5000,

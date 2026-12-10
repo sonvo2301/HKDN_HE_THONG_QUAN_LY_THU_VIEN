@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   Eye,
+  Lock,
   MapPin,
   QrCode,
   RefreshCw,
@@ -21,7 +22,20 @@ import {
 import { borrowApi } from '../../services/borrowApi';
 import { returnApi, MAX_RENEWALS_ALLOWED } from '../../services/returnApi';
 import { mapLoanFromApi, hasValidAuthToken } from '../../utils/studentSession';
+import {
+  getLocalIsoDate,
+  getTimeSlotStatus,
+  getFirstAvailableSlot,
+  normalizeCampusCode,
+  getCampusInfo,
+} from '../../utils/campusStock';
 import LoanCardSkeleton from './LoanCardSkeleton';
+
+const MOBILE_RETURN_TIME_SLOTS = [
+  { id: 'morning', value: '07:30 - 11:30', label: '07:30 - 11:30', startMinutes: 7 * 60 + 30, cs1Only: false },
+  { id: 'afternoon', value: '14:00 - 16:30', label: '14:00 - 16:30', startMinutes: 14 * 60, cs1Only: false },
+  { id: 'evening', value: '17:00 - 20:00', label: '17:00 - 20:00 (Chỉ CS1)', startMinutes: 17 * 60, cs1Only: true },
+];
 
 /**
  * LoansCardListMobile - Danh sách tài liệu đang mượn & phiếu mượn dạng thẻ cho Mobile/Tablet (TV2)
@@ -299,14 +313,9 @@ export default function LoansCardListMobile({
   const [removedLoanIdsCount, setRemovedLoanIdsCount] = useState(() => readRemovedLoanIds().length);
 
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
-  const [todayIso] = useState(() => new Date().toISOString().split('T')[0]);
-  const [appointmentDate, setAppointmentDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().split('T')[0];
-  });
-  const [appointmentTimeSlot, setAppointmentTimeSlot] = useState('14:00 - 16:30');
-  const [appointmentCampus, setAppointmentCampus] = useState('Cơ sở 1 - Võ Oanh (Bình Thạnh)');
+  const [todayIso] = useState(() => getLocalIsoDate(0));
+  const [appointmentDate, setAppointmentDate] = useState(() => getLocalIsoDate(1));
+  const [appointmentTimeSlotChoice, setAppointmentTimeSlotChoice] = useState('14:00 - 16:30');
   const [appointmentNote, setAppointmentNote] = useState('');
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
 
@@ -372,12 +381,14 @@ export default function LoansCardListMobile({
           code: d.book?.documentCode || d.book?.code || 'UTH',
         }));
     const code = order?.orderCode || order?.code || `DH-UTH-${order?.id}`;
+    const campusCode = normalizeCampusCode(order?.pickupCampus || order?.campusCode || order?.note) || 'CS1';
     return {
       id: order?.id || order?.orderId || code,
       orderId: order?.id || order?.orderId,
       orderCode: code,
       code,
-      campus: order?.campus || 'Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)',
+      campusCode,
+      campus: getCampusInfo(campusCode).fullName,
       pickupDate: order?.pickupDate ? String(order.pickupDate).slice(0, 10) : 'Trong vòng 48h (BR05)',
       status: order?.status || 'READY_FOR_PICKUP',
       qrCodeBase64: order?.qrCodeBase64 || null,
@@ -445,11 +456,18 @@ export default function LoansCardListMobile({
                     code: b?.documentCode || `BK-${b?.id || rd?.id}`,
                   };
                 });
+            const ticketCampusCode =
+              normalizeCampusCode(
+                t.returnCampus ||
+                  t.campus ||
+                  details[0]?.borrowDetail?.borrowOrder?.pickupCampus
+              ) || 'CS1';
             return {
               id: t.ticketId || t.id || t.ticketCode,
               ticketId: t.ticketId || t.id || null,
               code: t.ticketCode || t.code || `PT-UTH-${t.id}`,
-              campus: t.campus || 'Quầy tiếp nhận UTH',
+              campusCode: ticketCampusCode,
+              campus: getCampusInfo(ticketCampusCode).fullName,
               pickupDate: `Hẹn trả: ${String(t.scheduledReturnDate || '').slice(0, 10)}`,
               status: t.status || 'PENDING_RETURN',
               qrCodeBase64: t.qrCodeBase64 || null,
@@ -944,13 +962,43 @@ export default function LoansCardListMobile({
   };
 
   const returnableLoans = useMemo(() => {
-    return loans.filter((loan) => {
-      if (loan.status === 'RETURNED' || loan.status === 'LOST') return false;
-      const code = loan.orderCode || 'DON-KHAC';
-      const orderStatus = ordersByCode[code]?.status || loan.orderStatus || 'BORROWED';
-      return getOrderStage(orderStatus) === 'BORROWED';
-    });
+    return loans
+      .filter((loan) => {
+        if (loan.status === 'RETURNED' || loan.status === 'LOST') return false;
+        const code = loan.orderCode || 'DON-KHAC';
+        const orderStatus = ordersByCode[code]?.status || loan.orderStatus || 'BORROWED';
+        return getOrderStage(orderStatus) === 'BORROWED';
+      })
+      .map((loan) => {
+        const orderCampus = ordersByCode[loan.orderCode]?.pickupCampus || ordersByCode[loan.orderCode]?.campusCode;
+        const campusCode = normalizeCampusCode(orderCampus || loan.campusCode || loan.campus) || 'CS1';
+        return {
+          ...loan,
+          campusCode,
+          campus: getCampusInfo(campusCode).fullName,
+        };
+      });
   }, [loans, ordersByCode]);
+
+  const enforcedMobileReturnCampusCode = useMemo(() => {
+    const selected = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
+    if (selected.length === 0) return null;
+    return selected[0].campusCode || 'CS1';
+  }, [returnableLoans, returnModalBookIds]);
+
+  const campusForScheduleCheck = enforcedMobileReturnCampusCode || 'CS1';
+  const matchedMobileReturnSlot =
+    MOBILE_RETURN_TIME_SLOTS.find((s) => s.value === appointmentTimeSlotChoice) ||
+    MOBILE_RETURN_TIME_SLOTS[0];
+  const appointmentTimeSlot =
+    isScheduleModalOpen &&
+    getTimeSlotStatus(matchedMobileReturnSlot, appointmentDate, campusForScheduleCheck).disabled
+      ? getFirstAvailableSlot(
+          MOBILE_RETURN_TIME_SLOTS,
+          appointmentDate,
+          campusForScheduleCheck
+        )?.value || ''
+      : appointmentTimeSlotChoice;
 
   const maxReturnDateInfo = useMemo(() => {
     const selected = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
@@ -1007,16 +1055,59 @@ export default function LoansCardListMobile({
   };
 
   const toggleReturnModalBook = (id) => {
-    if (!returnableLoans.some((item) => item.id === id)) return;
-    setReturnModalBookIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    const target = returnableLoans.find((item) => item.id === id);
+    if (!target) return;
+
+    if (returnModalBookIds.includes(id)) {
+      setReturnModalBookIds((prev) => prev.filter((item) => item !== id));
+      return;
+    }
+
+    const existingSelected = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
+    const targetCampus = target.campusCode || 'CS1';
+    if (existingSelected.length > 0) {
+      const lockedCampus = existingSelected[0].campusCode || 'CS1';
+      if (targetCampus !== lockedCampus) {
+        notify(
+          `Sách "${target.title}" mượn tại ${getCampusInfo(targetCampus).name}. Sách mượn ở cơ sở nào bắt buộc phải trả về đúng cơ sở đó — vui lòng tạo phiếu hẹn trả riêng!`
+        );
+        return;
+      }
+    }
+
+    if (targetCampus !== 'CS1' && appointmentTimeSlot === '17:00 - 20:00') {
+      setAppointmentTimeSlotChoice('14:00 - 16:30');
+    }
+    setReturnModalBookIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   };
 
-  const handleToggleSelectAllReturnModal = () => {
+  const handleToggleSelectAllReturnModal = (targetCampusCode = null) => {
     if (returnableLoans.length === 0) return;
-    const allSelected = returnableLoans.every((l) => returnModalBookIds.includes(l.id));
-    setReturnModalBookIds(allSelected ? [] : returnableLoans.map((l) => l.id));
+    if (returnModalBookIds.length > 0 && !targetCampusCode) {
+      setReturnModalBookIds([]);
+      return;
+    }
+    const campus =
+      targetCampusCode ||
+      enforcedMobileReturnCampusCode ||
+      returnableLoans[0]?.campusCode ||
+      'CS1';
+    const matching = returnableLoans.filter((l) => (l.campusCode || 'CS1') === campus);
+    const allMatchingSelected =
+      matching.length > 0 && matching.every((l) => returnModalBookIds.includes(l.id));
+    if (allMatchingSelected) {
+      setReturnModalBookIds([]);
+      return;
+    }
+    setReturnModalBookIds(matching.map((l) => l.id));
+    if (campus !== 'CS1' && appointmentTimeSlot === '17:00 - 20:00') {
+      setAppointmentTimeSlotChoice('14:00 - 16:30');
+    }
+    if (matching.length < returnableLoans.length) {
+      notify(
+        `Đã chọn ${matching.length} cuốn mượn tại ${getCampusInfo(campus).name}. Các sách ở cơ sở khác cần tạo phiếu riêng.`
+      );
+    }
   };
 
   const handleOpenScheduleModal = () => {
@@ -1026,18 +1117,30 @@ export default function LoansCardListMobile({
     }
     const returnableSet = new Set(returnableLoans.map((l) => l.id));
     const preselected = selectedBookIds.filter((id) => returnableSet.has(id));
-    setReturnModalBookIds(preselected);
+    const preselectedBooks = returnableLoans.filter((l) => preselected.includes(l.id));
+    const preselectedCampuses = new Set(preselectedBooks.map((b) => b.campusCode || 'CS1'));
 
-    if (onOpenScheduleReturn && preselected.length > 0) {
-      const returningBooks = returnableLoans.filter((l) => preselected.includes(l.id));
-      onOpenScheduleReturn(returningBooks);
+    if (preselectedCampuses.size > 1) {
+      const firstCampus = preselectedBooks[0].campusCode || 'CS1';
+      const sameCampusIds = preselectedBooks
+        .filter((b) => (b.campusCode || 'CS1') === firstCampus)
+        .map((b) => b.id);
+      setReturnModalBookIds(sameCampusIds);
+      notify(
+        `Sách mượn ở cơ sở nào phải trả về đúng cơ sở đó! Hệ thống đang giữ ${sameCampusIds.length} cuốn thuộc ${getCampusInfo(firstCampus).name}.`
+      );
+      setIsScheduleModalOpen(true);
       return;
     }
 
-    const booksForDate =
-      preselected.length > 0
-        ? returnableLoans.filter((l) => preselected.includes(l.id))
-        : returnableLoans;
+    setReturnModalBookIds(preselected);
+
+    if (onOpenScheduleReturn && preselected.length > 0) {
+      onOpenScheduleReturn(preselectedBooks);
+      return;
+    }
+
+    const booksForDate = preselectedBooks.length > 0 ? preselectedBooks : returnableLoans;
     const validIsos = booksForDate
       .map((l) => parseViDateToIso(l.dueDate))
       .filter((iso) => iso && iso >= todayIso)
@@ -1058,6 +1161,14 @@ export default function LoansCardListMobile({
       notify('Vui lòng chọn ít nhất 1 cuốn sách đang mượn để tạo phiếu hẹn trả!');
       return;
     }
+    const campusSet = new Set(returningBooks.map((b) => b.campusCode || 'CS1'));
+    if (campusSet.size > 1) {
+      notify('Không thể gộp sách mượn từ nhiều cơ sở khác nhau vào cùng 1 phiếu hẹn trả!');
+      return;
+    }
+    const targetReturnCampusCode = returningBooks[0].campusCode || 'CS1';
+    const targetReturnCampusFull = getCampusInfo(targetReturnCampusCode).fullName;
+
     if (maxReturnDateInfo.iso && maxReturnDateInfo.iso >= todayIso && appointmentDate > maxReturnDateInfo.iso) {
       notify(`Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`);
       return;
@@ -1075,6 +1186,7 @@ export default function LoansCardListMobile({
       const res = await returnApi.createReturnTicket({
         borrowDetailIds: returningBooks.map((b) => Number(b.borrowDetailId || b.id || 1)),
         scheduledReturnDate: appointmentDate,
+        returnCampus: targetReturnCampusCode,
       });
       ticketCode = res?.ticketCode || res?.code || fallbackCode;
       ticketId = res?.ticketId || res?.id || null;
@@ -1092,7 +1204,8 @@ export default function LoansCardListMobile({
       ticketId,
       mode: 'return',
       code: ticketCode,
-      campus: appointmentCampus,
+      returnCampus: targetReturnCampusCode,
+      campus: targetReturnCampusFull,
       pickupDate: `Hẹn trả: ${appointmentDate} (${appointmentTimeSlot})`,
       books: returningBooks,
       status: 'PENDING_VERIFICATION',
@@ -2028,38 +2141,49 @@ export default function LoansCardListMobile({
                   {returnableLoans.length > 0 && (
                     <button
                       type="button"
-                      onClick={handleToggleSelectAllReturnModal}
+                      onClick={() => handleToggleSelectAllReturnModal()}
                       className="text-[11px] font-bold text-[#00666b] hover:underline cursor-pointer"
                     >
-                      {returnableLoans.every((l) => returnModalBookIds.includes(l.id))
-                        ? 'Bỏ chọn tất cả'
-                        : 'Chọn tất cả'}
+                      {returnModalBookIds.length > 0 ? 'Bỏ chọn tất cả' : 'Chọn theo cơ sở'}
                     </button>
                   )}
                 </div>
                 <div className="max-h-40 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200">
                   {returnableLoans.map((item) => {
                     const checked = returnModalBookIds.includes(item.id);
+                    const itemCampus = item.campusCode || 'CS1';
+                    const isDifferentCampus = Boolean(
+                      enforcedMobileReturnCampusCode && itemCampus !== enforcedMobileReturnCampusCode
+                    );
                     return (
                       <label
                         key={item.id}
-                        className={`flex items-center justify-between gap-2 p-2 rounded-lg border cursor-pointer transition-colors ${
-                          checked
-                            ? 'bg-teal-50 border-[#00666b]/40'
-                            : 'bg-white border-slate-200'
+                        className={`flex items-center justify-between gap-2 p-2 rounded-lg border transition-colors ${
+                          isDifferentCampus
+                            ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed'
+                            : checked
+                            ? 'bg-teal-50 border-[#00666b]/40 cursor-pointer'
+                            : 'bg-white border-slate-200 cursor-pointer'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={isDifferentCampus}
                             onChange={() => toggleReturnModalBook(item.id)}
-                            className="w-4 h-4 rounded border-slate-300 text-[#00666b] focus:ring-[#00666b] shrink-0 cursor-pointer"
+                            className="w-4 h-4 rounded border-slate-300 text-[#00666b] focus:ring-[#00666b] shrink-0 cursor-pointer disabled:cursor-not-allowed"
                           />
                           <div className="min-w-0">
-                            <span className="font-bold text-slate-800 block truncate">{item.title}</span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-slate-800 block truncate max-w-[190px]">{item.title}</span>
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-[#00666b] border border-teal-200 shrink-0">
+                                {itemCampus}
+                              </span>
+                            </div>
                             <span className="text-[10px] font-mono text-slate-500 block">
                               Đơn {item.orderCode} • Hạn: {item.dueDate}
+                              {isDifferentCampus ? ' • Khác cơ sở' : ''}
                             </span>
                           </div>
                         </div>
@@ -2069,16 +2193,26 @@ export default function LoansCardListMobile({
                 </div>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Cơ sở UTH trả sách</label>
-                <select
-                  value={appointmentCampus}
-                  onChange={(e) => setAppointmentCampus(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
-                >
-                  <option>Cơ sở 1 - Võ Oanh (Bình Thạnh)</option>
-                  <option>Cơ sở 2 - Đường số 12 (Thủ Đức)</option>
-                  <option>Cơ sở 3 - Tô Ký (Quận 12)</option>
-                </select>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold text-slate-700">Cơ sở trả sách bắt buộc</label>
+                  <span className="text-[10px] font-bold text-[#00666b] inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3" /> Mượn đâu trả đó
+                  </span>
+                </div>
+                {enforcedMobileReturnCampusCode ? (
+                  <div className="w-full rounded-xl border border-[#00666b]/40 bg-teal-50/70 px-3 py-2.5 text-slate-800 flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-lg bg-[#00666b] text-white font-mono font-bold text-[10px] shrink-0">
+                      {enforcedMobileReturnCampusCode}
+                    </span>
+                    <span className="font-semibold text-[11px] truncate">
+                      {getCampusInfo(enforcedMobileReturnCampusCode).fullName}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-[11px] text-slate-500">
+                    Tích chọn sách ở trên để hệ thống tự động khóa đúng cơ sở đã mượn.
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2103,12 +2237,22 @@ export default function LoansCardListMobile({
                   <label className="block font-semibold text-slate-700 mb-1">Khung giờ</label>
                   <select
                     value={appointmentTimeSlot}
-                    onChange={(e) => setAppointmentTimeSlot(e.target.value)}
+                    onChange={(e) => setAppointmentTimeSlotChoice(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
                   >
-                    <option>07:30 - 11:30</option>
-                    <option>14:00 - 16:30</option>
-                    <option>17:00 - 20:00</option>
+                    {MOBILE_RETURN_TIME_SLOTS.map((slot) => {
+                      const slotStatus = getTimeSlotStatus(
+                        slot,
+                        appointmentDate,
+                        enforcedMobileReturnCampusCode || 'CS1'
+                      );
+                      return (
+                        <option key={slot.id} value={slot.value} disabled={slotStatus.disabled}>
+                          {slot.label}
+                          {slotStatus.reason === 'PASSED' ? ' (Đã qua ca)' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </div>

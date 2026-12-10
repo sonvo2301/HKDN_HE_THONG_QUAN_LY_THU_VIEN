@@ -166,6 +166,7 @@ export default function BookListPage({
   onOpenCart,
   onViewDetail,
   cartItems = [],
+  borrowedBookIds = [],
   onNavigateTab,
   onFilterOpenChange,
 }) {
@@ -1102,6 +1103,9 @@ export default function BookListPage({
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 [&_button+button]:hidden">
           {displayedBooks.map((book) => {
             const isSelected = cartItems.some((c) => c.id === book.id);
+            const isAlreadyBorrowed = borrowedBookIds.some(
+              (id) => String(id) === String(book.id)
+            );
             return (
               <div key={book.id} className="relative">
                 <BookCard
@@ -1109,6 +1113,7 @@ export default function BookListPage({
                   onAddToCart={onAddToCart}
                   onViewDetail={onViewDetail}
                   isInCart={isSelected}
+                  isAlreadyBorrowed={isAlreadyBorrowed}
                   viewMode="grid"
                 />
                 {isSelected && onRemoveFromCart && (
@@ -1130,6 +1135,9 @@ export default function BookListPage({
         <div className="space-y-2.5">
           {displayedBooks.map((book) => {
             const isSelected = cartItems.some((c) => c.id === book.id);
+            const isAlreadyBorrowed = borrowedBookIds.some(
+              (id) => String(id) === String(book.id)
+            );
             return (
               <div key={book.id} className="space-y-1">
                 <BookCard
@@ -1137,6 +1145,7 @@ export default function BookListPage({
                   onAddToCart={onAddToCart}
                   onViewDetail={onViewDetail}
                   isInCart={isSelected}
+                  isAlreadyBorrowed={isAlreadyBorrowed}
                   viewMode="compact"
                 />
                 {isSelected && onRemoveFromCart && (

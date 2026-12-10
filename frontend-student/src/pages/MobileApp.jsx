@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -39,7 +39,7 @@ import ChatBotWidget from '../components/common/ChatBotWidget';
 import CheckoutSchedulePage from './CheckoutSchedulePage';
 import authApi from '../services/authApi';
 import bookApi from '../services/bookApi';
-import { borrowApi } from '../services/borrowApi';
+import { borrowApi, extractActiveBorrowedBookIds } from '../services/borrowApi';
 import {
   loadCartItems,
   saveCartItems,
@@ -165,6 +165,11 @@ export default function MobileApp() {
   const [bookmarkedIds, setBookmarkedIds] = useState(() => readMobileBookmarks());
   const [recentlyViewedIds, setRecentlyViewedIds] = useState(() => readRecentlyViewed());
   const [activeLoansCount, setActiveLoansCount] = useState(0);
+  const [borrowedBookIds, setBorrowedBookIds] = useState([]);
+  const borrowedBookIdSet = useMemo(
+    () => new Set(borrowedBookIds.map(String)),
+    [borrowedBookIds]
+  );
   const [overdueCount, setOverdueCount] = useState(0);
   const [unpaidFinesTotal, setUnpaidFinesTotal] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -300,6 +305,7 @@ export default function MobileApp() {
         setOverdueCount(0);
         setUnpaidFinesTotal(0);
         setLatestPendingOrder(null);
+        setBorrowedBookIds([]);
         return;
       }
 
@@ -315,10 +321,10 @@ export default function MobileApp() {
         .then(([list, finesList, ordersList]) => {
           if (cancelled) return;
           const mapped = Array.isArray(list) ? list.map(mapLoanFromApi).filter(Boolean) : [];
-          const activeMapped = mapped.filter(
+          const activeLoans = mapped.filter(
             (l) => l.status !== 'RETURNED' && l.status !== 'LOST'
           );
-          const dynamicAlerts = activeMapped
+          const dynamicAlerts = activeLoans
             .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
             .slice(0, 4)
             .map((l) => ({
@@ -341,7 +347,7 @@ export default function MobileApp() {
             0
           );
           setUnpaidFinesTotal(totalUnpaid);
-          setOverdueCount(activeMapped.filter((l) => l.status === 'OVERDUE').length);
+          setOverdueCount(activeLoans.filter((l) => l.status === 'OVERDUE').length);
 
           if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
             dynamicAlerts.unshift({
@@ -361,7 +367,18 @@ export default function MobileApp() {
                 ['NEW', 'PROCESSING', 'PREPARING', 'READY_FOR_PICKUP'].includes(o?.status)
               )
             : [];
-          setActiveLoansCount(activeMapped.length + pendingList.length);
+          setActiveLoansCount(activeLoans.length);
+          const activeBorrowedIds = extractActiveBorrowedBookIds(list);
+          setBorrowedBookIds(activeBorrowedIds);
+          if (activeBorrowedIds.length > 0) {
+            const activeBorrowedSet = new Set(activeBorrowedIds.map(String));
+            setCartItems((prev) => {
+              const filtered = prev.filter(
+                (item) => !activeBorrowedSet.has(String(item.id ?? item.bookId))
+              );
+              return filtered.length === prev.length ? prev : filtered;
+            });
+          }
           if (pendingList.length > 0) {
             const first = pendingList[0];
             const details = Array.isArray(first.borrowDetails) ? first.borrowDetails : [];
@@ -542,6 +559,14 @@ export default function MobileApp() {
       books.find(
         (b) => b.id === book.id || (book.code && b.code === book.code)
       ) || book;
+    const bookIdKey = String(normalizedBook.id ?? normalizedBook.bookId ?? '');
+
+    if (bookIdKey && borrowedBookIdSet.has(bookIdKey)) {
+      showMobileToast(
+        `Bạn hiện đang mượn hoặc đã đặt giữ cuốn "${normalizedBook.title}" — không thể thêm vào giỏ!`
+      );
+      return;
+    }
 
     if (
       normalizedBook.availableQuantity !== undefined &&
@@ -565,8 +590,15 @@ export default function MobileApp() {
       showMobileToast('Giỏ mượn đã đạt tối đa 20 cuốn theo quy định UTH (BR01).');
       return;
     }
+    const nextCartLength = cartItems.length + 1;
     setCartItems((prev) => [...prev, normalizedBook]);
-    showMobileToast(`Đã thêm "${normalizedBook.title}" vào giỏ sách!`);
+    if (activeLoansCount + nextCartLength > 20) {
+      showMobileToast(
+        `Đã thêm "${normalizedBook.title}". Lưu ý: đang mượn ${activeLoansCount} + giỏ ${nextCartLength} vượt hạn mức 20 cuốn — mở giỏ để chọn bớt sách!`
+      );
+    } else {
+      showMobileToast(`Đã thêm "${normalizedBook.title}" vào giỏ sách!`);
+    }
   };
 
   const handleAddBatchToCart = (batchBooks = [], comboTitle = '') => {
@@ -584,12 +616,13 @@ export default function MobileApp() {
       .filter(
         (b) =>
           b &&
+          !borrowedBookIdSet.has(String(b.id ?? b.bookId)) &&
           !cartItems.some(
             (item) => item.id === b.id || (b.code && item.code === b.code)
           )
       );
     if (newItems.length === 0) {
-      showMobileToast(`Các sách trong ${comboTitle || 'combo'} đều đã có sẵn trong giỏ!`);
+      showMobileToast(`Các sách trong ${comboTitle || 'combo'} đều đang mượn hoặc đã có sẵn trong giỏ!`);
       return;
     }
     const added = newItems.slice(0, remainingSlots);
@@ -627,7 +660,14 @@ export default function MobileApp() {
   };
 
   const handleMobileCheckoutSuccess = (newOrder) => {
-    setCartItems([]);
+    const borrowedIds = Array.isArray(newOrder?.books)
+      ? new Set(newOrder.books.map((b) => String(b.id ?? b.bookId)))
+      : null;
+    if (borrowedIds && borrowedIds.size > 0) {
+      setCartItems((prev) => prev.filter((item) => !borrowedIds.has(String(item.id))));
+    } else {
+      setCartItems([]);
+    }
     setIsCartOpen(false);
     setMobileQrOrder(newOrder);
     if (newOrder) {
@@ -655,6 +695,8 @@ export default function MobileApp() {
           onAddToCart={handleAddToCart}
           onRemoveFromCart={handleRemoveFromCartWithToast}
           isInCart={cartItems.some((item) => item.id === mobileDetailBook.id)}
+          isAlreadyBorrowed={borrowedBookIdSet.has(String(mobileDetailBook.id ?? mobileDetailBook.bookId))}
+          borrowedBookIds={borrowedBookIds}
           onOpenCart={() => setIsCartOpen(true)}
           allBooks={books}
           cartItems={cartItems}
@@ -666,6 +708,8 @@ export default function MobileApp() {
           isOpen={isCartOpen}
           onClose={() => setIsCartOpen(false)}
           cartItems={cartItems}
+          activeBorrowCount={activeLoansCount}
+          borrowedBookIds={borrowedBookIds}
           onRemoveItem={handleRemoveCartItem}
           onAddItem={handleAddToCart}
           onClearCart={handleClearCart}
@@ -675,6 +719,7 @@ export default function MobileApp() {
             setActiveTab('search');
           }}
           onCheckoutSuccess={handleMobileCheckoutSuccess}
+          onShowToast={showMobileToast}
           onOpenSchedulePage={(items) => {
             setIsCartOpen(false);
             setScheduleData({ mode: 'pickup', items });
@@ -694,6 +739,7 @@ export default function MobileApp() {
       <CheckoutSchedulePage
         cartItems={effectiveScheduleData.items}
         mode={effectiveScheduleData.mode}
+        activeBorrowCount={activeLoansCount}
         onBack={() => {
           setScheduleData(null);
           if (location.pathname === '/checkout') {
@@ -702,7 +748,14 @@ export default function MobileApp() {
         }}
         onConfirm={(order) => {
           if (effectiveScheduleData.mode === 'pickup') {
-            setCartItems([]);
+            const borrowedIds = Array.isArray(order?.books)
+              ? new Set(order.books.map((b) => String(b.id ?? b.bookId)))
+              : null;
+            if (borrowedIds && borrowedIds.size > 0) {
+              setCartItems((prev) => prev.filter((item) => !borrowedIds.has(String(item.id))));
+            } else {
+              setCartItems([]);
+            }
             setLatestPendingOrder({ mode: 'pickup', ...order });
           }
           setScheduleData(null);
@@ -854,6 +907,7 @@ export default function MobileApp() {
           onAddBatchToCart={handleAddBatchToCart}
           onViewDetail={handleOpenMobileDetail}
           cartItems={cartItems}
+          borrowedBookIds={borrowedBookIds}
           onClearCart={handleClearCart}
           onOpenCart={() => setIsCartOpen(true)}
           recentlyViewedBooks={recentlyViewedBooks}
@@ -896,6 +950,7 @@ export default function MobileApp() {
               onOpenCart={() => setIsCartOpen(true)}
               onViewDetail={handleOpenMobileDetail}
               cartItems={cartItems}
+              borrowedBookIds={borrowedBookIds}
               onNavigateTab={setActiveTab}
               onFilterOpenChange={setIsCatalogFilterOpen}
             />
@@ -1578,6 +1633,8 @@ export default function MobileApp() {
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
         cartItems={cartItems}
+        activeBorrowCount={activeLoansCount}
+        borrowedBookIds={borrowedBookIds}
         onRemoveItem={handleRemoveCartItem}
         onAddItem={handleAddToCart}
         onClearCart={handleClearCart}
@@ -1588,6 +1645,7 @@ export default function MobileApp() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onCheckoutSuccess={handleMobileCheckoutSuccess}
+        onShowToast={showMobileToast}
         onOpenSchedulePage={(items) => {
           setIsCartOpen(false);
           setScheduleData({ mode: 'pickup', items });

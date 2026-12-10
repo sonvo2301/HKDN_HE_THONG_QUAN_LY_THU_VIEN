@@ -39,6 +39,8 @@ export default function BookDetailPage({
   onBack,
   onAddToCart,
   isInCart = false,
+  isAlreadyBorrowed = false,
+  borrowedBookIds = [],
   onOpenCart,
   allBooks = [],
   onSelectBook
@@ -111,6 +113,10 @@ export default function BookDetailPage({
   };
 
   const handleBorrowNow = () => {
+    if (isAlreadyBorrowed) {
+      showToast('Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể mượn thêm!');
+      return;
+    }
     if (!isInCart && onAddToCart) {
       onAddToCart(book);
     }
@@ -582,19 +588,27 @@ export default function BookDetailPage({
                   {/* Nút Thêm vào giỏ */}
                   <button
                     type="button"
-                    disabled={isInCart}
+                    disabled={isInCart || isAlreadyBorrowed}
                     onClick={() => {
+                      if (isAlreadyBorrowed) return;
                       if (onAddToCart && !isInCart) {
                         onAddToCart(book);
                       }
                     }}
-                    className={`flex-1 h-11 px-4.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      isInCart
+                    className={`flex-1 h-11 px-4.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+                      isAlreadyBorrowed
+                        ? 'bg-amber-300/20 text-amber-200 border border-amber-300/50 cursor-not-allowed'
+                        : isInCart
                         ? 'bg-white/15 text-emerald-200 border border-emerald-400/30 cursor-default'
-                        : 'bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white shadow-md hover:shadow-lg hover:shadow-emerald-950/20'
+                        : 'bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white shadow-md hover:shadow-lg hover:shadow-emerald-950/20 cursor-pointer'
                     }`}
                   >
-                    {isInCart ? (
+                    {isAlreadyBorrowed ? (
+                      <>
+                        <BookOpen className="w-4 h-4 shrink-0" />
+                        <span>Đang mượn / Đã đặt</span>
+                      </>
+                    ) : isInCart ? (
                       <>
                         <Check className="w-4 h-4 stroke-[2.5]" />
                         <span>Đã thêm vào giỏ</span>
@@ -610,11 +624,16 @@ export default function BookDetailPage({
                   {/* Nút Mượn ngay */}
                   <button
                     type="button"
+                    disabled={isAlreadyBorrowed}
                     onClick={handleBorrowNow}
-                    className="h-11 px-5 rounded-xl font-bold text-sm bg-white hover:bg-teal-50 active:bg-teal-100 text-[#004e54] border border-white shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                    className={`h-11 px-5 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
+                      isAlreadyBorrowed
+                        ? 'bg-white/10 text-white/50 border-white/20 cursor-not-allowed'
+                        : 'bg-white hover:bg-teal-50 active:bg-teal-100 text-[#004e54] border-white shadow-md hover:shadow-lg cursor-pointer'
+                    }`}
                   >
-                    <ShoppingBag className="w-4 h-4 text-[#004e54]" />
-                    <span>Mượn ngay</span>
+                    <ShoppingBag className={`w-4 h-4 ${isAlreadyBorrowed ? 'text-white/50' : 'text-[#004e54]'}`} />
+                    <span>{isAlreadyBorrowed ? 'Đang giữ sách' : 'Mượn ngay'}</span>
                   </button>
                 </div>
 
@@ -987,6 +1006,9 @@ export default function BookDetailPage({
                 book={relBook}
                 onAddToCart={onAddToCart}
                 onViewDetail={onSelectBook}
+                isAlreadyBorrowed={borrowedBookIds.some(
+                  (id) => String(id) === String(relBook.id)
+                )}
               />
             ))}
           </div>

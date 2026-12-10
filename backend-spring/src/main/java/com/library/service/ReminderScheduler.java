@@ -6,7 +6,7 @@ import com.library.entity.BorrowOrder;
 import com.library.entity.User;
 import com.library.enums.BorrowDetailStatus;
 import com.library.enums.BorrowOrderStatus;
-import com.library.repository.BookRepository;
+import com.library.enums.CampusCode;
 import com.library.repository.BorrowDetailRepository;
 import com.library.repository.BorrowOrderRepository;
 import com.library.util.EmailTemplateHelper;
@@ -41,7 +41,7 @@ public class ReminderScheduler {
     private final EmailService emailService;
     private final BorrowOrderRepository borrowOrderRepository;
     private final BorrowDetailRepository borrowDetailRepository;
-    private final BookRepository bookRepository;
+    private final BookService bookService;
 
     @Value("${library.schedule.days-before:1}")
     private int daysBeforeDue;
@@ -53,11 +53,11 @@ public class ReminderScheduler {
             EmailService emailService,
             BorrowOrderRepository borrowOrderRepository,
             BorrowDetailRepository borrowDetailRepository,
-            BookRepository bookRepository) {
+            BookService bookService) {
         this.emailService = emailService;
         this.borrowOrderRepository = borrowOrderRepository;
         this.borrowDetailRepository = borrowDetailRepository;
-        this.bookRepository = bookRepository;
+        this.bookService = bookService;
     }
 
     /*
@@ -272,18 +272,19 @@ public class ReminderScheduler {
                 order.setNote((order.getNote() != null ? order.getNote() + " | " : "") +
                         "Tự động hủy đơn do quá " + pickupExpiryHours + " giờ không đến nhận sách");
 
-                // Hoan lai so luong kha dung vao kho sach va dong chi tiet muon
+                // Hoan lai so luong kha dung vao dung kho co so da dat va dong chi tiet muon
+                String campus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
                 if (order.getBorrowDetails() != null) {
                     for (BorrowDetail detail : order.getBorrowDetails()) {
-                        Book book = detail.getBook();
-                        if (book != null) {
-                            int currentAvail = book.getAvailableQuantity() != null ? book.getAvailableQuantity() : 0;
-                            int totalQty = book.getTotalQuantity() != null ? book.getTotalQuantity() : currentAvail + 1;
-                            book.setAvailableQuantity(Math.min(totalQty, currentAvail + 1));
-                            bookRepository.save(book);
+                        if (detail.getStatus() != BorrowDetailStatus.RETURNED
+                                && detail.getStatus() != BorrowDetailStatus.LOST) {
+                            Book book = detail.getBook();
+                            if (book != null) {
+                                bookService.releaseBookToStock(book, false, campus);
+                            }
+                            detail.setStatus(BorrowDetailStatus.RETURNED);
+                            borrowDetailRepository.save(detail);
                         }
-                        detail.setStatus(BorrowDetailStatus.RETURNED);
-                        borrowDetailRepository.save(detail);
                     }
                 }
 

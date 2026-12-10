@@ -86,6 +86,7 @@ export default function HomePage({
   onAddBatchToCart,
   onViewDetail,
   cartItems = [],
+  borrowedBookIds = [],
   onClearCart,
   onOpenCart,
   recentlyViewedBooks = [],
@@ -709,28 +710,39 @@ export default function HomePage({
                   </p>
                   <div className="pt-2 flex flex-wrap sm:flex-nowrap items-center gap-2">
                     {(() => {
+                      const isFeaturedBorrowed = borrowedBookIds.some(
+                        (id) => String(id) === String(featuredBook.id)
+                      );
                       const isFeaturedSelected = cartItems.some((i) => i.id === featuredBook.id);
                       return (
                         <button
                           type="button"
-                          onClick={() =>
-                            isFeaturedSelected && onRemoveFromCart
-                              ? onRemoveFromCart(featuredBook)
-                              : handleAdd(featuredBook)
-                          }
-                          className={`flex-1 min-w-[130px] text-xs font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                            isFeaturedSelected && onRemoveFromCart
-                              ? 'bg-rose-500 hover:bg-rose-600 text-white'
-                              : 'bg-amber-400 hover:bg-amber-300 text-slate-900'
+                          disabled={isFeaturedBorrowed}
+                          onClick={() => {
+                            if (isFeaturedBorrowed) return;
+                            if (isFeaturedSelected && onRemoveFromCart) {
+                              onRemoveFromCart(featuredBook);
+                            } else {
+                              handleAdd(featuredBook);
+                            }
+                          }}
+                          className={`flex-1 min-w-[130px] text-xs font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                            isFeaturedBorrowed
+                              ? 'bg-amber-200/90 text-amber-950 cursor-not-allowed opacity-90'
+                              : isFeaturedSelected && onRemoveFromCart
+                              ? 'bg-rose-500 hover:bg-rose-600 text-white cursor-pointer'
+                              : 'bg-amber-400 hover:bg-amber-300 text-slate-900 cursor-pointer'
                           }`}
                         >
-                          {isFeaturedSelected && onRemoveFromCart ? (
+                          {isFeaturedSelected && onRemoveFromCart && !isFeaturedBorrowed ? (
                             <X className="w-3.5 h-3.5 shrink-0" />
                           ) : (
                             <Check className="w-3.5 h-3.5 shrink-0" />
                           )}
                           <span className="truncate">
-                            {isFeaturedSelected
+                            {isFeaturedBorrowed
+                              ? 'Đang mượn / Đã đặt'
+                              : isFeaturedSelected
                               ? onRemoveFromCart
                                 ? 'Hủy chọn'
                                 : 'Đã trong giỏ'
@@ -766,6 +778,9 @@ export default function HomePage({
                         onAddToCart={handleAdd}
                         onViewDetail={(item) => handleDetail(item || book)}
                         isInCart={isSelected}
+                        isAlreadyBorrowed={borrowedBookIds.some(
+                          (id) => String(id) === String(book.id)
+                        )}
                       />
                       {isSelected && onRemoveFromCart && (
                         <button
@@ -834,6 +849,9 @@ export default function HomePage({
                         onAddToCart={handleAdd}
                         onViewDetail={(item) => handleDetail(item || book)}
                         isInCart={isSelected}
+                        isAlreadyBorrowed={borrowedBookIds.some(
+                          (id) => String(id) === String(book.id)
+                        )}
                       />
                       {isSelected && onRemoveFromCart && (
                         <button

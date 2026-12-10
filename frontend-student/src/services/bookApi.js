@@ -265,6 +265,40 @@ export const bookApi = {
   },
 
   /**
+   * Kiểm tra tồn kho khả dụng của danh sách sách theo cơ sở tiếp nhận (CS1, CS2, CS3)
+   * @param {Array<number|string>} bookIds
+   * @param {string|null} [campus=null]
+   * @returns {Promise<Object<string, Object>>} Map theo bookId -> thông tin tồn kho 3 cơ sở
+   */
+  async getCampusAvailability(bookIds = [], campus = null) {
+    const cleanIds = Array.isArray(bookIds)
+      ? Array.from(new Set(bookIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)))
+      : [];
+    if (cleanIds.length === 0) return {};
+
+    try {
+      const response = await axiosClient.get('/books/campus-availability', {
+        params: {
+          bookIds: cleanIds.join(','),
+          ...(campus ? { campus } : {}),
+        },
+      });
+      const data = response?.data || response;
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const map = {};
+      items.forEach((item) => {
+        if (item && item.id !== undefined && item.id !== null) {
+          map[String(item.id)] = item;
+        }
+      });
+      return map;
+    } catch (error) {
+      console.warn('[bookApi.getCampusAvailability] Dùng tồn kho cục bộ:', error.message);
+      return {};
+    }
+  },
+
+  /**
    * Lấy danh sách toàn bộ các chuyên ngành đào tạo UTH
    */
   async getCategories() {

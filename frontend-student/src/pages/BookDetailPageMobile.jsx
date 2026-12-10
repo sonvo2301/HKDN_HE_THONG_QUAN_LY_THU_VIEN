@@ -55,6 +55,8 @@ export default function BookDetailPage({
   onAddToCart,
   onRemoveFromCart,
   isInCart = false,
+  isAlreadyBorrowed = false,
+  borrowedBookIds = [],
   onOpenCart,
   allBooks = [],
   cartItems = [],
@@ -197,6 +199,10 @@ export default function BookDetailPage({
 
   // Thêm vào giỏ mượn hoặc hủy chọn nếu đã ở trong giỏ
   const handleAdd = () => {
+    if (isAlreadyBorrowed) {
+      showToast('Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể thêm vào giỏ!');
+      return;
+    }
     if (isInCart && onRemoveFromCart) {
       onRemoveFromCart(book);
       return;
@@ -212,6 +218,10 @@ export default function BookDetailPage({
 
   // Đặt mượn ngay (thêm giỏ và mở giỏ)
   const handleBorrowNow = () => {
+    if (isAlreadyBorrowed) {
+      showToast('Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể mượn thêm!');
+      return;
+    }
     if (!isAvailable && !isInCart) {
       showToast('Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.');
       return;
@@ -995,6 +1005,9 @@ export default function BookDetailPage({
             <div className="grid grid-cols-2 gap-3 [&_button+button]:hidden">
               {relatedBooks.map((relBook) => {
                 const isSelected = cartItems.some((item) => item.id === relBook.id);
+                const isRelBorrowed = borrowedBookIds.some(
+                  (id) => String(id) === String(relBook.id)
+                );
                 return (
                   <div key={relBook.id} className="relative">
                     <BookCard
@@ -1002,9 +1015,10 @@ export default function BookDetailPage({
                       onAddToCart={onAddToCart}
                       onViewDetail={(item) => onSelectBook && onSelectBook(item || relBook)}
                       isInCart={isSelected}
+                      isAlreadyBorrowed={isRelBorrowed}
                       viewMode="grid"
                     />
-                    {isSelected && onRemoveFromCart && (
+                    {isSelected && !isRelBorrowed && onRemoveFromCart && (
                       <button
                         type="button"
                         onClick={() => onRemoveFromCart(relBook)}
@@ -1066,10 +1080,12 @@ export default function BookDetailPage({
             {/* Nút chính: Thêm vào giỏ / Hủy chọn / Tạm hết */}
             <button
               type="button"
+              disabled={isAlreadyBorrowed || (!isAvailable && !isInCart)}
               onClick={handleAdd}
-              disabled={!isAvailable && !isInCart}
               className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm ${
-                !isAvailable && !isInCart
+                isAlreadyBorrowed
+                  ? 'bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed'
+                  : !isAvailable && !isInCart
                   ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                   : isInCart
                   ? onRemoveFromCart
@@ -1078,7 +1094,12 @@ export default function BookDetailPage({
                   : 'bg-[#00666b] text-white hover:bg-[#005458] active:scale-95 cursor-pointer'
               }`}
             >
-              {isInCart ? (
+              {isAlreadyBorrowed ? (
+                <>
+                  <BookOpen className="w-4 h-4" />
+                  <span>Đang mượn / Đã đặt</span>
+                </>
+              ) : isInCart ? (
                 onRemoveFromCart ? (
                   <>
                     <X className="w-4 h-4" />
@@ -1103,15 +1124,15 @@ export default function BookDetailPage({
             {/* Nút phụ: Mượn ngay */}
             <button
               type="button"
+              disabled={isAlreadyBorrowed || (!isAvailable && !isInCart)}
               onClick={handleBorrowNow}
-              disabled={!isAvailable && !isInCart}
               className={`px-3.5 py-2.5 rounded-xl font-black text-xs transition-all shadow-sm whitespace-nowrap ${
-                !isAvailable && !isInCart
+                isAlreadyBorrowed || (!isAvailable && !isInCart)
                   ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   : 'bg-amber-400 hover:bg-amber-500 text-slate-950 active:scale-95 cursor-pointer'
               }`}
             >
-              Mượn ngay
+              {isAlreadyBorrowed ? 'Đang giữ' : 'Mượn ngay'}
             </button>
           </div>
         </div>

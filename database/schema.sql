@@ -84,6 +84,8 @@ CREATE TABLE dbo.borrow_orders (
     user_id BIGINT NOT NULL,
     pickup_date DATE NOT NULL,
     actual_pickup_date DATETIME NULL,
+    pickup_campus VARCHAR(10) NOT NULL CONSTRAINT df_borrow_order_pickup_campus DEFAULT 'CS1'
+        CONSTRAINT chk_borrow_order_pickup_campus CHECK (pickup_campus IN ('CS1', 'CS2', 'CS3')),
     status VARCHAR(30) NOT NULL CONSTRAINT df_borrow_order_status DEFAULT 'NEW' 
         CONSTRAINT chk_borrow_order_status CHECK (status IN ('NEW', 'PROCESSING', 'READY_FOR_PICKUP', 'BORROWED', 'RETURNED', 'CANCELLED')),
     note NVARCHAR(500) NULL,
@@ -127,6 +129,8 @@ CREATE TABLE dbo.return_tickets (
     user_id BIGINT NOT NULL,
     scheduled_return_date DATE NOT NULL,
     actual_return_date DATETIME NULL,
+    return_campus VARCHAR(10) NOT NULL CONSTRAINT df_return_ticket_return_campus DEFAULT 'CS1'
+        CONSTRAINT chk_return_ticket_return_campus CHECK (return_campus IN ('CS1', 'CS2', 'CS3')),
     status VARCHAR(30) NOT NULL CONSTRAINT df_return_ticket_status DEFAULT 'PENDING_RETURN'
         CONSTRAINT chk_return_ticket_status CHECK (status IN ('PENDING_RETURN', 'COMPLETED', 'CANCELLED')),
     librarian_note NVARCHAR(500) NULL,
@@ -198,15 +202,15 @@ VALUES
 ('sv2026', '$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH', N'Võ Hoàng Phúc', 'sv2026@uth.edu.vn', '0912345678', N'Công nghệ thông tin', 'STUDENT', 'ACTIVE');
 
 -- Kho sách mẫu
-INSERT INTO dbo.books (title, author, category, document_code, shelf_location, publisher, publish_year, total_quantity, available_quantity)
+INSERT INTO dbo.books (title, author, category, document_code, shelf_location, publisher, publish_year, total_quantity, available_quantity, cs1_quantity, cs2_quantity, cs3_quantity)
 VALUES 
-(N'Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật', N'Nguyễn Văn A', N'Công nghệ thông tin', 'IT-001', 'A1', N'ĐHQG TP.HCM', 2023, 10, 9),
-(N'Lập Trình Web với Spring Boot & React', N'Trần Thị B', N'Công nghệ thông tin', 'IT-002', 'A1', N'Bách Khoa', 2024, 8, 7),
-(N'Kỹ Thuật Giao Thông Đô Thị Hiện Đại', N'Lê Văn C', N'Kỹ thuật giao thông', 'GT-001', 'C1', N'GTVT', 2022, 5, 5);
+(N'Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật', N'Nguyễn Văn A', N'Công nghệ thông tin', 'IT-001', 'A1', N'ĐHQG TP.HCM', 2023, 10, 9, 4, 3, 2),
+(N'Lập Trình Web với Spring Boot & React', N'Trần Thị B', N'Công nghệ thông tin', 'IT-002', 'A1', N'Bách Khoa', 2024, 8, 7, 3, 2, 2),
+(N'Kỹ Thuật Giao Thông Đô Thị Hiện Đại', N'Lê Văn C', N'Kỹ thuật giao thông', 'GT-001', 'C1', N'GTVT', 2022, 5, 5, 2, 2, 1);
 
 -- Đơn mượn sách mẫu (mã quét ORD-2026-1001, gán cho sinh viên sv2026 id=3)
-INSERT INTO dbo.borrow_orders (order_code, user_id, pickup_date, actual_pickup_date, status, note, created_at)
-VALUES ('ORD-2026-1001', 3, '2026-03-01', '2026-03-01 09:15:00', 'BORROWED', N'Đơn mượn sách mẫu demo quét QR', GETDATE());
+INSERT INTO dbo.borrow_orders (order_code, user_id, pickup_date, actual_pickup_date, pickup_campus, status, note, created_at)
+VALUES ('ORD-2026-1001', 3, '2026-03-01', '2026-03-01 09:15:00', 'CS1', 'BORROWED', N'Đơn mượn sách mẫu demo quét QR', GETDATE());
 
 -- Chi tiết 2 cuốn sách trong đơn mượn
 INSERT INTO dbo.borrow_details (borrow_order_id, book_id, due_date, status, renewal_count, created_at)
@@ -215,8 +219,8 @@ VALUES
 (1, 2, '2026-03-05', 'BORROWING', 0, GETDATE());
 
 -- Phiếu hẹn trả sách mẫu có mã QR (mã quét RT-2026-001, gán cho sinh viên sv2026 id=3)
-INSERT INTO dbo.return_tickets (ticket_code, user_id, scheduled_return_date, status, librarian_note, created_at)
-VALUES ('RT-2026-001', 3, '2026-03-05', 'PENDING_RETURN', N'Phiếu hẹn trả sách mẫu demo quét QR quầy', GETDATE());
+INSERT INTO dbo.return_tickets (ticket_code, user_id, scheduled_return_date, return_campus, status, librarian_note, created_at)
+VALUES ('RT-2026-001', 3, '2026-03-05', 'CS1', 'PENDING_RETURN', N'Phiếu hẹn trả sách mẫu demo quét QR quầy', GETDATE());
 
 -- Chi tiết sách cần trả trong phiếu hẹn
 INSERT INTO dbo.return_details (return_ticket_id, borrow_detail_id, book_condition, damage_fee, note, created_at)

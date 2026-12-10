@@ -1,5 +1,6 @@
 package com.library.entity;
 
+import com.library.enums.CampusCode;
 import com.library.enums.ShelfLocation;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Min;
@@ -143,5 +144,37 @@ public class Book {
     // Helper kiểm tra sách còn sẵn để mượn hay không
     public boolean isAvailable() {
         return this.availableQuantity != null && this.availableQuantity > 0;
+    }
+
+    /**
+     * Lấy số lượng tồn kho tại một cơ sở cụ thể (CS1, CS2, CS3)
+     */
+    public int getCampusQuantity(String campusCode) {
+        String normalized = CampusCode.normalize(campusCode);
+        if ("CS1".equals(normalized)) {
+            return this.cs1Quantity != null ? Math.max(0, this.cs1Quantity) : 0;
+        }
+        if ("CS2".equals(normalized)) {
+            return this.cs2Quantity != null ? Math.max(0, this.cs2Quantity) : 0;
+        }
+        if ("CS3".equals(normalized)) {
+            return this.cs3Quantity != null ? Math.max(0, this.cs3Quantity) : 0;
+        }
+        return 0;
+    }
+
+    /**
+     * Cập nhật số lượng tồn kho tại một cơ sở cụ thể (CS1, CS2, CS3)
+     */
+    public void setCampusQuantity(String campusCode, int quantity) {
+        String normalized = CampusCode.normalize(campusCode);
+        int safeQty = Math.max(0, quantity);
+        if ("CS1".equals(normalized)) {
+            this.cs1Quantity = safeQty;
+        } else if ("CS2".equals(normalized)) {
+            this.cs2Quantity = safeQty;
+        } else if ("CS3".equals(normalized)) {
+            this.cs3Quantity = safeQty;
+        }
     }
 }
