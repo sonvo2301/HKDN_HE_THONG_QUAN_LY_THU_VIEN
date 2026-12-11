@@ -24,6 +24,7 @@ import { borrowApi, MAX_BOOKS_PER_STUDENT } from '../services/borrowApi';
 import { returnApi } from '../services/returnApi';
 import bookApi from '../services/bookApi';
 import ReturnQrModal from '../components/common/ReturnQrModal';
+import OverdueFineQrModal from '../components/common/OverdueFineQrModal';
 import {
   UTH_CAMPUSES,
   PICKUP_TIME_SLOTS,
@@ -168,6 +169,13 @@ export default function CheckoutSchedulePageMobile({
   /* ── State lịch hẹn ── */
   const [todayIso] = useState(() => getToday());
   const [maxPickupIso] = useState(() => getMaxDate());
+  const [overdueBlock, setOverdueBlock] = useState({
+    blocked: false,
+    reason: '',
+    overdueDetailIds: [],
+    totalFine: 0,
+  });
+  const [isFineQrOpen, setIsFineQrOpen] = useState(false);
   const initialCampus =
     mode === 'return' && cartItems?.[0]
       ? normalizeCampusCode(cartItems[0]?.campusCode || cartItems[0]?.pickupCampus || cartItems[0]?.campus) || 'CS1'
@@ -397,6 +405,22 @@ export default function CheckoutSchedulePageMobile({
           }
         })
         .catch(() => {});
+      borrowApi
+        .checkStudentBorrowEligibility({ addingCount: 0 })
+        .then((elig) => {
+          if (cancelled || !elig) return;
+          if (elig.blockedByOverdue) {
+            setOverdueBlock({
+              blocked: true,
+              reason: elig.reason || '',
+              overdueDetailIds: (elig.overdueLoans || []).map((l) => l.borrowDetailId || l.id).filter(Boolean),
+              totalFine: Number(elig.totalOverdueFine || 0),
+            });
+          } else {
+            setOverdueBlock({ blocked: false, reason: '', overdueDetailIds: [], totalFine: 0 });
+          }
+        })
+        .catch(() => {});
     };
     refreshActiveCount();
     window.addEventListener('uth-orders-changed', refreshActiveCount);
@@ -442,7 +466,7 @@ export default function CheckoutSchedulePageMobile({
     effectivePickupDate &&
     !noSlotAvailableForDate &&
     !activeSlotStatus.disabled &&
-    (isReturn || !isQuotaExceeded);
+    (isReturn || (!isQuotaExceeded && !overdueBlock.blocked));
 
   const prevExceededRef = useRef(false);
   useEffect(() => {
@@ -459,7 +483,9 @@ export default function CheckoutSchedulePageMobile({
   /* ── Xử lý xác nhận ── */
   const handleConfirm = async () => {
     if (!isValid) {
-      const msg = isQuotaExceeded
+      const msg = !isReturn && overdueBlock.blocked
+        ? overdueBlock.reason || 'Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng quét QR đóng phạt trước!'
+        : isQuotaExceeded
         ? remainingQuota > 0
           ? `Vượt hạn mức tối đa ${maxSlots} cuốn (BR01): đang mượn ${activeBorrowCount} + chọn ${bookCount} = ${projectedTotal}/${maxSlots}. Vui lòng bỏ tích bớt ${exceededBy} cuốn!`
           : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Vui lòng hoàn trả bớt sách trước khi mượn mới.`
@@ -1257,6 +1283,25 @@ export default function CheckoutSchedulePageMobile({
           </div>
         )}
 
+        {/* Cảnh báo khóa tạo đơn mới khi đang có sách quá hạn */}
+        {!isReturn && overdueBlock.blocked && (
+          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 mb-2 space-y-1.5">
+            <p className="text-[11px] font-semibold leading-snug flex items-start gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+              <span>{overdueBlock.reason}</span>
+            </p>
+            {overdueBlock.overdueDetailIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsFineQrOpen(true)}
+                className="w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] cursor-pointer"
+              >
+                Quét QR đóng phạt ({overdueBlock.totalFine.toLocaleString('vi-VN')}đ)
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Cảnh báo lỗi nghiệp vụ nếu có */}
         {errorMessage && (
           <p className="text-[11px] text-center text-rose-600 font-semibold mb-2 flex items-center justify-center gap-1">
@@ -1300,6 +1345,13 @@ export default function CheckoutSchedulePageMobile({
           </p>
         )}
       </div>
+
+      <OverdueFineQrModal
+        isOpen={isFineQrOpen}
+        borrowDetailIds={overdueBlock.overdueDetailIds}
+        onClose={() => setIsFineQrOpen(false)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

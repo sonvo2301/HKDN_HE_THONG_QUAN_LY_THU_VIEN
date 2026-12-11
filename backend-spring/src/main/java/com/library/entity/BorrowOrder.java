@@ -51,6 +51,9 @@ public class BorrowOrder {
     @Column(name = "actual_pickup_date")
     private LocalDateTime actualPickupDate;
 
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
     @Column(name = "pickup_campus", length = 10)
     @Builder.Default
     private String pickupCampus = "CS1";

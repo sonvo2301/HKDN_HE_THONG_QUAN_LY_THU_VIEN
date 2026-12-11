@@ -6,9 +6,13 @@ import com.library.entity.Book;
 import com.library.entity.BorrowDetail;
 import com.library.entity.ReturnDetail;
 import com.library.entity.ReturnTicket;
+import com.library.entity.User;
 import com.library.enums.BookCondition;
+import com.library.enums.BorrowOrderStatus;
 import com.library.enums.CampusCode;
 import com.library.enums.ReturnTicketStatus;
+import com.library.enums.Role;
+import com.library.repository.BorrowDetailRepository;
 import com.library.repository.ReturnTicketRepository;
 import com.library.service.ReturnService.ReturnItemInspection;
 import lombok.Data;
@@ -22,9 +26,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -38,6 +40,8 @@ public class PaymentService {
 
     private final ReturnTicketRepository returnTicketRepository;
     private final ReturnService returnService;
+    private final BorrowService borrowService;
+    private final BorrowDetailRepository borrowDetailRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
     @Value("${app.payment.bank-id:TCB}")
@@ -63,6 +67,8 @@ public class PaymentService {
 
     private final Map<String, PendingReturnPayment> sessionsByKey = new ConcurrentHashMap<>();
     private final Map<Long, String> keyByTicketId = new ConcurrentHashMap<>();
+    private final Map<String, PendingOverdueFinePayment> overdueSessionsById = new ConcurrentHashMap<>();
+    private final Map<String, PendingOverdueFinePayment> overdueSessionsByKey = new ConcurrentHashMap<>();
 
     @Transactional(readOnly = true)
     public Map<String, Object> createReturnTicketQr(
@@ -129,7 +135,6 @@ public class PaymentService {
             }
         }
 
-        LocalDate today = LocalDate.now();
         BigDecimal totalLateFee = BigDecimal.ZERO;
         BigDecimal totalDamageFee = BigDecimal.ZERO;
 
@@ -154,10 +159,7 @@ public class PaymentService {
                 throw new BadRequestException("Phụ thu hư hại không được âm");
             }
 
-            int overdueDays = 0;
-            if (bd.getDueDate() != null && today.isAfter(bd.getDueDate())) {
-                overdueDays = (int) ChronoUnit.DAYS.between(bd.getDueDate(), today);
-            }
+            int overdueDays = bd.calculateUnpaidOverdueDays(LocalDateTime.now());
             BigDecimal lateFee = ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(overdueDays));
 
             totalLateFee = totalLateFee.add(lateFee);
@@ -265,6 +267,214 @@ public class PaymentService {
         return result;
     }
 
+    /**
+     * Sinh mã VietQR Techcombank để sinh viên chủ động thanh toán tiền phạt sách quá hạn online.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> createOverdueFineQr(User currentUser, List<Long> requestedBorrowDetailIds) {
+        if (currentUser == null) {
+            throw new BadRequestException("Vui lòng đăng nhập để tạo mã QR đóng phạt");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<BorrowDetail> targets;
+        if (requestedBorrowDetailIds == null || requestedBorrowDetailIds.isEmpty()) {
+            targets = borrowService.findActivelyOverdueDetails(currentUser.getId(), now);
+        } else {
+            List<BorrowDetail> loaded = borrowDetailRepository.findAllById(requestedBorrowDetailIds);
+            targets = loaded.stream()
+                    .filter(bd -> bd.getBorrowOrder() != null
+                            && bd.getBorrowOrder().getUser() != null
+                            && bd.getBorrowOrder().getUser().getId().equals(currentUser.getId())
+                            && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                            && bd.isActivelyOverdueBlocking(now))
+                    .toList();
+        }
+
+        if (targets.isEmpty()) {
+            throw new BadRequestException("Bạn hiện không có cuốn sách quá hạn nào cần đóng phạt trực tuyến");
+        }
+
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        List<Long> targetIds = new ArrayList<>();
+        List<Map<String, Object>> overdueItems = new ArrayList<>();
+
+        for (BorrowDetail bd : targets) {
+            int unpaidDays = bd.calculateUnpaidOverdueDays(now);
+            if (unpaidDays <= 0) continue;
+
+            BigDecimal itemFine = ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(unpaidDays));
+            totalAmount = totalAmount.add(itemFine);
+            targetIds.add(bd.getId());
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("borrowDetailId", bd.getId());
+            row.put("orderCode", bd.getBorrowOrder().getOrderCode());
+            row.put("title", bd.getBook() != null ? bd.getBook().getTitle() : "Tài liệu thư viện");
+            row.put("dueDate", bd.getDueDate());
+            row.put("overdueDays", unpaidDays);
+            row.put("fineAmount", itemFine);
+            overdueItems.add(row);
+        }
+
+        if (totalAmount.compareTo(BigDecimal.ZERO) <= 0 || targetIds.isEmpty()) {
+            throw new BadRequestException("Không có khoản phạt quá hạn nào cần thanh toán");
+        }
+
+        String shortCode = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+        String transferContent = "UTHQH " + shortCode;
+        String matchKey = normalizeAlnum(transferContent);
+        LocalDateTime expiresAt = now.plusMinutes(30);
+
+        PendingOverdueFinePayment session = new PendingOverdueFinePayment();
+        session.setSessionId(UUID.randomUUID().toString());
+        session.setUserId(currentUser.getId());
+        session.setUsername(currentUser.getUsername());
+        session.setStudentName(currentUser.getFullName());
+        session.setBorrowDetailIds(targetIds);
+        session.setItems(overdueItems);
+        session.setExpectedAmount(totalAmount);
+        session.setTransferContent(transferContent);
+        session.setNormalizedMatchKey(matchKey);
+        session.setStatus("WAITING_PAYMENT");
+        session.setExpiresAt(expiresAt);
+
+        overdueSessionsById.put(session.getSessionId(), session);
+        overdueSessionsByKey.put(matchKey, session);
+
+        String qrUrl = buildVietQrUrl(totalAmount, transferContent);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", session.getSessionId());
+        result.put("status", session.getStatus());
+        result.put("bankId", bankId);
+        result.put("bankName", bankName);
+        result.put("accountNo", accountNo);
+        result.put("accountName", accountDisplayName);
+        result.put("amount", totalAmount);
+        result.put("transferContent", transferContent);
+        result.put("qrUrl", qrUrl);
+        result.put("expiresAt", expiresAt);
+        result.put("graceHours", 24);
+        result.put("items", overdueItems);
+        result.put("allowManualConfirm", sepayApiKey == null || sepayApiKey.isBlank());
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getOverdueFinePaymentStatus(String sessionId, User currentUser) {
+        PendingOverdueFinePayment session = overdueSessionsById.get(sessionId);
+        if (session == null) {
+            throw new ResourceNotFoundException("Phiên thanh toán phạt", "sessionId", sessionId);
+        }
+        boolean isStaff = currentUser != null
+                && (currentUser.getRole() == Role.LIBRARIAN || currentUser.getRole() == Role.ADMIN);
+        if (currentUser == null || (!isStaff && !session.getUserId().equals(currentUser.getId()))) {
+            throw new BadRequestException("Bạn không có quyền xem phiên thanh toán này");
+        }
+
+        if ("WAITING_PAYMENT".equals(session.getStatus()) && LocalDateTime.now().isAfter(session.getExpiresAt())) {
+            session.setStatus("EXPIRED");
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", session.getSessionId());
+        result.put("status", session.getStatus());
+        result.put("amount", session.getExpectedAmount());
+        result.put("transferContent", session.getTransferContent());
+        result.put("transactionRef", session.getTransactionRef());
+        result.put("paidAt", session.getPaidAt());
+        result.put("graceUntil", session.getGraceUntil());
+        result.put("expiresAt", session.getExpiresAt());
+        result.put("fineCodes", session.getFineCodes());
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> confirmOverdueFinePaymentManually(String sessionId, User currentUser) {
+        PendingOverdueFinePayment session = overdueSessionsById.get(sessionId);
+        if (session == null) {
+            throw new ResourceNotFoundException("Phiên thanh toán phạt", "sessionId", sessionId);
+        }
+        boolean isStaff = currentUser != null
+                && (currentUser.getRole() == Role.LIBRARIAN || currentUser.getRole() == Role.ADMIN);
+        if (currentUser == null || (!isStaff && !session.getUserId().equals(currentUser.getId()))) {
+            throw new BadRequestException("Bạn không có quyền xác nhận phiên thanh toán này");
+        }
+        if (!isStaff && sepayApiKey != null && !sepayApiKey.isBlank()) {
+            throw new BadRequestException("Hệ thống đang bật đối soát tự động SePay. Vui lòng quét QR chuyển khoản để hệ thống tự ghi nhận");
+        }
+        if ("EXPIRED".equals(session.getStatus())) {
+            throw new BadRequestException("Mã QR thanh toán đã hết hạn, vui lòng tạo mã QR mới");
+        }
+        return completeOverdueFineSession(session, "QR-" + currentUser.getUsername(), true);
+    }
+
+    private Map<String, Object> completeOverdueFineSession(
+            PendingOverdueFinePayment session,
+            String referenceCode,
+            boolean isManual
+    ) {
+        synchronized (session) {
+            if ("PAID".equals(session.getStatus())) {
+                Map<String, Object> existing = new LinkedHashMap<>();
+                existing.put("success", true);
+                existing.put("matched", true);
+                existing.put("alreadyProcessed", true);
+                existing.put("sessionId", session.getSessionId());
+                existing.put("status", "PAID");
+                existing.put("paidAt", session.getPaidAt());
+                existing.put("graceUntil", session.getGraceUntil());
+                existing.put("amount", session.getExpectedAmount());
+                existing.put("fineCodes", session.getFineCodes());
+                return existing;
+            }
+
+            String paymentTag = (isManual ? "Sinh viên xác nhận chuyển khoản VietQR " : "Đã nhận chuyển khoản SePay VietQR ")
+                    + bankName
+                    + (referenceCode != null && !referenceCode.isBlank() ? " (Ref: " + referenceCode + ")" : "");
+
+            Map<String, Object> settled = borrowService.settleOverdueFineOnline(
+                    session.getUserId(),
+                    session.getBorrowDetailIds(),
+                    paymentTag
+            );
+
+            LocalDateTime paidAt = (LocalDateTime) settled.get("paidAt");
+            LocalDateTime graceUntil = (LocalDateTime) settled.get("graceUntil");
+            @SuppressWarnings("unchecked")
+            List<String> fineCodes = (List<String>) settled.getOrDefault("fineCodes", List.of());
+
+            session.setStatus("PAID");
+            session.setPaidAt(paidAt);
+            session.setGraceUntil(graceUntil);
+            session.setTransactionRef(referenceCode);
+            session.setFineCodes(fineCodes);
+
+            Map<String, Object> wsEvent = new LinkedHashMap<>();
+            wsEvent.put("event", "OVERDUE_FINE_PAID");
+            wsEvent.put("sessionId", session.getSessionId());
+            wsEvent.put("userId", session.getUserId());
+            wsEvent.put("studentUsername", session.getUsername());
+            wsEvent.put("totalAmount", session.getExpectedAmount());
+            wsEvent.put("graceUntil", graceUntil != null ? graceUntil.toString() : "");
+            wsEvent.put("fineCodes", fineCodes);
+            messagingTemplate.convertAndSend("/topic/orders", wsEvent);
+
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("success", true);
+            response.put("matched", true);
+            response.put("sessionId", session.getSessionId());
+            response.put("status", "PAID");
+            response.put("amount", session.getExpectedAmount());
+            response.put("paidAt", paidAt);
+            response.put("graceUntil", graceUntil);
+            response.put("fineCodes", fineCodes);
+            response.put("settledBorrowDetailIds", settled.get("settledBorrowDetailIds"));
+            return response;
+        }
+    }
+
     public Map<String, Object> handleSepayWebhook(Map<String, Object> payload, String authorizationHeader) {
         if (sepayApiKey != null && !sepayApiKey.isBlank()) {
             String incomingKey = extractApiKey(authorizationHeader);
@@ -320,6 +530,27 @@ public class PaymentService {
         }
 
         if (matchedSession == null) {
+            PendingOverdueFinePayment matchedOverdue = null;
+            for (PendingOverdueFinePayment overdueSession : overdueSessionsByKey.values()) {
+                if (!"WAITING_PAYMENT".equals(overdueSession.getStatus())) {
+                    continue;
+                }
+                if (LocalDateTime.now().isAfter(overdueSession.getExpiresAt())) {
+                    overdueSession.setStatus("EXPIRED");
+                    continue;
+                }
+                if (normalizedContent.contains(overdueSession.getNormalizedMatchKey())
+                        && transferAmount != null
+                        && transferAmount.compareTo(overdueSession.getExpectedAmount()) >= 0) {
+                    matchedOverdue = overdueSession;
+                    break;
+                }
+            }
+
+            if (matchedOverdue != null) {
+                return completeOverdueFineSession(matchedOverdue, referenceCode, false);
+            }
+
             return Map.of(
                     "success", true,
                     "matched", false,
@@ -447,5 +678,24 @@ public class PaymentService {
         private LocalDateTime paidAt;
         private LocalDateTime expiresAt;
         private Map<String, Object> completionResult;
+    }
+
+    @Data
+    private static class PendingOverdueFinePayment {
+        private String sessionId;
+        private Long userId;
+        private String username;
+        private String studentName;
+        private List<Long> borrowDetailIds;
+        private List<Map<String, Object>> items;
+        private BigDecimal expectedAmount;
+        private String transferContent;
+        private String normalizedMatchKey;
+        private String status;
+        private String transactionRef;
+        private LocalDateTime paidAt;
+        private LocalDateTime graceUntil;
+        private LocalDateTime expiresAt;
+        private List<String> fineCodes;
     }
 }

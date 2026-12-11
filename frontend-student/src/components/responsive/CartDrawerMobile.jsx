@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import borrowApi, { MAX_BOOKS_PER_STUDENT } from '../../services/borrowApi';
 import bookApi from '../../services/bookApi';
+import OverdueFineQrModal from '../common/OverdueFineQrModal';
 import {
   UTH_CAMPUSES,
   PICKUP_TIME_SLOTS,
@@ -134,6 +135,13 @@ export default function CartDrawerMobile({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [swipeOffset, setSwipeOffset] = useState({ id: null, x: 0 });
+  const [overdueBlock, setOverdueBlock] = useState({
+    blocked: false,
+    reason: '',
+    overdueDetailIds: [],
+    totalFine: 0,
+  });
+  const [isFineQrOpen, setIsFineQrOpen] = useState(false);
 
   const undoTimerRef = useRef(null);
   const orderSeqRef = useRef(101);
@@ -240,6 +248,22 @@ export default function CartDrawerMobile({
         .then((count) => {
           if (!cancelled && Number.isFinite(count)) {
             setFetchedBorrowCount(count);
+          }
+        })
+        .catch(() => {});
+      borrowApi
+        .checkStudentBorrowEligibility({ addingCount: 0 })
+        .then((elig) => {
+          if (cancelled || !elig) return;
+          if (elig.blockedByOverdue) {
+            setOverdueBlock({
+              blocked: true,
+              reason: elig.reason || '',
+              overdueDetailIds: (elig.overdueLoans || []).map((l) => l.borrowDetailId || l.id).filter(Boolean),
+              totalFine: Number(elig.totalOverdueFine || 0),
+            });
+          } else {
+            setOverdueBlock({ blocked: false, reason: '', overdueDetailIds: [], totalFine: 0 });
           }
         })
         .catch(() => {});
@@ -467,6 +491,13 @@ export default function CartDrawerMobile({
   const handleCheckout = async (e) => {
     e.preventDefault();
     if (currentCount === 0) return;
+    if (overdueBlock.blocked) {
+      setErrorMsg(
+        overdueBlock.reason ||
+          'Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng quét QR đóng phạt trước khi tạo đơn mượn mới!'
+      );
+      return;
+    }
     if (selectedBooks.length === 0) {
       setErrorMsg('Vui lòng tích chọn ít nhất 1 cuốn sách có tồn kho tại cơ sở đã chọn!');
       return;
@@ -1395,10 +1426,25 @@ export default function CartDrawerMobile({
 
         {/* ================= 4. STICKY FOOTER GỌN TRONG TẦM NGÓN CÁI ================= */}
         {currentCount > 0 && (
-          <div
-            className="px-4 pt-3 bg-white border-t border-slate-200 shadow-lg shrink-0 space-y-2.5"
-            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
-          >
+          <div className="px-4 pt-3 pb-4 bg-white border-t border-slate-200 shadow-lg shrink-0 space-y-2.5">
+            {overdueBlock.blocked && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 space-y-1.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <p className="text-[11px] font-semibold leading-snug">{overdueBlock.reason}</p>
+                </div>
+                {overdueBlock.overdueDetailIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsFineQrOpen(true)}
+                    className="w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    Quét QR đóng phạt ({overdueBlock.totalFine.toLocaleString('vi-VN')}đ)
+                  </button>
+                )}
+              </div>
+            )}
+
             {errorMsg && (
               <div
                 role="alert"
@@ -1477,6 +1523,7 @@ export default function CartDrawerMobile({
                     type="button"
                     disabled={
                       isSubmitting ||
+                      overdueBlock.blocked ||
                       selectedCount === 0 ||
                       isQuotaExceeded ||
                       noSlotAvailableForDate ||
@@ -1503,6 +1550,13 @@ export default function CartDrawerMobile({
           </div>
         )}
       </div>
+
+      <OverdueFineQrModal
+        isOpen={isFineQrOpen}
+        borrowDetailIds={overdueBlock.overdueDetailIds}
+        onClose={() => setIsFineQrOpen(false)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

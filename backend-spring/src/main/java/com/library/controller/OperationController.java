@@ -209,14 +209,11 @@ public class OperationController {
                 itemData.put("suggestedDamageFee", BookCondition.calculateDefaultDamageFee(borrowCondition, returnCondition));
                 itemData.put("note", detail.getNote());
 
-                /* Tinh toan so ngay qua han */
-                LocalDate effectiveDueDate = (borrowDetail.getDueDate() != null)
-                        ? borrowDetail.getDueDate()
-                        : ticket.getScheduledReturnDate();
-
-                long overdueDays = 0;
-                if (today.isAfter(effectiveDueDate)) {
-                    overdueDays = ChronoUnit.DAYS.between(effectiveDueDate, today);
+                /* Tinh toan so ngay qua han chua thanh toan */
+                long overdueDays = borrowDetail.calculateUnpaidOverdueDays(LocalDateTime.now());
+                if (borrowDetail.getDueDate() == null && ticket.getScheduledReturnDate() != null
+                        && today.isAfter(ticket.getScheduledReturnDate())) {
+                    overdueDays = ChronoUnit.DAYS.between(ticket.getScheduledReturnDate(), today);
                 }
                 itemData.put("overdueDays", overdueDays);
 
@@ -302,10 +299,7 @@ public class OperationController {
                 itemData.put("bookCondition", borrowCondition.name());
                 itemData.put("suggestedDamageFee", BigDecimal.ZERO);
 
-                long overdueDays = 0;
-                if (detail.getDueDate() != null && today.isAfter(detail.getDueDate())) {
-                    overdueDays = ChronoUnit.DAYS.between(detail.getDueDate(), today);
-                }
+                long overdueDays = detail.calculateUnpaidOverdueDays(LocalDateTime.now());
                 itemData.put("overdueDays", overdueDays);
                 BigDecimal overdueFine = DAILY_LATE_FEE.multiply(BigDecimal.valueOf(overdueDays));
                 itemData.put("overdueFine", overdueFine);

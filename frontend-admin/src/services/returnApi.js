@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient'
 
 const LATE_FEE_PER_DAY = 5000
+const RETURN_TICKET_EXPIRE_HOURS = 48
 
 const statusLabels = {
   PENDING_RETURN: 'Chờ nhận trả',
@@ -80,6 +81,13 @@ function mapReturnTicketToCard(ticket) {
   const estimatedLateFee = items.reduce((sum, item) => sum + item.estimatedLateFee, 0)
   const totalDamageFee = items.reduce((sum, item) => sum + item.damageFee, 0)
 
+  const createdMs = ticket?.createdAt ? new Date(ticket.createdAt).getTime() : NaN
+  const elapsedHours = !Number.isNaN(createdMs)
+    ? Math.max(0, (Date.now() - createdMs) / 3600000)
+    : 0
+  const isTicketExpired48h =
+    status === 'PENDING_RETURN' && elapsedHours > RETURN_TICKET_EXPIRE_HOURS
+
   return {
     id: ticket.id,
     ticketCode: ticket.ticketCode,
@@ -100,7 +108,9 @@ function mapReturnTicketToCard(ticket) {
     totalOverdueDays,
     estimatedLateFee,
     totalDamageFee,
-    hasOverdue: totalOverdueDays > 0
+    hasOverdue: totalOverdueDays > 0,
+    isTicketExpired48h,
+    hoursSinceCreated: Math.floor(elapsedHours)
   }
 }
 
