@@ -11,6 +11,7 @@ const pageTitles = {
   '/dashboard': 'Tổng quan thư viện',
   '/inventory': 'Quản lý kho sách',
   '/orders': 'Quản lý đơn mượn',
+  '/returns': 'Quản lý đơn trả',
   '/scan-station': 'Trạm quét tại quầy',
   '/fines': 'Quản lý tiền phạt',
   '/users': 'Quản lý người dùng',

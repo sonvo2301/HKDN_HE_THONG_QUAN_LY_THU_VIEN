@@ -114,16 +114,33 @@ public class BorrowController {
     }
 
     /**
-     * Thủ thư cập nhật trạng thái chuẩn bị đơn (NEW -> PROCESSING -> READY_FOR_PICKUP)
+     * Thủ thư cập nhật trạng thái chuẩn bị đơn (NEW -> PROCESSING -> READY_FOR_PICKUP -> BORROWED)
+     * có thể kèm xác nhận tình trạng ban đầu của từng cuốn sách
      */
     @PutMapping("/{orderId}/status")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<BorrowOrder>> updateOrderStatus(
             @PathVariable Long orderId,
-            @RequestParam BorrowOrderStatus status
+            @RequestParam BorrowOrderStatus status,
+            @RequestBody(required = false) UpdateBorrowConditionsRequest request
     ) {
-        BorrowOrder updated = borrowService.updateOrderStatus(orderId, status);
+        List<BorrowService.BorrowConditionItem> items = (request != null) ? request.getItems() : null;
+        BorrowOrder updated = borrowService.updateOrderStatus(orderId, status, items);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái đơn mượn thành công", updated));
+    }
+
+    /**
+     * Thủ thư lưu xác nhận tình trạng ban đầu của từng cuốn sách trong đơn mượn
+     */
+    @PutMapping("/{orderId}/conditions")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<BorrowOrder>> updateBorrowConditions(
+            @PathVariable Long orderId,
+            @RequestBody(required = false) UpdateBorrowConditionsRequest request
+    ) {
+        List<BorrowService.BorrowConditionItem> items = (request != null) ? request.getItems() : null;
+        BorrowOrder updated = borrowService.updateBorrowConditions(orderId, items);
+        return ResponseEntity.ok(ApiResponse.success("Đã lưu tình trạng sách lúc mượn", updated));
     }
 
     // ==================== DTO Request Classes ====================
@@ -141,5 +158,10 @@ public class BorrowController {
         private String pickupTimeSlot;
 
         private String note;
+    }
+
+    @Data
+    public static class UpdateBorrowConditionsRequest {
+        private List<BorrowService.BorrowConditionItem> items;
     }
 }

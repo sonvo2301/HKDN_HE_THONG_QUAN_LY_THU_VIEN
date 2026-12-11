@@ -193,6 +193,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       status: order?.status || 'NEW',
       pickupDate: formatDateDisplay(order?.pickupDate, 'Trong vòng 48h (BR05)'),
       createdAt: formatDateDisplay(order?.createdAt, ''),
+      createdAtRaw: order?.createdAt || '',
       campusCode,
       campus: getCampusInfo(campusCode).fullName,
       qrCodeBase64: order?.qrCodeBase64 || null,
@@ -432,6 +433,43 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     });
   }, [loans, ordersByCode, statusFilter, searchQuery]);
 
+  // Đánh số thứ tự cố định theo thời gian tạo (đơn cũ nhất là #1, đơn mới nhất là #N)
+  const orderSequenceByCode = useMemo(() => {
+    const entries = [];
+    const seen = new Set();
+
+    loans.forEach((loan) => {
+      const code = loan.orderCode || 'DON-KHAC';
+      if (seen.has(code)) return;
+      seen.add(code);
+      const info = ordersByCode[code];
+      const createdTs = info?.createdAtRaw ? Date.parse(info.createdAtRaw) : NaN;
+      const numericOrderId = Number(info?.orderId);
+      entries.push({
+        code,
+        createdTs: Number.isFinite(createdTs) ? createdTs : null,
+        orderId: Number.isFinite(numericOrderId) ? numericOrderId : null,
+        firstSeenIdx: entries.length,
+      });
+    });
+
+    entries.sort((a, b) => {
+      if (a.createdTs !== null && b.createdTs !== null && a.createdTs !== b.createdTs) {
+        return a.createdTs - b.createdTs;
+      }
+      if (a.orderId !== null && b.orderId !== null && a.orderId !== b.orderId) {
+        return a.orderId - b.orderId;
+      }
+      return b.firstSeenIdx - a.firstSeenIdx;
+    });
+
+    const seqMap = new Map();
+    entries.forEach((entry, index) => {
+      seqMap.set(entry.code, index + 1);
+    });
+    return seqMap;
+  }, [loans, ordersByCode]);
+
   // Gom nhóm các sách đang hiển thị theo từng mã đơn mượn riêng biệt
   const groupedOrderLoans = useMemo(() => {
     const groups = [];
@@ -456,6 +494,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         );
         groups.push({
           orderCode: code,
+          orderNumber: orderSequenceByCode.get(code) ?? groups.length + 1,
           orderInfo,
           isPendingPickup,
           loans: [],
@@ -465,7 +504,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     });
 
     return groups;
-  }, [filteredLoans, ordersByCode]);
+  }, [filteredLoans, ordersByCode, orderSequenceByCode]);
 
   // Xử lý gia hạn trực tuyến (+7 ngày, tối đa 2 lần theo BR03)
   const handleRenew = async (loanId) => {
@@ -1125,7 +1164,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-bold">
-                      Phiếu trả #{idx + 1}
+                      Phiếu trả #{returnTickets.length - idx}
                     </span>
                     <span className="font-mono text-xs font-black text-slate-900">
                       {ticket.code}
@@ -1334,8 +1373,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           </div>
         ) : (
           <div className="p-4 sm:p-5 space-y-5 bg-slate-50/40">
-            {groupedOrderLoans.map((group, groupIdx) => {
-              const { orderCode, orderInfo, isPendingPickup, loans: orderLoans } = group;
+            {groupedOrderLoans.map((group) => {
+              const { orderCode, orderNumber, orderInfo, isPendingPickup, loans: orderLoans } = group;
               const statusUi = ORDER_STATUS_UI[orderInfo.status] || ORDER_STATUS_UI.NEW;
               const orderKey = orderInfo.id || orderCode;
               const isConfirming = confirmCancelOrderId === orderKey;
@@ -1355,7 +1394,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                   <div className="px-4 py-3 bg-gradient-to-r from-[#f0f7f7] to-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-md bg-[#00666B] text-white text-[11px] font-bold">
-                        Đơn #{groupIdx + 1}
+                        Đơn #{orderNumber}
                       </span>
                       <span className="font-mono text-xs font-black text-slate-900">
                         {orderCode}

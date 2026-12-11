@@ -80,7 +80,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // 1. Các Endpoint công khai (Đăng nhập, Đăng ký, WebSocket STOMP, QR, Xem danh mục sách)
                 .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
-                .requestMatchers("/api/qr/**", "/api/scanner/**").permitAll()
+                .requestMatchers("/api/qr/**", "/api/scanner/**", "/api/payments/webhook/**").permitAll()
                 .requestMatchers("/ws/**", "/ws-qr/**").permitAll()
                 .requestMatchers("/swagger.json", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/books/**").permitAll()
@@ -95,7 +95,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
-                .requestMatchers("/api/admin/**", "/api/dashboard/**", "/api/operations/**").hasAnyRole("LIBRARIAN", "ADMIN")
+                .requestMatchers("/api/admin/**", "/api/dashboard/**", "/api/operations/**", "/api/payments/**").hasAnyRole("LIBRARIAN", "ADMIN")
 
                 // 5. Các Endpoint nghiệp vụ Mượn / Trả / Tiền phạt (STUDENT, LIBRARIAN và ADMIN)
                 .requestMatchers("/api/borrows/**", "/api/returns/**", "/api/fines/**", "/api/users/**")

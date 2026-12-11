@@ -25,6 +25,7 @@ import {
 import scanApi from '../services/scanApi'
 import orderApi from '../services/orderApi'
 import socketClient from '../services/socketClient'
+import { BORROW_CONDITION_OPTIONS } from '../utils/bookCondition'
 import Html5QrScanner from '../components/scanner/Html5QrScanner'
 import ManualSearchModal from '../components/scanner/ManualSearchModal'
 import PairingQrModal from '../components/scanner/PairingQrModal'
@@ -230,13 +231,18 @@ export default function ScanStationPage() {
         return
       }
 
+      const matchedBooks = matchedOrder.books?.length > 0 ? matchedOrder.books : matchedOrder.items || []
       setPendingHandoverOrder({
         orderCode: matchedOrder.orderCode || code,
         pickupCampus: matchedOrder.pickupCampus || 'CS1',
         studentName: matchedOrder.studentName || 'Sinh viên',
         studentId: matchedOrder.studentId || '',
         phone: matchedOrder.studentPhone || 'Chưa cập nhật',
-        books: matchedOrder.books?.length > 0 ? matchedOrder.books : matchedOrder.items || [],
+        books: matchedBooks.map((b) => ({
+          ...b,
+          borrowCondition: b.borrowCondition || 'NORMAL',
+          borrowConditionNote: b.borrowConditionNote || ''
+        })),
         pickupSlot: matchedOrder.pickupDate || matchedOrder.pickupSlot || ''
       })
       setVerificationData(null)
@@ -267,12 +273,29 @@ export default function ScanStationPage() {
     setStationLog((prev) => [newRecord, ...prev.slice(0, 14)])
   }
 
+  function updatePendingHandoverBook(index, field, value) {
+    setPendingHandoverOrder((prev) => {
+      if (!prev) return prev
+      return {
+        ...prev,
+        books: prev.books.map((b, i) => (i === index ? { ...b, [field]: value } : b))
+      }
+    })
+  }
+
   /* Xac nhan ban giao sach cho sinh vien tai quay (< 30 giay) */
   async function handleConfirmHandover() {
     if (!pendingHandoverOrder) return
     setHandoverSubmitting(true)
     try {
-      const res = await scanApi.handoverBorrowOrder(pendingHandoverOrder.orderCode)
+      const conditionItems = (pendingHandoverOrder.books || [])
+        .filter((b) => b.borrowDetailId)
+        .map((b) => ({
+          borrowDetailId: b.borrowDetailId,
+          borrowCondition: b.borrowCondition || 'NORMAL',
+          borrowConditionNote: b.borrowConditionNote || ''
+        }))
+      const res = await scanApi.handoverBorrowOrder(pendingHandoverOrder.orderCode, conditionItems)
       setHandoverSuccess(res)
       showToast(`Bàn giao thành công đơn ${pendingHandoverOrder.orderCode}!`, 'success')
       setPendingHandoverOrder(null)
@@ -448,27 +471,53 @@ export default function ScanStationPage() {
 
           <div style={{ margin: '16px 0' }}>
             <div style={{ fontSize: '12px', color: '#475467', marginBottom: '8px', fontWeight: 600 }}>
-              Sách cần bàn giao:
+              Sách cần bàn giao &amp; Xác nhận tình trạng ban đầu:
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {pendingHandoverOrder.books.map((b, idx) => (
                 <div
-                  key={idx}
+                  key={b.borrowDetailId || idx}
                   style={{
-                    padding: '8px 14px',
+                    padding: '10px 14px',
                     background: 'white',
                     border: '1px solid #e2e8f0',
                     borderRadius: '8px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
                     fontSize: '12px'
                   }}
                 >
-                  <strong style={{ color: '#0f172a' }}>{b.title}</strong>
-                  <span style={{ color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <MapPin size={12} /> {b.shelfLocation}
-                  </span>
+                  <div style={{ minWidth: '180px', flex: '1 1 220px' }}>
+                    <strong style={{ color: '#0f172a', display: 'block' }}>{b.title}</strong>
+                    <span style={{ color: '#64748b', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                      <MapPin size={12} /> {b.shelfLocation}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <select
+                      className="date-input"
+                      style={{ padding: '5px 8px', fontSize: '11px' }}
+                      value={b.borrowCondition || 'NORMAL'}
+                      onChange={(e) => updatePendingHandoverBook(idx, 'borrowCondition', e.target.value)}
+                    >
+                      {BORROW_CONDITION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      className="date-input"
+                      style={{ padding: '5px 8px', fontSize: '11px', width: '170px' }}
+                      placeholder="Ghi chú lúc mượn..."
+                      value={b.borrowConditionNote || ''}
+                      onChange={(e) => updatePendingHandoverBook(idx, 'borrowConditionNote', e.target.value)}
+                    />
+                  </div>
                 </div>
               ))}
             </div>

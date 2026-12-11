@@ -57,7 +57,7 @@ public final class QrCodeUtil {
             MatrixToImageWriter.writeToStream(bitMatrix, DEFAULT_IMAGE_FORMAT, outputStream, config);
             return outputStream.toByteArray();
         } catch (WriterException | IOException e) {
-            throw new QrGenerationException("Không thể tạo QR Code cho nội dung: " + content, e);
+            throw new QrGenerationException("Không thể tạo QR Code (" + e.getMessage() + ") cho nội dung: " + content, e);
         }
     }
 
@@ -90,7 +90,7 @@ public final class QrCodeUtil {
         if (orderId == null) {
             throw new IllegalArgumentException("orderId không được để trống");
         }
-        String booksStr = (bookList != null && !bookList.isEmpty()) ? String.join(";", bookList) : "NONE";
+        String booksStr = formatBooksSummary(bookList);
         return String.format("BORROW|orderId:%d|books:%s|time:%d", orderId, booksStr, timestamp);
     }
 
@@ -102,7 +102,7 @@ public final class QrCodeUtil {
             throw new IllegalArgumentException("orderId không được để trống");
         }
         String sId = (studentId != null && !studentId.isBlank()) ? studentId.trim() : "UNKNOWN";
-        String booksStr = (bookList != null && !bookList.isEmpty()) ? String.join(";", bookList) : "NONE";
+        String booksStr = formatBooksSummary(bookList);
         return String.format("BORROW|orderId:%d|student:%s|books:%s|time:%d", orderId, sId, booksStr, timestamp);
     }
 
@@ -114,7 +114,7 @@ public final class QrCodeUtil {
             throw new IllegalArgumentException("orderCode không được để trống");
         }
         String sId = (studentId != null && !studentId.isBlank()) ? studentId.trim() : "UNKNOWN";
-        String booksStr = (bookList != null && !bookList.isEmpty()) ? String.join(";", bookList) : "NONE";
+        String booksStr = formatBooksSummary(bookList);
         return String.format("BORROW|orderCode:%s|student:%s|books:%s|time:%d", orderCode.trim(), sId, booksStr, timestamp);
     }
 
@@ -136,7 +136,7 @@ public final class QrCodeUtil {
             throw new IllegalArgumentException("returnTicketId không được để trống");
         }
         String appDate = (appointmentDate != null && !appointmentDate.isBlank()) ? appointmentDate.trim() : "N/A";
-        String booksStr = (bookList != null && !bookList.isEmpty()) ? String.join(";", bookList) : "NONE";
+        String booksStr = formatBooksSummary(bookList);
         return String.format("RETURN_TICKET|ticketId:%s|date:%s|books:%s|time:%d", returnTicketId.trim(), appDate, booksStr, timestamp);
     }
 
@@ -147,7 +147,7 @@ public final class QrCodeUtil {
         if (returnTicketId == null || returnTicketId.isBlank()) {
             throw new IllegalArgumentException("returnTicketId không được để trống");
         }
-        String booksStr = (bookList != null && !bookList.isEmpty()) ? String.join(";", bookList) : "NONE";
+        String booksStr = formatBooksSummary(bookList);
         return String.format("RETURN|returnTicketId:%s|books:%s|time:%d", returnTicketId.trim(), booksStr, timestamp);
     }
 
@@ -161,17 +161,29 @@ public final class QrCodeUtil {
         return String.format("RETURN|%d|%s|%d", orderId, studentId.trim(), timestamp);
     }
 
+    private static String formatBooksSummary(List<String> bookList) {
+        if (bookList == null || bookList.isEmpty()) {
+            return "NONE";
+        }
+        return String.valueOf(bookList.size());
+    }
+
     /*
-     * Tạo BitMatrix từ nội dung văn bản.
+     * Tạo BitMatrix từ nội dung văn bản (tự hạ mức sửa lỗi từ M xuống L nếu nội dung dài).
      */
     private static BitMatrix createBitMatrix(String content, int width, int height) throws WriterException {
+        QRCodeWriter writer = new QRCodeWriter();
         Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
         hints.put(EncodeHintType.CHARACTER_SET, StandardCharsets.UTF_8.name());
         hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
         hints.put(EncodeHintType.MARGIN, 2);
 
-        QRCodeWriter writer = new QRCodeWriter();
-        return writer.encode(content, BarcodeFormat.QR_CODE, width, height, hints);
+        try {
+            return writer.encode(content, BarcodeFormat.QR_CODE, width, height, hints);
+        } catch (WriterException ex) {
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.L);
+            return writer.encode(content, BarcodeFormat.QR_CODE, width, height, hints);
+        }
     }
 
     /*

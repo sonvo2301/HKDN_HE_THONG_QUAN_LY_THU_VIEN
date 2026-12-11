@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle,
@@ -41,7 +41,8 @@ ChartJS.register(
  */
 export default function DashboardOverviewPage() {
   const [metrics, setMetrics] = useState(null)
-  const [weeklyActivity, setWeeklyActivity] = useState(null)
+  const [activityOrders, setActivityOrders] = useState([])
+  const [activityPeriod, setActivityPeriod] = useState('week')
   const [categoryShare, setCategoryShare] = useState(null)
   const [recentOrders, setRecentOrders] = useState([])
   const [loading, setLoading] = useState(true)
@@ -49,15 +50,15 @@ export default function DashboardOverviewPage() {
   useEffect(() => {
     async function loadDashboardData() {
       try {
-        const [metricData, activityData, shareData, ordersData] = await Promise.all([
+        const [metricData, ordersForChart, shareData, ordersData] = await Promise.all([
           statsApi.getMetrics(),
-          statsApi.getWeeklyActivity(),
+          statsApi.getActivityOrders(),
           statsApi.getCategoryShare(),
           statsApi.getRecentOrders(),
         ])
 
         setMetrics(metricData)
-        setWeeklyActivity(activityData)
+        setActivityOrders(ordersForChart)
         setCategoryShare(shareData)
         setRecentOrders(ordersData)
       } catch (error) {
@@ -70,19 +71,30 @@ export default function DashboardOverviewPage() {
     loadDashboardData()
   }, [])
 
-  /* Cấu hình dữ liệu cho biểu đồ cột mượn trả sách theo tuần */
+  const activityChart = useMemo(
+    () => statsApi.buildActivityChartData(activityOrders, activityPeriod),
+    [activityOrders, activityPeriod]
+  )
+
+  const periodTitles = {
+    week: 'Lưu lượng mượn và trả sách theo tuần',
+    month: 'Lưu lượng mượn và trả sách theo tháng',
+    year: 'Lưu lượng mượn và trả sách theo năm',
+  }
+
+  /* Cấu hình dữ liệu cho biểu đồ cột mượn trả sách */
   const barChartData = {
-    labels: weeklyActivity?.labels || ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'],
+    labels: activityChart.labels,
     datasets: [
       {
         label: 'Sách mượn',
-        data: weeklyActivity?.borrowed || [0, 0, 0, 0, 0, 0, 0],
+        data: activityChart.borrowed,
         backgroundColor: '#2563eb',
         borderRadius: 6,
       },
       {
         label: 'Sách trả',
-        data: weeklyActivity?.returned || [0, 0, 0, 0, 0, 0, 0],
+        data: activityChart.returned,
         backgroundColor: '#93c5fd',
         borderRadius: 6,
       },
@@ -104,11 +116,11 @@ export default function DashboardOverviewPage() {
     scales: {
       y: {
         beginAtZero: true,
-        ticks: { font: { size: 10 } },
+        ticks: { precision: 0, font: { size: 10 } },
         grid: { color: '#f3f4f6' },
       },
       x: {
-        ticks: { font: { size: 10 } },
+        ticks: { autoSkip: true, maxRotation: 0, font: { size: 10 } },
         grid: { display: false },
       },
     },
@@ -188,10 +200,26 @@ export default function DashboardOverviewPage() {
       {/* Khu vực 2 biểu đồ Chart.js */}
       <section className="dashboard-grid" style={{ marginTop: '16px' }} aria-label="Biểu đồ thống kê">
         <div className="panel">
-          <div className="panel__header">
+          <div className="panel__header" style={{ flexWrap: 'wrap', gap: '10px' }}>
             <div>
-              <h2>Lưu lượng mượn và trả sách theo tuần</h2>
-              <p>Thống kê số lượng sách giao và nhận theo từng ngày trong tuần</p>
+              <h2>{periodTitles[activityPeriod]}</h2>
+              <p>{activityChart.rangeLabel}</p>
+            </div>
+            <div className="view-switch" role="group" aria-label="Bộ lọc thời gian biểu đồ">
+              {[
+                { id: 'week', label: 'Tuần' },
+                { id: 'month', label: 'Tháng' },
+                { id: 'year', label: 'Năm' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`view-switch__btn ${activityPeriod === opt.id ? 'view-switch__btn--active' : ''}`}
+                  onClick={() => setActivityPeriod(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
           <div className="chart">
@@ -217,7 +245,7 @@ export default function DashboardOverviewPage() {
         <div className="panel__header">
           <div>
             <h2>Đơn mượn cần tiếp nhận & chuẩn bị sách</h2>
-            <p>Danh sách các đơn sinh viên hẹn nhận sách hôm nay</p>
+            <p>Danh sách các đơn mượn mới đang chờ thủ thư gom sách từ kệ</p>
           </div>
           <Link to="/orders" className="text-button" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             Xem toàn bộ <ArrowRight size={14} />
@@ -225,31 +253,42 @@ export default function DashboardOverviewPage() {
         </div>
 
         <div className="table-wrap">
-          <table>
+          <table className="order-list-table" style={{ width: '100%', tableLayout: 'fixed' }}>
             <thead>
               <tr>
-                <th>MÃ ĐƠN</th>
-                <th>SINH VIÊN</th>
-                <th>TÀI LIỆU</th>
-                <th>KHUNG GIỜ NHẬN</th>
-                <th>TRẠNG THÁI</th>
+                <th style={{ width: '16%' }}>MÃ ĐƠN</th>
+                <th style={{ width: '18%' }}>SINH VIÊN</th>
+                <th style={{ width: '34%' }}>TÀI LIỆU</th>
+                <th style={{ width: '19%' }}>KHUNG GIỜ NHẬN</th>
+                <th style={{ width: '13%', textAlign: 'center' }}>TRẠNG THÁI</th>
               </tr>
             </thead>
             <tbody>
               {recentOrders.length === 0 ? (
                 <tr>
                   <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                    Chưa có đơn mượn nào trong hệ thống.
+                    Hiện tại chưa có đơn mượn nào cần soạn.
                   </td>
                 </tr>
               ) : (
                 recentOrders.map((order) => (
                   <tr key={order.id}>
-                    <td><strong>{order.id}</strong></td>
+                    <td style={{ whiteSpace: 'nowrap' }}><strong>{order.id}</strong></td>
                     <td>{order.student}</td>
-                    <td>{order.bookTitle}</td>
-                    <td>{order.pickupTime}</td>
+                    <td title={order.bookTitle} style={{ wordBreak: 'break-word', lineHeight: 1.45 }}>
+                      {order.bookTitle}
+                    </td>
                     <td>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                        {order.pickupDate || 'Trong ngày'}
+                      </div>
+                      {order.pickupShift && (
+                        <div style={{ fontSize: '11px', color: '#b45309', marginTop: '2px', fontWeight: 600 }}>
+                          {order.pickupShift}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                       <span className={`status ${order.statusClass}`}>
                         {order.status}
                       </span>

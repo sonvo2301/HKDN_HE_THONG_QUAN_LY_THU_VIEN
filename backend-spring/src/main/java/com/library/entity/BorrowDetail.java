@@ -2,6 +2,7 @@ package com.library.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.library.enums.BookCondition;
 import com.library.enums.BorrowDetailStatus;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
@@ -59,6 +60,14 @@ public class BorrowDetail {
     @Builder.Default
     private BorrowDetailStatus status = BorrowDetailStatus.BORROWING;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "borrow_condition", length = 30)
+    @Builder.Default
+    private BookCondition borrowCondition = BookCondition.NORMAL;
+
+    @Column(name = "borrow_condition_note", columnDefinition = "NVARCHAR(500)")
+    private String borrowConditionNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -75,6 +84,13 @@ public class BorrowDetail {
         if (this.status == null) {
             this.status = BorrowDetailStatus.BORROWING;
         }
+        if (this.borrowCondition == null) {
+            this.borrowCondition = BookCondition.NORMAL;
+        }
+    }
+
+    public BookCondition getBorrowCondition() {
+        return borrowCondition != null ? borrowCondition : BookCondition.NORMAL;
     }
 
     @PreUpdate

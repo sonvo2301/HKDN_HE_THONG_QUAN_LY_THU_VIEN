@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   Search,
   Check,
   X,
@@ -1242,46 +1244,76 @@ export default function DesktopApp() {
         </aside>
       )}
 
-      {/* Toast thông báo Desktop cao cấp (Impeccable Floating Toast) */}
-      {toastMessage && (
-        <aside
-          role="status"
-          aria-live="polite"
-          className={`fixed top-20 z-[60] animate-in fade-in slide-in-from-top-3 duration-200 select-none ${
-            isCartOpen
-              ? 'right-0 w-full max-w-xl px-4 sm:px-5'
-              : 'right-6 w-[calc(100%-3rem)] max-w-md'
-          }`}
-        >
-          <div className="relative overflow-hidden rounded-2xl bg-slate-900/95 text-white p-3.5 pl-4 pr-4 shadow-2xl shadow-slate-950/40 border border-slate-700/80 backdrop-blur-md ring-1 ring-white/10 flex items-center gap-3">
-            {/* Thanh vạch phát sáng đỉnh */}
-            <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-teal-400 via-emerald-400 to-teal-400" />
+      {/* Toast thông báo Desktop cao cấp — render qua Portal trên tất cả modal */}
+      {toastMessage &&
+        createPortal(
+          (() => {
+            const isErrorToast =
+              /(lỗi|không thể|chặn|vui lòng|vượt quá|bắt buộc|sai|hết ca|đã có trong|exception)/i.test(
+                toastMessage
+              );
+            return (
+              <aside
+                role="status"
+                aria-live="polite"
+                className={`fixed top-5 z-[10050] animate-in fade-in slide-in-from-top-3 duration-200 select-none ${
+                  isCartOpen
+                    ? 'right-0 w-full max-w-xl px-4 sm:px-5'
+                    : 'right-6 w-[calc(100%-3rem)] max-w-md'
+                }`}
+              >
+                <div className="relative overflow-hidden rounded-2xl bg-slate-900/95 text-white p-3.5 pl-4 pr-4 shadow-2xl shadow-slate-950/40 border border-slate-700/80 backdrop-blur-md ring-1 ring-white/10 flex items-start gap-3">
+                  {/* Thanh vạch phát sáng đỉnh */}
+                  <div
+                    className={`absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r ${
+                      isErrorToast
+                        ? 'from-rose-400 via-amber-400 to-rose-400'
+                        : 'from-teal-400 via-emerald-400 to-teal-400'
+                    }`}
+                  />
 
-            {/* Icon nhận diện thành công */}
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-400/30 flex items-center justify-center shrink-0">
-              <Check className="w-4.5 h-4.5 stroke-[2.2]" />
-            </div>
+                  {/* Icon nhận diện trạng thái */}
+                  <div
+                    className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${
+                      isErrorToast
+                        ? 'bg-rose-500/20 text-rose-400 border-rose-400/30'
+                        : 'bg-emerald-500/20 text-emerald-400 border-emerald-400/30'
+                    }`}
+                  >
+                    {isErrorToast ? (
+                      <AlertTriangle className="w-4 h-4 stroke-[2.2]" />
+                    ) : (
+                      <Check className="w-4.5 h-4.5 stroke-[2.2]" />
+                    )}
+                  </div>
 
-            <div className="min-w-0 flex-1">
-              <span className="text-[10px] font-black uppercase tracking-widest text-teal-300 block">
-                Thư viện UTH
-              </span>
-              <p className="text-xs sm:text-[13px] font-bold text-white leading-snug mt-0.5">
-                {toastMessage}
-              </p>
-            </div>
+                  <div className="min-w-0 flex-1 max-h-[40vh] overflow-y-auto">
+                    <span
+                      className={`text-[10px] font-black uppercase tracking-widest block ${
+                        isErrorToast ? 'text-rose-300' : 'text-teal-300'
+                      }`}
+                    >
+                      {isErrorToast ? 'Cảnh báo · Thư viện UTH' : 'Thư viện UTH'}
+                    </span>
+                    <p className="text-xs sm:text-[13px] font-bold text-white leading-snug mt-0.5 break-words">
+                      {toastMessage}
+                    </p>
+                  </div>
 
-            <button
-              type="button"
-              onClick={() => setToastMessage('')}
-              className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-              title="Đóng thông báo"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </aside>
-      )}
+                  <button
+                    type="button"
+                    onClick={() => setToastMessage('')}
+                    className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                    title="Đóng thông báo"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </aside>
+            );
+          })(),
+          document.body
+        )}
     </StudentLayout>
   );
 }

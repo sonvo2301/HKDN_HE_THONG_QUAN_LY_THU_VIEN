@@ -8,6 +8,7 @@ import {
   LogOut,
   QrCode,
   ReceiptText,
+  RotateCcw,
   Users,
   X,
 } from 'lucide-react'
@@ -15,7 +16,8 @@ import {
 const navItems = [
   { to: '/dashboard', label: 'Tổng quan', icon: LayoutDashboard },
   { to: '/inventory', label: 'Kho sách', icon: Boxes },
-  { to: '/orders', label: 'Luồng đơn', icon: ClipboardList },
+  { to: '/orders', label: 'Luồng đơn mượn', icon: ClipboardList },
+  { to: '/returns', label: 'Luồng đơn trả', icon: RotateCcw },
   { to: '/scan-station', label: 'Trạm quét QR', icon: QrCode },
   { to: '/fines', label: 'Tiền phạt', icon: ReceiptText },
   { to: '/users', label: 'Người dùng', icon: Users },

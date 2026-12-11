@@ -192,9 +192,19 @@ public class ReturnService {
 
         ReturnTicket savedTicket = returnTicketRepository.save(ticket);
 
-        // 7. Sinh mã QR Base64 cho phiếu hẹn trả
-        String qrBase64 = "data:image/png;base64," +
-                qrService.generateReturnQrBase64(savedTicket.getTicketCode(), bookTitles);
+        // 7. Sinh mã QR Base64 cho phiếu hẹn trả (fallback sang ticketCode ngắn gọn nếu lỗi)
+        String qrBase64 = null;
+        try {
+            qrBase64 = "data:image/png;base64," +
+                    qrService.generateReturnQrBase64(savedTicket.getTicketCode(), bookTitles);
+        } catch (Exception ex) {
+            try {
+                qrBase64 = "data:image/png;base64," +
+                        qrService.generateQrBase64FromContent(savedTicket.getTicketCode());
+            } catch (Exception ignored) {
+                qrBase64 = null;
+            }
+        }
 
         Map<String, Object> responseData = new LinkedHashMap<>();
         responseData.put("ticketId", savedTicket.getId());
@@ -320,12 +330,19 @@ public class ReturnService {
             );
 
             ReturnItemInspection inspection = inspectionMap.get(bd.getId());
+            BookCondition borrowCondition = bd.getBorrowCondition();
             BookCondition condition = (inspection != null && inspection.getBookCondition() != null)
                     ? inspection.getBookCondition()
-                    : BookCondition.NORMAL;
+                    : borrowCondition;
+            if (condition.getSeverityRank() < borrowCondition.getSeverityRank()) {
+                throw new BadRequestException(String.format(
+                        "Tình trạng sách '%s' lúc trả không thể tốt hơn tình trạng ban đầu lúc mượn",
+                        book.getTitle()
+                ));
+            }
             BigDecimal damageFee = (inspection != null && inspection.getDamageFee() != null)
                     ? inspection.getDamageFee()
-                    : BigDecimal.ZERO;
+                    : BookCondition.calculateDefaultDamageFee(borrowCondition, condition);
             if (damageFee.compareTo(BigDecimal.ZERO) < 0) {
                 throw new BadRequestException("Phụ thu hư hại không được âm");
             }
@@ -378,10 +395,12 @@ public class ReturnService {
         BigDecimal grandTotalFine = totalLateFee.add(totalDamageFee);
         Fine createdFine = null;
         if (grandTotalFine.compareTo(BigDecimal.ZERO) > 0) {
-            boolean paidAtCounter = paymentMethod != null
-                    && ("CASH".equalsIgnoreCase(paymentMethod.trim()) || "TRANSFER".equalsIgnoreCase(paymentMethod.trim()));
-            FineStatus initialFineStatus = paidAtCounter ? FineStatus.PAID : FineStatus.UNPAID;
-            PaymentMethod resolvedMethod = paidAtCounter ? PaymentMethod.valueOf(paymentMethod.trim().toUpperCase()) : null;
+            if (paymentMethod == null || paymentMethod.isBlank()
+                    || (!"CASH".equalsIgnoreCase(paymentMethod.trim())
+                        && !"TRANSFER".equalsIgnoreCase(paymentMethod.trim()))) {
+                throw new BadRequestException("Vui lòng chọn hình thức thanh toán phí phạt: Tiền mặt (CASH) hoặc Chuyển khoản (TRANSFER)");
+            }
+            PaymentMethod resolvedMethod = PaymentMethod.valueOf(paymentMethod.trim().toUpperCase());
 
             Fine fine = Fine.builder()
                     .fineCode(generateFineCode())
@@ -391,9 +410,9 @@ public class ReturnService {
                     .lateFee(totalLateFee)
                     .damageFee(totalDamageFee)
                     .totalAmount(grandTotalFine)
-                    .status(initialFineStatus)
+                    .status(FineStatus.PAID)
                     .paymentMethod(resolvedMethod)
-                    .paymentDate(paidAtCounter ? now : null)
+                    .paymentDate(now)
                     .note("Phát sinh khi đối soát phiếu trả " + ticket.getTicketCode())
                     .build();
             createdFine = fineRepository.save(fine);
@@ -417,6 +436,12 @@ public class ReturnService {
         }
 
         messagingTemplate.convertAndSend("/topic/scan-station", Map.of(
+                "event", "RETURN_COMPLETED",
+                "ticketCode", ticket.getTicketCode(),
+                "returnCampus", requiredCampus,
+                "totalFineAmount", grandTotalFine
+        ));
+        messagingTemplate.convertAndSend("/topic/orders", Map.of(
                 "event", "RETURN_COMPLETED",
                 "ticketCode", ticket.getTicketCode(),
                 "returnCampus", requiredCampus,
@@ -461,8 +486,10 @@ public class ReturnService {
      */
     @Transactional(readOnly = true)
     public ReturnTicket getReturnTicketByCode(String ticketCode) {
-        return returnTicketRepository.findByTicketCode(ticketCode.trim())
+        ReturnTicket ticket = returnTicketRepository.findByTicketCode(ticketCode.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu hẹn trả", "ticketCode", ticketCode));
+        initializeTicketAssociations(ticket);
+        return ticket;
     }
 
     /**
@@ -496,6 +523,10 @@ public class ReturnService {
         ticket.setStatus(ReturnTicketStatus.CANCELLED);
         ReturnTicket saved = returnTicketRepository.save(ticket);
         initializeTicketAssociations(saved);
+        messagingTemplate.convertAndSend("/topic/orders", Map.of(
+                "event", "RETURN_CANCELLED",
+                "ticketCode", saved.getTicketCode()
+        ));
         return saved;
     }
 
