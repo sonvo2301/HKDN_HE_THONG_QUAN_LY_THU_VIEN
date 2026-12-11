@@ -5,12 +5,14 @@ import com.library.common.exception.ResourceNotFoundException;
 import com.library.entity.Book;
 import com.library.entity.BorrowDetail;
 import com.library.entity.BorrowOrder;
+import com.library.entity.Fine;
 import com.library.entity.User;
 import com.library.enums.BookCondition;
 import com.library.enums.BorrowDetailStatus;
 import com.library.enums.BorrowOrderStatus;
 import com.library.enums.CampusCode;
 import com.library.enums.FineStatus;
+import com.library.enums.PaymentMethod;
 import com.library.enums.Role;
 import com.library.repository.BorrowDetailRepository;
 import com.library.repository.BorrowOrderRepository;
@@ -25,6 +27,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -110,6 +113,20 @@ public class BorrowService {
         if (fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID)) {
             throw new BadRequestException(
                     "Bạn đang có khoản phạt chưa thanh toán. Vui lòng hoàn tất nộp phạt trước khi mượn sách mới");
+        }
+
+        // 1b. Chặn đặt mượn mới nếu đang có ít nhất 1 cuốn sách quá hạn chưa đóng phạt (hoặc quá 24h sau khi đóng phạt mà chưa gia hạn/trả)
+        LocalDateTime now = LocalDateTime.now();
+        List<BorrowDetail> blockingOverdue = findActivelyOverdueDetails(currentUser.getId(), now);
+        if (!blockingOverdue.isEmpty()) {
+            BigDecimal estimatedFine = blockingOverdue.stream()
+                    .map(bd -> ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(bd.calculateUnpaidOverdueDays(now))))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            throw new BadRequestException(String.format(
+                    "Bạn đang có %d cuốn sách quá hạn (tạm tính %,d đ). Chức năng tạo đơn mượn mới bị tạm khóa cho tới khi bạn thanh toán phạt qua mã QR và gia hạn hoặc hoàn trả sách trong vòng 24 giờ.",
+                    blockingOverdue.size(),
+                    estimatedFine.longValue()
+            ));
         }
 
         // 2. Kiểm tra ngày hẹn lấy sách hợp lệ (từ hôm nay đến tối đa 7 ngày tới) và khung giờ tiếp nhận
@@ -229,7 +246,122 @@ public class BorrowService {
     }
 
     /**
-     * Gia hạn sách trực tuyến (+7 ngày, tối đa 2 lần khi sách chưa quá hạn)
+     * Tìm các cuốn sách đang mượn đã quá hạn và chưa nằm trong cửa sổ ân hạn 24h sau khi đóng phạt.
+     */
+    public List<BorrowDetail> findActivelyOverdueDetails(Long userId, LocalDateTime now) {
+        if (userId == null) return List.of();
+        LocalDateTime checkTime = (now != null) ? now : LocalDateTime.now();
+        return borrowDetailRepository.findByBorrowOrderUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(bd -> bd.getBorrowOrder() != null
+                        && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                        && (bd.getStatus() == BorrowDetailStatus.BORROWING || bd.getStatus() == BorrowDetailStatus.OVERDUE)
+                        && bd.isActivelyOverdueBlocking(checkTime))
+                .toList();
+    }
+
+    /**
+     * Xác nhận đóng phạt quá hạn trực tuyến thành công:
+     * Mở cửa sổ ân hạn 24 giờ để sinh viên chủ động gia hạn hoặc trả sách; nếu quá 24h không xử lý sẽ tiếp tục khóa & tính phạt mới.
+     */
+    @Transactional
+    public Map<String, Object> settleOverdueFineOnline(
+            Long userId,
+            List<Long> borrowDetailIds,
+            String paymentTag
+    ) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+        LocalDateTime graceUntil = now.plusHours(24);
+
+        List<BorrowDetail> targets;
+        if (borrowDetailIds == null || borrowDetailIds.isEmpty()) {
+            targets = findActivelyOverdueDetails(userId, now);
+        } else {
+            List<BorrowDetail> loaded = borrowDetailRepository.findAllById(borrowDetailIds);
+            targets = loaded.stream()
+                    .filter(bd -> bd.getBorrowOrder() != null
+                            && bd.getBorrowOrder().getUser() != null
+                            && bd.getBorrowOrder().getUser().getId().equals(userId)
+                            && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                            && bd.isActivelyOverdueBlocking(now))
+                    .toList();
+        }
+
+        if (targets.isEmpty()) {
+            throw new BadRequestException("Không có khoản phạt quá hạn nào cần thanh toán hoặc đã được xử lý trước đó");
+        }
+
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        List<String> fineCodes = new ArrayList<>();
+        List<Long> settledIds = new ArrayList<>();
+
+        for (BorrowDetail bd : targets) {
+            int unpaidDays = bd.calculateUnpaidOverdueDays(now);
+            if (unpaidDays <= 0) continue;
+
+            BigDecimal lateFee = ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(unpaidDays));
+            totalAmount = totalAmount.add(lateFee);
+            settledIds.add(bd.getId());
+
+            bd.setOverdueFinePaidAt(now);
+            bd.setOverdueGraceUntil(graceUntil);
+            bd.setFinePaidUntilDate(today);
+            borrowDetailRepository.save(bd);
+
+            Optional<Fine> existingUnpaid = fineRepository.findByBorrowDetailIdAndStatus(bd.getId(), FineStatus.UNPAID);
+            if (existingUnpaid.isPresent()) {
+                Fine f = existingUnpaid.get();
+                f.setOverdueDays(unpaidDays);
+                f.setLateFee(lateFee);
+                f.setTotalAmount(lateFee.add(f.getDamageFee() != null ? f.getDamageFee() : BigDecimal.ZERO));
+                f.setStatus(FineStatus.PAID);
+                f.setPaymentMethod(PaymentMethod.TRANSFER);
+                f.setPaymentDate(now);
+                f.setNote(paymentTag);
+                fineRepository.save(f);
+                fineCodes.add(f.getFineCode());
+            } else {
+                String fineCode = generateOnlineFineCode();
+                Fine f = Fine.builder()
+                        .fineCode(fineCode)
+                        .user(bd.getBorrowOrder().getUser())
+                        .borrowDetail(bd)
+                        .overdueDays(unpaidDays)
+                        .lateFee(lateFee)
+                        .damageFee(BigDecimal.ZERO)
+                        .totalAmount(lateFee)
+                        .status(FineStatus.PAID)
+                        .paymentMethod(PaymentMethod.TRANSFER)
+                        .paymentDate(now)
+                        .note(paymentTag + " · Ân hạn gia hạn/trả sách đến " + graceUntil.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
+                        .build();
+                fineRepository.save(f);
+                fineCodes.add(fineCode);
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("paidAt", now);
+        result.put("graceUntil", graceUntil);
+        result.put("totalAmount", totalAmount);
+        result.put("fineCodes", fineCodes);
+        result.put("settledBorrowDetailIds", settledIds);
+        return result;
+    }
+
+    private String generateOnlineFineCode() {
+        String datePart = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        for (int i = 0; i < 10; i++) {
+            String candidate = "FN-QR-" + datePart + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+            if (!fineRepository.existsByFineCode(candidate)) {
+                return candidate;
+            }
+        }
+        return "FN-QR-" + System.currentTimeMillis();
+    }
+
+    /**
+     * Gia hạn sách trực tuyến (+7 ngày, tối đa 2 lần; chặn toàn bộ nếu còn sách quá hạn chưa đóng phạt)
      */
     @Transactional
     public Map<String, Object> renewBorrowedBook(Long borrowDetailId, User currentUser) {
@@ -240,14 +372,33 @@ public class BorrowService {
             throw new BadRequestException("Bạn không có quyền gia hạn cuốn sách của người khác");
         }
 
-        if (detail.getStatus() != BorrowDetailStatus.BORROWING) {
-            throw new BadRequestException("Chỉ có thể gia hạn sách đang ở trạng thái Đang mượn (BORROWING)");
+        if (detail.getBorrowOrder().getStatus() != BorrowOrderStatus.BORROWED) {
+            throw new BadRequestException("Chỉ có thể gia hạn sách thuộc đơn đã bàn giao (Đang mượn)");
         }
 
-        LocalDate today = LocalDate.now();
-        if (detail.getDueDate() != null && detail.getDueDate().isBefore(today)) {
+        if (fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID)) {
             throw new BadRequestException(
-                    "Sách đã quá hạn trả, không thể gia hạn trực tuyến. Vui lòng mang sách lên quầy");
+                    "Bạn đang có khoản phạt chưa thanh toán. Toàn bộ tính năng gia hạn bị khóa cho tới khi hoàn tất đóng phạt");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+
+        List<BorrowDetail> blockingOverdue = findActivelyOverdueDetails(currentUser.getId(), now);
+        if (!blockingOverdue.isEmpty()) {
+            throw new BadRequestException(String.format(
+                    "Bạn đang có %d cuốn sách quá hạn chưa đóng phạt. Vui lòng thanh toán phạt qua mã QR trước khi thực hiện gia hạn bất kỳ cuốn sách nào",
+                    blockingOverdue.size()));
+        }
+
+        boolean inGraceWindow = detail.getStatus() == BorrowDetailStatus.OVERDUE && detail.isOverdueGraceActive(now);
+        if (detail.getStatus() != BorrowDetailStatus.BORROWING && !inGraceWindow) {
+            throw new BadRequestException("Chỉ có thể gia hạn sách đang ở trạng thái Đang mượn hoặc đã đóng phạt trong vòng 24 giờ");
+        }
+
+        if (detail.getDueDate() != null && detail.getDueDate().isBefore(today) && !detail.isOverdueGraceActive(now)) {
+            throw new BadRequestException(
+                    "Sách đã quá hạn trả hoặc đã hết 24 giờ ân hạn sau khi đóng phạt. Vui lòng thanh toán phạt qua QR hoặc mang sách lên quầy");
         }
 
         if (detail.getRenewalCount() >= MAX_RENEWAL_COUNT) {
@@ -256,10 +407,17 @@ public class BorrowService {
         }
 
         LocalDate oldDueDate = detail.getDueDate() != null ? detail.getDueDate() : today;
-        LocalDate newDueDate = oldDueDate.plusDays(RENEWAL_EXTENSION_DAYS);
+        // Nếu gia hạn từ sách quá hạn đang trong 24h ân hạn -> tính hạn mới +7 ngày từ hôm nay để hết trạng thái quá hạn
+        LocalDate newDueDate = oldDueDate.isBefore(today)
+                ? today.plusDays(RENEWAL_EXTENSION_DAYS)
+                : oldDueDate.plusDays(RENEWAL_EXTENSION_DAYS);
 
         detail.setDueDate(newDueDate);
         detail.setRenewalCount(detail.getRenewalCount() + 1);
+        detail.setStatus(BorrowDetailStatus.BORROWING);
+        detail.setOverdueFinePaidAt(null);
+        detail.setOverdueGraceUntil(null);
+        detail.setFinePaidUntilDate(null);
         borrowDetailRepository.save(detail);
 
         Map<String, Object> responseData = new LinkedHashMap<>();
@@ -273,10 +431,6 @@ public class BorrowService {
     }
 
     /**
-     * Lấy danh sách các cuốn sách sinh viên đang cầm kèm trạng thái cho phép gia
-     * hạn (canRenew)
-     */
-    /**
      * Lấy danh sách chi tiết sách thuộc các đơn còn hiệu lực (chưa hoàn tất toàn
      * đơn / chưa hủy).
      * Các cuốn đã trả lẻ trong đơn trả một phần vẫn được trả về với status RETURNED
@@ -286,7 +440,15 @@ public class BorrowService {
     public List<Map<String, Object>> getMyActiveLoans(User currentUser) {
         List<BorrowDetail> details = borrowDetailRepository
                 .findByBorrowOrderUserIdOrderByCreatedAtDesc(currentUser.getId());
-        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+        boolean hasUnpaidFine = fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID);
+        boolean hasAnyBlockingOverdue = details.stream()
+                .anyMatch(bd -> bd.getBorrowOrder() != null
+                        && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                        && (bd.getStatus() == BorrowDetailStatus.BORROWING || bd.getStatus() == BorrowDetailStatus.OVERDUE)
+                        && bd.isActivelyOverdueBlocking(now));
+        boolean isBlockedByOverdue = hasUnpaidFine || hasAnyBlockingOverdue;
 
         return details.stream()
                 .filter(bd -> bd.getBorrowOrder() != null
@@ -296,6 +458,18 @@ public class BorrowService {
                     Map<String, Object> item = new LinkedHashMap<>();
                     String pickupCampus = CampusCode.resolveOrDefault(
                             bd.getBorrowOrder().getPickupCampus(), bd.getBorrowOrder().getNote());
+                    boolean isBorrowedOrder = bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED;
+                    int unpaidOverdueDays = isBorrowedOrder ? bd.calculateUnpaidOverdueDays(now) : 0;
+                    BigDecimal unpaidFine = ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(unpaidOverdueDays));
+                    boolean graceActive = isBorrowedOrder && bd.isOverdueByDate(today) && bd.isOverdueGraceActive(now);
+                    boolean graceExpired = isBorrowedOrder && bd.isOverdueByDate(today) && bd.isOverdueGraceExpired(now);
+                    boolean activelyOverdue = unpaidOverdueDays > 0;
+                    boolean canRenew = isBorrowedOrder
+                            && !isBlockedByOverdue
+                            && bd.getRenewalCount() < MAX_RENEWAL_COUNT
+                            && ((bd.getStatus() == BorrowDetailStatus.BORROWING && !bd.isOverdueByDate(today))
+                                    || graceActive);
+
                     item.put("borrowDetailId", bd.getId());
                     item.put("orderCode", bd.getBorrowOrder().getOrderCode());
                     item.put("orderStatus", bd.getBorrowOrder().getStatus().name());
@@ -309,13 +483,18 @@ public class BorrowService {
                     item.put("dueDate", bd.getDueDate());
                     item.put("actualReturnDate", bd.getActualReturnDate());
                     item.put("renewalCount", bd.getRenewalCount());
-                    boolean canRenew = bd.getStatus() == BorrowDetailStatus.BORROWING
-                            && bd.getRenewalCount() < MAX_RENEWAL_COUNT
-                            && (bd.getDueDate() == null || !bd.getDueDate().isBefore(today));
                     item.put("canRenew", canRenew);
                     item.put("status", bd.getStatus().name());
                     item.put("borrowCondition", bd.getBorrowCondition().name());
                     item.put("borrowConditionNote", bd.getBorrowConditionNote());
+                    item.put("unpaidOverdueDays", unpaidOverdueDays);
+                    item.put("fineAmount", unpaidFine);
+                    item.put("overdueFinePaidAt", bd.getOverdueFinePaidAt());
+                    item.put("overdueGraceUntil", bd.getOverdueGraceUntil());
+                    item.put("overdueGraceActive", graceActive);
+                    item.put("overdueGraceExpired", graceExpired);
+                    item.put("activelyOverdue", activelyOverdue);
+                    item.put("blockedByOverdue", isBlockedByOverdue);
                     return item;
                 })
                 .toList();
@@ -383,6 +562,7 @@ public class BorrowService {
         }
 
         order.setStatus(BorrowOrderStatus.CANCELLED);
+        order.setCancelledAt(LocalDateTime.now());
         BorrowOrder saved = borrowOrderRepository.save(order);
         initializeOrderAssociations(saved);
         return saved;
@@ -466,6 +646,7 @@ public class BorrowService {
                     detail.setStatus(BorrowDetailStatus.RETURNED);
                 }
             }
+            order.setCancelledAt(LocalDateTime.now());
         } else if (status == BorrowOrderStatus.BORROWED && previousStatus != BorrowOrderStatus.BORROWED) {
             order.setActualPickupDate(LocalDateTime.now());
             LocalDate dueDate = calculateStandardDueDate(LocalDate.now());

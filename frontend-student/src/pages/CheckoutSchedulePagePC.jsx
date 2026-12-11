@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import borrowApi, { MAX_BOOKS_PER_STUDENT } from '../services/borrowApi';
 import bookApi from '../services/bookApi';
+import OverdueFineQrModal from '../components/common/OverdueFineQrModal';
 import {
   UTH_CAMPUSES,
   PICKUP_TIME_SLOTS,
@@ -66,6 +67,13 @@ export default function CheckoutSchedulePagePC({
   const [studentNote, setStudentNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [overdueBlock, setOverdueBlock] = useState({
+    blocked: false,
+    reason: '',
+    overdueDetailIds: [],
+    totalFine: 0,
+  });
+  const [isFineQrOpen, setIsFineQrOpen] = useState(false);
 
   const campuses = UTH_CAMPUSES;
 
@@ -205,6 +213,22 @@ export default function CheckoutSchedulePagePC({
           }
         })
         .catch(() => {});
+      borrowApi
+        .checkStudentBorrowEligibility({ addingCount: 0 })
+        .then((elig) => {
+          if (cancelled || !elig) return;
+          if (elig.blockedByOverdue) {
+            setOverdueBlock({
+              blocked: true,
+              reason: elig.reason || '',
+              overdueDetailIds: (elig.overdueLoans || []).map((l) => l.borrowDetailId || l.id).filter(Boolean),
+              totalFine: Number(elig.totalOverdueFine || 0),
+            });
+          } else {
+            setOverdueBlock({ blocked: false, reason: '', overdueDetailIds: [], totalFine: 0 });
+          }
+        })
+        .catch(() => {});
     };
     refreshActiveCount();
     window.addEventListener('uth-orders-changed', refreshActiveCount);
@@ -299,6 +323,13 @@ export default function CheckoutSchedulePagePC({
   const handleConfirmOrder = async (e) => {
     e.preventDefault();
     if (cartItems.length === 0) return;
+    if (overdueBlock.blocked) {
+      setErrorMessage(
+        overdueBlock.reason ||
+          'Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng thanh toán phạt qua mã QR trước khi tạo đơn mượn mới!'
+      );
+      return;
+    }
     if (selectedBooks.length === 0) {
       setErrorMessage('Vui lòng tích chọn ít nhất 1 cuốn sách có tồn kho tại cơ sở đã chọn để tạo đơn mượn!');
       return;
@@ -921,6 +952,31 @@ export default function CheckoutSchedulePagePC({
               </p>
             </div>
 
+            {/* Cảnh báo khóa tạo đơn mới khi đang có sách quá hạn / nợ phạt */}
+            {overdueBlock.blocked && (
+              <div className="p-3.5 bg-rose-50 rounded-2xl border border-rose-300 text-xs text-rose-900 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-rose-950">Chức năng đặt mượn mới đang bị khóa</p>
+                    <p className="text-[11px] leading-relaxed">{overdueBlock.reason}</p>
+                  </div>
+                </div>
+                {overdueBlock.overdueDetailIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsFineQrOpen(true)}
+                    className="w-full py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span>
+                      Quét QR đóng phạt ngay ({overdueBlock.totalFine.toLocaleString('vi-VN')}đ)
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Thông báo lỗi nghiệp vụ BR01 nếu có */}
             {errorMessage && (
               <div className="p-3.5 bg-rose-50 rounded-2xl border border-rose-200 text-xs text-rose-800 space-y-1 animate-in fade-in duration-200">
@@ -940,6 +996,7 @@ export default function CheckoutSchedulePagePC({
                 type="submit"
                 disabled={
                   isSubmitting ||
+                  overdueBlock.blocked ||
                   selectedBooks.length === 0 ||
                   isQuotaExceeded ||
                   noSlotAvailableForDate ||
@@ -975,6 +1032,13 @@ export default function CheckoutSchedulePagePC({
           </div>
         </div>
       </form>
+
+      <OverdueFineQrModal
+        isOpen={isFineQrOpen}
+        borrowDetailIds={overdueBlock.overdueDetailIds}
+        onClose={() => setIsFineQrOpen(false)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

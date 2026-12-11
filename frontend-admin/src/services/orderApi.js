@@ -76,7 +76,11 @@ function mapBorrowOrderToCard(order) {
     notes: order.note || '',
     items,
     books: items,
-    createdAt: order.createdAt
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt || '',
+    cancelledAt:
+      order.cancelledAt ||
+      (order.status === 'CANCELLED' ? order.updatedAt || order.createdAt || '' : '')
   }
 }
 

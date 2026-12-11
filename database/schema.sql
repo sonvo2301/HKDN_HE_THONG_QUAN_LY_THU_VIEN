@@ -84,6 +84,7 @@ CREATE TABLE dbo.borrow_orders (
     user_id BIGINT NOT NULL,
     pickup_date DATE NOT NULL,
     actual_pickup_date DATETIME NULL,
+    cancelled_at DATETIME NULL,
     pickup_campus VARCHAR(10) NOT NULL CONSTRAINT df_borrow_order_pickup_campus DEFAULT 'CS1'
         CONSTRAINT chk_borrow_order_pickup_campus CHECK (pickup_campus IN ('CS1', 'CS2', 'CS3')),
     status VARCHAR(30) NOT NULL CONSTRAINT df_borrow_order_status DEFAULT 'NEW' 
@@ -113,6 +114,9 @@ CREATE TABLE dbo.borrow_details (
     borrow_condition VARCHAR(30) NOT NULL CONSTRAINT df_borrow_detail_condition DEFAULT 'NORMAL'
         CONSTRAINT chk_borrow_detail_condition CHECK (borrow_condition IN ('NORMAL', 'TORN_COVER', 'DIRTY_PAGE', 'WATER_DAMAGED')),
     borrow_condition_note NVARCHAR(500) NULL,
+    overdue_fine_paid_at DATETIME NULL,
+    overdue_grace_until DATETIME NULL,
+    fine_paid_until_date DATE NULL,
     created_at DATETIME NOT NULL CONSTRAINT df_borrow_detail_created_at DEFAULT GETDATE(),
     updated_at DATETIME NULL,
     CONSTRAINT fk_borrow_detail_order FOREIGN KEY (borrow_order_id) REFERENCES dbo.borrow_orders (id) ON DELETE CASCADE,

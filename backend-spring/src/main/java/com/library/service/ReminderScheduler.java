@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -167,12 +166,26 @@ public class ReminderScheduler {
     */
     public int processOverdueBooks(LocalDate today) {
         try {
-            List<BorrowDetail> overdueList = borrowDetailRepository.findByStatusAndDueDateBefore(
+            LocalDateTime now = LocalDateTime.now();
+            List<BorrowDetail> newlyOverdue = borrowDetailRepository.findByStatusAndDueDateBefore(
                     BorrowDetailStatus.BORROWING, today).stream()
                     .filter(d -> d.getBorrowOrder() != null
                             && d.getBorrowOrder().getUser() != null
-                            && d.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED)
+                            && d.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                            && !d.isOverdueGraceActive(now))
                     .toList();
+
+            List<BorrowDetail> expiredGraceList = borrowDetailRepository.findExpiredOverdueGraceDetails(
+                    BorrowOrderStatus.BORROWED,
+                    List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
+                    today,
+                    now
+            );
+
+            Map<Long, BorrowDetail> uniqueOverdue = new LinkedHashMap<>();
+            newlyOverdue.forEach(d -> uniqueOverdue.put(d.getId(), d));
+            expiredGraceList.forEach(d -> uniqueOverdue.put(d.getId(), d));
+            List<BorrowDetail> overdueList = new ArrayList<>(uniqueOverdue.values());
 
             if (overdueList.isEmpty()) {
                 log.info("Khong co cuon sach nao bi qua han truoc ngay {}", today);
@@ -200,22 +213,20 @@ public class ReminderScheduler {
                 }
 
                 try {
-                    // Tinh so ngay qua han lon nhat trong danh sach sach
+                    // Tinh so ngay qua han chua thanh toan va tong phat uoc tinh
                     int maxOverdueDays = 1;
+                    long estimatedFine = 0L;
                     LocalDate oldestDueDate = today;
                     for (BorrowDetail d : details) {
-                        if (d.getDueDate() != null) {
-                            int days = (int) ChronoUnit.DAYS.between(d.getDueDate(), today);
-                            if (days > maxOverdueDays) {
-                                maxOverdueDays = days;
-                            }
-                            if (d.getDueDate().isBefore(oldestDueDate)) {
-                                oldestDueDate = d.getDueDate();
-                            }
+                        int unpaidDays = d.calculateUnpaidOverdueDays(now);
+                        if (unpaidDays > maxOverdueDays) {
+                            maxOverdueDays = unpaidDays;
+                        }
+                        estimatedFine += (long) unpaidDays * FINE_PER_DAY;
+                        if (d.getDueDate() != null && d.getDueDate().isBefore(oldestDueDate)) {
+                            oldestDueDate = d.getDueDate();
                         }
                     }
-
-                    long estimatedFine = (long) maxOverdueDays * FINE_PER_DAY * details.size();
 
                     List<EmailTemplateHelper.BookItem> bookItems = details.stream()
                             .map(d -> {
@@ -253,6 +264,41 @@ public class ReminderScheduler {
     }
 
     /*
+      Kiem tra dinh ky moi 5 phut cac sach da dong phat nhung het 24h an han ma chua gia han / tra sach
+      de chuyen ngay sang OVERDUE va tiep tuc khoa muon/gia han.
+    */
+    @Scheduled(fixedDelayString = "${library.schedule.grace-check-ms:300000}")
+    @Transactional
+    public void checkExpiredOverdueGraceWindows() {
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            LocalDate today = now.toLocalDate();
+            List<BorrowDetail> expiredGrace = borrowDetailRepository.findExpiredOverdueGraceDetails(
+                    BorrowOrderStatus.BORROWED,
+                    List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
+                    today,
+                    now
+            );
+            if (expiredGrace == null || expiredGrace.isEmpty()) {
+                return;
+            }
+            List<BorrowDetail> toSave = new ArrayList<>();
+            for (BorrowDetail bd : expiredGrace) {
+                if (bd.getStatus() != BorrowDetailStatus.OVERDUE) {
+                    bd.setStatus(BorrowDetailStatus.OVERDUE);
+                    toSave.add(bd);
+                }
+            }
+            if (!toSave.isEmpty()) {
+                borrowDetailRepository.saveAll(toSave);
+                log.info("Da chuyen {} cuon sach het 24h an han sau dong phat sang trang thai OVERDUE.", toSave.size());
+            }
+        } catch (Exception ex) {
+            log.error("Loi khi kiem tra cua so an han 24h: {}", ex.getMessage());
+        }
+    }
+
+    /*
       Tu dong huy cac don o trang thai READY_FOR_PICKUP qua thoi han quy dinh ma sinh vien khong den nhan.
       Hoan tra so luong sach kha dung vao kho cho nguoi khac muon.
     */
@@ -269,6 +315,7 @@ public class ReminderScheduler {
             int cancelledCount = 0;
             for (BorrowOrder order : expiredOrders) {
                 order.setStatus(BorrowOrderStatus.CANCELLED);
+                order.setCancelledAt(LocalDateTime.now());
                 order.setNote((order.getNote() != null ? order.getNote() + " | " : "") +
                         "Tự động hủy đơn do quá " + pickupExpiryHours + " giờ không đến nhận sách");
 

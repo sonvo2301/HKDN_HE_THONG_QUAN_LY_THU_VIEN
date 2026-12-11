@@ -10,6 +10,7 @@ import lombok.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 /**
  * Thực thể BorrowDetail - Đại diện cho bảng 'borrow_details' trong CSDL SQL Server (SSMS)
@@ -68,6 +69,15 @@ public class BorrowDetail {
     @Column(name = "borrow_condition_note", columnDefinition = "NVARCHAR(500)")
     private String borrowConditionNote;
 
+    @Column(name = "overdue_fine_paid_at")
+    private LocalDateTime overdueFinePaidAt;
+
+    @Column(name = "overdue_grace_until")
+    private LocalDateTime overdueGraceUntil;
+
+    @Column(name = "fine_paid_until_date")
+    private LocalDate finePaidUntilDate;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -91,6 +101,48 @@ public class BorrowDetail {
 
     public BookCondition getBorrowCondition() {
         return borrowCondition != null ? borrowCondition : BookCondition.NORMAL;
+    }
+
+    public boolean isOverdueByDate(LocalDate today) {
+        LocalDate checkDate = (today != null) ? today : LocalDate.now();
+        return this.status != BorrowDetailStatus.RETURNED
+                && this.status != BorrowDetailStatus.LOST
+                && this.dueDate != null
+                && this.dueDate.isBefore(checkDate);
+    }
+
+    public boolean isOverdueGraceActive(LocalDateTime now) {
+        LocalDateTime checkTime = (now != null) ? now : LocalDateTime.now();
+        return this.overdueGraceUntil != null && checkTime.isBefore(this.overdueGraceUntil);
+    }
+
+    public boolean isOverdueGraceExpired(LocalDateTime now) {
+        LocalDateTime checkTime = (now != null) ? now : LocalDateTime.now();
+        return this.overdueGraceUntil != null && !checkTime.isBefore(this.overdueGraceUntil);
+    }
+
+    public int calculateUnpaidOverdueDays(LocalDateTime now) {
+        if (this.status == BorrowDetailStatus.RETURNED
+                || this.status == BorrowDetailStatus.LOST
+                || this.dueDate == null) {
+            return 0;
+        }
+        LocalDateTime checkTime = (now != null) ? now : LocalDateTime.now();
+        LocalDate today = checkTime.toLocalDate();
+        if (!this.dueDate.isBefore(today)) {
+            return 0;
+        }
+        if (isOverdueGraceActive(checkTime)) {
+            return 0;
+        }
+        if (this.finePaidUntilDate != null) {
+            return Math.max(1, (int) ChronoUnit.DAYS.between(this.finePaidUntilDate, today));
+        }
+        return (int) ChronoUnit.DAYS.between(this.dueDate, today);
+    }
+
+    public boolean isActivelyOverdueBlocking(LocalDateTime now) {
+        return calculateUnpaidOverdueDays(now) > 0;
     }
 
     @PreUpdate

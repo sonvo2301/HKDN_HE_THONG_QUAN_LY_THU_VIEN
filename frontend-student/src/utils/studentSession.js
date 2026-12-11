@@ -226,24 +226,50 @@ export function mapLoanFromApi(raw) {
   const daysLeft = Math.round((dueObj.getTime() - today.getTime()) / 86400000);
   const renewCount = raw.renewalCount ?? raw.renewCount ?? 0;
 
+  const overdueGraceUntilIso = toIsoDateTimeString(raw.overdueGraceUntil);
+  const overdueGraceUntilTs = overdueGraceUntilIso ? Date.parse(overdueGraceUntilIso) : 0;
+  const overdueGraceActive =
+    Boolean(raw.overdueGraceActive) &&
+    (!overdueGraceUntilTs || overdueGraceUntilTs > Date.now());
+  const overdueGraceExpired =
+    Boolean(raw.overdueGraceExpired) ||
+    (Boolean(overdueGraceUntilTs) && overdueGraceUntilTs <= Date.now());
+
   let status = 'NORMAL';
   if (raw.status === 'RETURNED') {
     status = 'RETURNED';
   } else if (raw.status === 'LOST') {
     status = 'LOST';
-  } else if (raw.status === 'OVERDUE' || daysLeft < 0) {
+  } else if (overdueGraceActive) {
+    status = 'GRACE_24H';
+  } else if (raw.activelyOverdue || raw.status === 'OVERDUE' || daysLeft < 0) {
     status = 'OVERDUE';
   } else if (daysLeft <= 3) {
     status = 'WARNING';
   }
 
-  const overdueDays = status === 'RETURNED' || status === 'LOST' ? 0 : (daysLeft < 0 ? Math.abs(daysLeft) : 0);
+  const rawUnpaidDays = Number(raw.unpaidOverdueDays);
+  const overdueDays =
+    status === 'RETURNED' || status === 'LOST' || overdueGraceActive
+      ? 0
+      : Number.isFinite(rawUnpaidDays) && rawUnpaidDays >= 0
+      ? rawUnpaidDays
+      : daysLeft < 0
+      ? Math.abs(daysLeft)
+      : 0;
   const totalDurationDays = 45 + renewCount * 7;
   const elapsedDays = Math.max(0, totalDurationDays - Math.max(0, daysLeft));
   const code = raw.documentCode || raw.code || `UTH-BK-${raw.bookId || id}`;
   const actualReturnIso = raw.actualReturnDate ? String(raw.actualReturnDate).slice(0, 10) : null;
   const campusCode = normalizeCampusCode(raw.pickupCampus || raw.campusCode || raw.campus) || 'CS1';
   const campusInfo = getCampusInfo(campusCode);
+
+  const fineAmount =
+    status === 'RETURNED' || status === 'LOST' || overdueGraceActive
+      ? 0
+      : raw.fineAmount !== undefined && raw.fineAmount !== null
+      ? Number(raw.fineAmount) || 0
+      : overdueDays * 5000;
 
   return {
     id,
@@ -265,8 +291,16 @@ export function mapLoanFromApi(raw) {
     elapsedDays,
     renewCount,
     daysLeft,
+    overdueDays,
     status,
-    fineAmount: status === 'RETURNED' ? 0 : (raw.fineAmount ?? overdueDays * 5000),
+    fineAmount,
+    overdueFinePaidAt: toIsoDateTimeString(raw.overdueFinePaidAt),
+    overdueGraceUntil: overdueGraceUntilIso,
+    overdueGraceUntilTs,
+    overdueGraceActive,
+    overdueGraceExpired,
+    activelyOverdue: Boolean(raw.activelyOverdue) || (status === 'OVERDUE' && !overdueGraceActive),
+    blockedByOverdue: Boolean(raw.blockedByOverdue),
     campusCode,
     campus: campusInfo.fullName,
     shelfLocation: raw.shelfLocation || `Khu Giáo trình · ${campusInfo.name}`,
@@ -275,9 +309,9 @@ export function mapLoanFromApi(raw) {
     copyBarcode: raw.copyBarcode || `UTH-BC-${id}`,
     librarian: raw.librarian || 'Thủ thư trực quầy UTH',
     canRenew:
-      status === 'RETURNED' || status === 'LOST'
+      status === 'RETURNED' || status === 'LOST' || raw.blockedByOverdue
         ? false
-        : (raw.canRenew ?? (status !== 'OVERDUE' && renewCount < 2)),
+        : (raw.canRenew ?? ((status !== 'OVERDUE' || overdueGraceActive) && renewCount < 2)),
   };
 }
 

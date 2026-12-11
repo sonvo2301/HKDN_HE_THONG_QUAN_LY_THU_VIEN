@@ -44,6 +44,31 @@ export function extractActiveBorrowedBookIds(loans = []) {
   return ids;
 }
 
+export function isLoanActivelyOverdue(loan) {
+  if (!loan) return false;
+  if (loan.orderStatus !== 'BORROWED') return false;
+  if (loan.status === 'RETURNED' || loan.status === 'LOST') return false;
+  if (loan.overdueGraceActive) {
+    const graceUntilTs = loan.overdueGraceUntil ? Date.parse(String(loan.overdueGraceUntil)) : 0;
+    if (!graceUntilTs || graceUntilTs > Date.now()) {
+      return false;
+    }
+  }
+  if (loan.activelyOverdue === true) return true;
+  if (loan.status === 'OVERDUE') return true;
+  if (loan.dueDate) {
+    const dueStr = String(loan.dueDate).slice(0, 10);
+    const due = new Date(dueStr);
+    const today = new Date();
+    due.setHours(0, 0, 0, 0);
+    today.setHours(0, 0, 0, 0);
+    if (!Number.isNaN(due.getTime()) && due.getTime() < today.getTime()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export const borrowApi = {
   /**
    * Tạo đơn đặt mượn sách trực tuyến mới
@@ -186,10 +211,32 @@ export const borrowApi = {
       );
       return {
         eligible: false,
+        blockedByOverdue: true,
         unpaidFines,
+        overdueLoans: [],
+        totalOverdueFine: totalUnpaid,
         activeBorrowCount,
         remainingQuota,
         reason: `Bạn có ${unpaidFines.length} khoản phạt chưa thanh toán (${totalUnpaid.toLocaleString('vi-VN')} đ). Vui lòng hoàn tất nộp phạt trước khi mượn sách mới (BR01).`,
+      };
+    }
+
+    // Kiểm tra có bất kỳ cuốn sách nào đang quá hạn chưa đóng phạt (hoặc quá 24h sau đóng phạt)
+    const overdueLoans = activeLoans.filter(isLoanActivelyOverdue);
+    if (overdueLoans.length > 0) {
+      const totalOverdueFine = overdueLoans.reduce(
+        (sum, l) => sum + (Number(l.fineAmount ?? 0) || 0),
+        0
+      );
+      return {
+        eligible: false,
+        blockedByOverdue: true,
+        unpaidFines: [],
+        overdueLoans,
+        totalOverdueFine,
+        activeBorrowCount,
+        remainingQuota,
+        reason: `Bạn đang có ${overdueLoans.length} cuốn sách quá hạn${totalOverdueFine > 0 ? ` (tạm tính ${totalOverdueFine.toLocaleString('vi-VN')} đ)` : ''}. Toàn bộ chức năng tạo đơn mượn mới và gia hạn bị khóa cho tới khi bạn đóng phạt qua mã QR và gia hạn hoặc trả sách trong vòng 24 giờ.`,
       };
     }
 
@@ -197,7 +244,10 @@ export const borrowApi = {
     if (activeBorrowCount + addingCount > MAX_BOOKS_PER_STUDENT) {
       return {
         eligible: false,
+        blockedByOverdue: false,
         unpaidFines: [],
+        overdueLoans: [],
+        totalOverdueFine: 0,
         activeBorrowCount,
         remainingQuota,
         reason: `Vượt hạn mức mượn sách tối đa ${MAX_BOOKS_PER_STUDENT} cuốn. Hiện bạn đang giữ ${activeBorrowCount} cuốn, chỉ có thể mượn thêm tối đa ${remainingQuota} cuốn (BR01).`,
@@ -206,7 +256,10 @@ export const borrowApi = {
 
     return {
       eligible: true,
+      blockedByOverdue: false,
       unpaidFines: [],
+      overdueLoans: [],
+      totalOverdueFine: 0,
       activeBorrowCount,
       remainingQuota,
     };

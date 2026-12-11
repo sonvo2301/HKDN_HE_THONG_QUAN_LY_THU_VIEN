@@ -313,7 +313,6 @@ public class ReturnService {
             }
         }
 
-        LocalDate today = LocalDate.now();
         LocalDateTime now = LocalDateTime.now();
         int totalOverdueDays = 0;
         BigDecimal totalLateFee = BigDecimal.ZERO;
@@ -352,11 +351,8 @@ public class ReturnService {
             rd.setDamageFee(damageFee);
             rd.setNote(note);
 
-            // Tính số ngày quá hạn và tiền phạt trễ hạn (5.000đ/ngày)
-            int overdueDays = 0;
-            if (bd.getDueDate() != null && today.isAfter(bd.getDueDate())) {
-                overdueDays = (int) ChronoUnit.DAYS.between(bd.getDueDate(), today);
-            }
+            // Tính số ngày quá hạn và tiền phạt trễ hạn (5.000đ/ngày), tự động trừ phần đã đóng phạt online trong hạn 24h
+            int overdueDays = bd.calculateUnpaidOverdueDays(now);
             BigDecimal lateFee = LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(overdueDays));
 
             totalOverdueDays += overdueDays;
@@ -367,6 +363,7 @@ public class ReturnService {
             boolean isLost = (condition == BookCondition.LOST);
             bd.setStatus(isLost ? BorrowDetailStatus.LOST : BorrowDetailStatus.RETURNED);
             bd.setActualReturnDate(now);
+            bd.setOverdueGraceUntil(null);
 
             bookService.releaseBookToStock(book, isLost, originCampus);
             borrowDetailRepository.save(bd);

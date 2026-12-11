@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
@@ -40,7 +40,8 @@ const RETURN_STAGES = [
     title: 'Chờ nhận trả',
     dotClass: 'kanban-dot--orange',
     dotColor: '#f59e0b',
-    description: 'Sinh viên đã đặt lịch hẹn trả kèm mã QR, chờ đối soát sách tại quầy'
+    description:
+      'Sinh viên đã đặt lịch hẹn trả kèm mã QR (trong vòng 48 giờ), chờ đối soát sách tại quầy'
   },
   {
     id: 'COMPLETED',
@@ -48,6 +49,13 @@ const RETURN_STAGES = [
     dotClass: 'kanban-dot--green',
     dotColor: '#10b981',
     description: 'Đã nhận sách về đúng kho cơ sở và hoàn tất đối soát'
+  },
+  {
+    id: 'EXPIRED_RETURN',
+    title: 'Phiếu trả quá hạn',
+    dotClass: '',
+    dotColor: '#dc2626',
+    description: 'Phiếu hẹn trả đã quá 48 giờ kể từ lúc tạo nhưng chưa hoàn tất trả sách'
   },
   {
     id: 'CANCELLED',
@@ -89,8 +97,10 @@ export default function ReturnWorkflowPage() {
   const [searchKeyword, setSearchKeyword] = useState('')
   const [selectedDate, setSelectedDate] = useState('')
   const [selectedCampus, setSelectedCampus] = useState('ALL')
-  const [statusFilter, setStatusFilter] = useState('ALL')
   const [viewMode, setViewMode] = useState('list')
+  const [highlightedStage, setHighlightedStage] = useState(null)
+  const stageSectionRefs = useRef({})
+  const highlightTimerRef = useRef(null)
 
   const [toastMessage, setToastMessage] = useState(null)
 
@@ -330,8 +340,24 @@ export default function ReturnWorkflowPage() {
     setSearchKeyword('')
     setSelectedDate('')
     setSelectedCampus('ALL')
-    setStatusFilter('ALL')
   }
+
+  function scrollToStage(stageId) {
+    const el = stageSectionRefs.current[stageId]
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+    setHighlightedStage(stageId)
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedStage(null)
+    }, 1800)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    }
+  }, [])
 
   /* Loc client-side bo sung theo tu khoa, ngay, co so */
   const baseFilteredTickets = tickets.filter((t) => {
@@ -348,33 +374,30 @@ export default function ReturnWorkflowPage() {
     return true
   })
 
-  const filteredTickets = baseFilteredTickets.filter((t) => {
-    if (statusFilter === 'ALL') return true
-    if (statusFilter === 'OVERDUE') return t.hasOverdue
-    return t.status === statusFilter
-  })
+  const filteredTickets = baseFilteredTickets
 
-  const pendingTickets = baseFilteredTickets.filter((t) => t.status === 'PENDING_RETURN')
+  const pendingTickets = baseFilteredTickets.filter(
+    (t) => t.status === 'PENDING_RETURN' && !t.isTicketExpired48h
+  )
   const completedTickets = baseFilteredTickets.filter((t) => t.status === 'COMPLETED')
+  const expiredReturnTickets = baseFilteredTickets.filter(
+    (t) => t.status === 'PENDING_RETURN' && t.isTicketExpired48h
+  )
   const cancelledTickets = baseFilteredTickets.filter((t) => t.status === 'CANCELLED')
-  const overdueTickets = baseFilteredTickets.filter((t) => t.hasOverdue)
 
   const stageTicketsMap = {
-    PENDING_RETURN: filteredTickets.filter((t) => t.status === 'PENDING_RETURN'),
-    COMPLETED: filteredTickets.filter((t) => t.status === 'COMPLETED'),
-    CANCELLED: filteredTickets.filter((t) => t.status === 'CANCELLED')
+    PENDING_RETURN: pendingTickets,
+    COMPLETED: completedTickets,
+    EXPIRED_RETURN: expiredReturnTickets,
+    CANCELLED: cancelledTickets
   }
 
-  const visibleStages =
-    statusFilter !== 'ALL' && statusFilter !== 'OVERDUE'
-      ? RETURN_STAGES.filter((s) => s.id === statusFilter)
-      : RETURN_STAGES
+  const visibleStages = RETURN_STAGES
 
   const hasActiveFilter =
     Boolean(searchKeyword.trim()) ||
     Boolean(selectedDate) ||
-    selectedCampus !== 'ALL' ||
-    statusFilter !== 'ALL'
+    selectedCampus !== 'ALL'
 
   function renderStatusBadge(ticket) {
     const stylesByStatus = {
@@ -382,7 +405,12 @@ export default function ReturnWorkflowPage() {
       COMPLETED: { background: '#ecfdf5', color: '#15803d' },
       CANCELLED: { background: '#fef2f2', color: '#b91c1c' }
     }
-    const st = stylesByStatus[ticket.status] || { background: '#eff6ff', color: '#1d4ed8' }
+    const st = ticket.isTicketExpired48h
+      ? { background: '#fef2f2', color: '#dc2626' }
+      : stylesByStatus[ticket.status] || { background: '#eff6ff', color: '#1d4ed8' }
+    const mainLabel = ticket.isTicketExpired48h
+      ? 'Quá hạn >48h'
+      : ticket.statusLabel || ticket.status
 
     return (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
@@ -398,7 +426,7 @@ export default function ReturnWorkflowPage() {
             color: st.color
           }}
         >
-          {ticket.statusLabel || ticket.status}
+          {mainLabel}
         </span>
         {ticket.status === 'PENDING_RETURN' && ticket.hasOverdue && (
           <span
@@ -413,7 +441,7 @@ export default function ReturnWorkflowPage() {
               color: '#b91c1c'
             }}
           >
-            Quá hạn
+            {ticket.isTicketExpired48h ? 'Sách quá hạn' : 'Quá hạn'}
           </span>
         )}
       </div>
@@ -561,6 +589,18 @@ export default function ReturnWorkflowPage() {
         >
           {noteParts.join(' · ')}
         </div>
+        {ticket.isTicketExpired48h && ticket.createdAt && (
+          <div
+            style={{
+              fontSize: '11px',
+              color: '#dc2626',
+              marginTop: '4px',
+              fontWeight: 600
+            }}
+          >
+            Tạo phiếu: {formatDateTime(ticket.createdAt)} (quá {ticket.hoursSinceCreated}h)
+          </div>
+        )}
       </>
     )
   }
@@ -638,17 +678,17 @@ export default function ReturnWorkflowPage() {
           className="metric-card"
           role="button"
           tabIndex={0}
-          onClick={() =>
-            setStatusFilter((prev) => (prev === 'PENDING_RETURN' ? 'ALL' : 'PENDING_RETURN'))
-          }
+          onClick={() => scrollToStage('PENDING_RETURN')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
-              setStatusFilter((prev) => (prev === 'PENDING_RETURN' ? 'ALL' : 'PENDING_RETURN'))
+              e.preventDefault()
+              scrollToStage('PENDING_RETURN')
             }
           }}
+          title="Chuyển tới khung Chờ nhận trả"
           style={{
             cursor: 'pointer',
-            outline: statusFilter === 'PENDING_RETURN' ? '2px solid #f59e0b' : 'none'
+            outline: highlightedStage === 'PENDING_RETURN' ? '2px solid #f59e0b' : 'none'
           }}
         >
           <span
@@ -667,17 +707,17 @@ export default function ReturnWorkflowPage() {
           className="metric-card"
           role="button"
           tabIndex={0}
-          onClick={() =>
-            setStatusFilter((prev) => (prev === 'COMPLETED' ? 'ALL' : 'COMPLETED'))
-          }
+          onClick={() => scrollToStage('COMPLETED')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
-              setStatusFilter((prev) => (prev === 'COMPLETED' ? 'ALL' : 'COMPLETED'))
+              e.preventDefault()
+              scrollToStage('COMPLETED')
             }
           }}
+          title="Chuyển tới khung Đã hoàn tất trả"
           style={{
             cursor: 'pointer',
-            outline: statusFilter === 'COMPLETED' ? '2px solid #10b981' : 'none'
+            outline: highlightedStage === 'COMPLETED' ? '2px solid #10b981' : 'none'
           }}
         >
           <span
@@ -696,17 +736,46 @@ export default function ReturnWorkflowPage() {
           className="metric-card"
           role="button"
           tabIndex={0}
-          onClick={() =>
-            setStatusFilter((prev) => (prev === 'CANCELLED' ? 'ALL' : 'CANCELLED'))
-          }
+          onClick={() => scrollToStage('EXPIRED_RETURN')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
-              setStatusFilter((prev) => (prev === 'CANCELLED' ? 'ALL' : 'CANCELLED'))
+              e.preventDefault()
+              scrollToStage('EXPIRED_RETURN')
             }
           }}
+          title="Phiếu hẹn trả đã quá 48 giờ từ lúc tạo nhưng chưa hoàn tất trả"
           style={{
             cursor: 'pointer',
-            outline: statusFilter === 'CANCELLED' ? '2px solid #ef4444' : 'none'
+            outline: highlightedStage === 'EXPIRED_RETURN' ? '2px solid #dc2626' : 'none'
+          }}
+        >
+          <span
+            className="metric-card__icon"
+            style={{ background: '#fef2f2', color: '#dc2626' }}
+          >
+            <AlertTriangle size={20} />
+          </span>
+          <div className="metric-card__body">
+            <p>Phiếu trả quá hạn</p>
+            <strong>{expiredReturnTickets.length} phiếu</strong>
+          </div>
+        </div>
+
+        <div
+          className="metric-card"
+          role="button"
+          tabIndex={0}
+          onClick={() => scrollToStage('CANCELLED')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              scrollToStage('CANCELLED')
+            }
+          }}
+          title="Chuyển tới khung Đã hủy phiếu"
+          style={{
+            cursor: 'pointer',
+            outline: highlightedStage === 'CANCELLED' ? '2px solid #ef4444' : 'none'
           }}
         >
           <span
@@ -718,35 +787,6 @@ export default function ReturnWorkflowPage() {
           <div className="metric-card__body">
             <p>Đã hủy phiếu</p>
             <strong>{cancelledTickets.length} phiếu</strong>
-          </div>
-        </div>
-
-        <div
-          className="metric-card"
-          role="button"
-          tabIndex={0}
-          onClick={() =>
-            setStatusFilter((prev) => (prev === 'OVERDUE' ? 'ALL' : 'OVERDUE'))
-          }
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              setStatusFilter((prev) => (prev === 'OVERDUE' ? 'ALL' : 'OVERDUE'))
-            }
-          }}
-          style={{
-            cursor: 'pointer',
-            outline: statusFilter === 'OVERDUE' ? '2px solid #dc2626' : 'none'
-          }}
-        >
-          <span
-            className="metric-card__icon"
-            style={{ background: '#fef2f2', color: '#dc2626' }}
-          >
-            <AlertTriangle size={20} />
-          </span>
-          <div className="metric-card__body">
-            <p>Có sách quá hạn</p>
-            <strong>{overdueTickets.length} phiếu</strong>
           </div>
         </div>
       </div>
@@ -843,7 +883,23 @@ export default function ReturnWorkflowPage() {
           {visibleStages.map((stage) => {
             const list = stageTicketsMap[stage.id] || []
             return (
-              <section key={stage.id} className="panel order-stage-panel">
+              <section
+                key={stage.id}
+                ref={(el) => {
+                  stageSectionRefs.current[stage.id] = el
+                }}
+                className="panel order-stage-panel"
+                style={{
+                  scrollMarginTop: '18px',
+                  transition: 'box-shadow 0.25s ease, outline-color 0.25s ease',
+                  outline:
+                    highlightedStage === stage.id
+                      ? `2px solid ${stage.dotColor}`
+                      : '2px solid transparent',
+                  boxShadow:
+                    highlightedStage === stage.id ? `0 0 0 4px ${stage.dotColor}22` : undefined
+                }}
+              >
                 <header className="panel__header order-stage-panel__header">
                   <div className="order-stage-title">
                     <span
@@ -996,14 +1052,27 @@ export default function ReturnWorkflowPage() {
           })}
         </div>
       ) : (
-        <div
-          className="kanban"
-          style={{ gridTemplateColumns: 'repeat(3, minmax(260px, 1fr))' }}
-        >
+        <div className="kanban">
           {visibleStages.map((stage) => {
             const list = stageTicketsMap[stage.id] || []
             return (
-              <div key={stage.id} className="kanban-column">
+              <div
+                key={stage.id}
+                ref={(el) => {
+                  stageSectionRefs.current[stage.id] = el
+                }}
+                className="kanban-column"
+                style={{
+                  scrollMarginTop: '18px',
+                  transition: 'box-shadow 0.25s ease, outline-color 0.25s ease',
+                  outline:
+                    highlightedStage === stage.id
+                      ? `2px solid ${stage.dotColor}`
+                      : '2px solid transparent',
+                  boxShadow:
+                    highlightedStage === stage.id ? `0 0 0 4px ${stage.dotColor}22` : undefined
+                }}
+              >
                 <header>
                   <span
                     className={`kanban-dot ${stage.dotClass}`}

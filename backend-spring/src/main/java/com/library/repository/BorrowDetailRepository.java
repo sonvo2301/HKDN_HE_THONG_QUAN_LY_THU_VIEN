@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -71,6 +72,20 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
      */
     @EntityGraph(attributePaths = {"book", "borrowOrder", "borrowOrder.user"})
     List<BorrowDetail> findByStatusAndDueDate(BorrowDetailStatus status, LocalDate targetDate);
+
+    @EntityGraph(attributePaths = {"book", "borrowOrder", "borrowOrder.user"})
+    @Query("SELECT bd FROM BorrowDetail bd " +
+           "WHERE bd.borrowOrder.status = :orderStatus " +
+           "AND bd.status IN :detailStatuses " +
+           "AND bd.dueDate < :today " +
+           "AND bd.overdueGraceUntil IS NOT NULL " +
+           "AND bd.overdueGraceUntil <= :now")
+    List<BorrowDetail> findExpiredOverdueGraceDetails(
+            @Param("orderStatus") BorrowOrderStatus orderStatus,
+            @Param("detailStatuses") Collection<BorrowDetailStatus> detailStatuses,
+            @Param("today") LocalDate today,
+            @Param("now") LocalDateTime now
+    );
 
     long countByStatus(BorrowDetailStatus status);
 
