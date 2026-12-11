@@ -19,6 +19,7 @@ vi.mock('../services/returnApi', () => ({
     renewBook: vi.fn().mockResolvedValue({ success: true }),
     createReturnTicket: vi.fn().mockResolvedValue({ success: true, ticketCode: 'PT-UTH-2026-999' }),
     getMyReturnTickets: vi.fn().mockResolvedValue([]),
+    cancelReturnTicket: vi.fn().mockResolvedValue({ success: true }),
   },
 }));
 
@@ -151,7 +152,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
 
     expect(screen.getByText('Đã chọn 4 tài liệu')).toBeInTheDocument();
 
-    const deselectAllBtn = screen.getByRole('button', { name: /Bỏ chọn tất cả \(4\/4\)/i });
+    const deselectAllBtn = screen.getByRole('button', { name: /Bỏ chọn tất cả \(4\)/i });
     fireEvent.click(deselectAllBtn);
 
     expect(screen.queryByText('Đã chọn 4 tài liệu')).not.toBeInTheDocument();
@@ -204,5 +205,71 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
         screen.queryByText('Lập trình Python từ cơ bản đến nâng cao')
       ).not.toBeInTheDocument();
     });
+  });
+
+  it('hides sample pending order DH-UTH-2026-089 when authenticated user has empty API data', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    borrowApi.getMyLoans.mockResolvedValueOnce([]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại/i)
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText('DH-UTH-2026-089')).not.toBeInTheDocument();
+    expect(screen.getByText('Chưa có đơn chờ')).toBeInTheDocument();
+  });
+
+  it('excludes RETURNED items when selecting all active loans', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 11,
+        bookId: 201,
+        orderCode: 'DH-UTH-2026-201',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Sách đang mượn hợp lệ',
+        documentCode: 'CNTT-201',
+        dueDate: '2099-12-30',
+        borrowDate: '2026-12-01',
+      },
+      {
+        borrowDetailId: 12,
+        bookId: 202,
+        orderCode: 'DH-UTH-2026-202',
+        orderStatus: 'BORROWED',
+        status: 'RETURNED',
+        title: 'Sách đã trả trong cùng đơn',
+        documentCode: 'CNTT-202',
+        dueDate: '2099-12-30',
+        actualReturnDate: '2026-12-08',
+        borrowDate: '2026-12-01',
+      },
+    ]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
+    fireEvent.click(selectAllBtn);
+
+    expect(screen.getByText('Đã chọn 1 tài liệu')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đã hoàn trả' })).toBeDisabled();
   });
 });

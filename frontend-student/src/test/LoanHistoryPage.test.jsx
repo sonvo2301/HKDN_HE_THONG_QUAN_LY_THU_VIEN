@@ -7,6 +7,7 @@ import { borrowApi } from '../services/borrowApi';
 vi.mock('../services/borrowApi', () => ({
   borrowApi: {
     getMyOrders: vi.fn(),
+    getMyFines: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -76,5 +77,43 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalled();
     });
+  });
+
+  it('displays actualReturnTime from API orders and BR01 unpaid fine alert banner', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    borrowApi.getMyOrders.mockResolvedValueOnce([
+      {
+        id: 77,
+        orderCode: 'DH-UTH-77',
+        status: 'RETURNED',
+        borrowDetails: [
+          {
+            id: 701,
+            status: 'RETURNED',
+            dueDate: '2026-12-20',
+            actualReturnDate: '2026-12-08T14:35:00',
+            book: {
+              id: 5,
+              title: 'Mạng máy tính UTH',
+              documentCode: 'CNTT-NET-005',
+              author: 'TS. Nguyễn Hải',
+            },
+          },
+        ],
+      },
+    ]);
+    borrowApi.getMyFines.mockResolvedValueOnce([
+      { id: 1, status: 'UNPAID', totalAmount: 15000 },
+    ]);
+
+    render(<LoanHistoryPage onBorrowAgain={vi.fn()} onShowToast={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Mạng máy tính UTH')).toBeInTheDocument();
+    });
+    expect(screen.getByText(/08\/12\/2026 · 14:35/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Đang còn khoản phạt chưa thanh toán: 15\.000 VNĐ/i)
+    ).toBeInTheDocument();
   });
 });

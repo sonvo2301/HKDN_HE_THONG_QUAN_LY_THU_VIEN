@@ -161,9 +161,14 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
     };
   }, [routeState.toast]);
 
-  // Hỗ trợ phím Escape đóng nhanh mọi Modal
+  // Khóa cuộn nền & hỗ trợ phím Escape đóng nhanh mọi Modal
   useEffect(() => {
     if (!showGuideModal && !showForgotModal && !showTermsModal) return undefined;
+    const prevOverflow =
+      typeof document !== 'undefined' ? document.body.style.overflow : '';
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = 'hidden';
+    }
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setShowGuideModal(false);
@@ -173,7 +178,12 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = prevOverflow;
+      }
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [showGuideModal, showForgotModal, showTermsModal]);
 
   const switchMode = (newMode) => {
@@ -557,7 +567,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 text-center backdrop-blur-sm">
                     <span className="block text-xs sm:text-sm font-black text-white tabular-nums">
-                      916+
+                      2.000+
                     </span>
                     <span className="block text-[10px] text-teal-100/90 font-medium truncate">
                       Đầu sách số
@@ -681,6 +691,9 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           id="mobileLoginIdentifier"
                           type="text"
                           autoComplete="username"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           value={loginIdentifier}
                           onChange={(e) => setLoginIdentifier(e.target.value)}
                           placeholder="VD: 2151053001 hoặc sinhvien@ut.edu.vn"
@@ -899,6 +912,9 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                             id="mobileRegStudentId"
                             type="text"
                             autoComplete="username"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                             value={regStudentId}
                             onChange={(e) => setRegStudentId(e.target.value)}
                             placeholder="VD: 2251120045"
@@ -933,6 +949,9 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           id="mobileRegEmail"
                           type="email"
                           autoComplete="email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           value={regEmail}
                           onChange={(e) => setRegEmail(e.target.value)}
                           placeholder="Nhập email trường cấp (@ut.edu.vn)"
@@ -1402,6 +1421,9 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                     id="mobileForgotEmail"
                     type="text"
                     required
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
                     placeholder="VD: 2151053001 hoặc 2151053001@ut.edu.vn"

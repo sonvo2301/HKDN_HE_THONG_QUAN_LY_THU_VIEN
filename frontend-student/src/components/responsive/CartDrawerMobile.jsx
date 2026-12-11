@@ -76,6 +76,16 @@ function formatShortViDate(isoStr) {
   return `${parts[2]}/${parts[1]}`;
 }
 
+const PREFERRED_CAMPUS_KEY = 'uth_mobile_preferred_campus';
+
+function readPreferredCampus() {
+  try {
+    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
+    return ['CS1', 'CS2', 'CS3'].includes(raw) ? raw : 'CS1';
+  } catch {
+    return 'CS1';
+  }
+}
 /**
  * CartDrawerMobile - Giỏ mượn giáo trình dạng Bottom Sheet 2 bước chuyên biệt cho Điện thoại (TV2)
  * - Giải phóng diện tích màn hình nhỏ: Bước 1 (Quản lý sách + Hoàn tác xóa + Gợi ý mượn kèm) & Bước 2 (Chọn Cơ sở + Chip ngày nhanh + Ca nhận)
@@ -98,21 +108,27 @@ export default function CartDrawerMobile({
   allBooks = [],
 }) {
   const [activeStep, setActiveStep] = useState('books'); // 'books' | 'schedule'
-  const [selectedCampus, setSelectedCampus] = useState('CS1');
+  const [selectedCampus, setSelectedCampus] = useState(() => readPreferredCampus());
   const [liveStockMap, setLiveStockMap] = useState({});
-  const [activeBorrowCount, setActiveBorrowCount] = useState(
-    () => Math.max(0, Number(initialActiveBorrowCount) || 0)
-  );
-  const [selectedBookIds, setSelectedBookIds] = useState(() =>
-    (cartItems || []).map((b) => String(b.id ?? b.bookId))
-  );
+  const [fetchedBorrowCount, setFetchedBorrowCount] = useState(null);
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
   const [campusNotice, setCampusNotice] = useState(null);
   const [quickDates] = useState(() => buildQuickDates());
   const [pickupDate, setPickupDate] = useState(() => getLocalIsoDate(0));
-  const [pickupTime, setPickupTime] = useState(
-    () => getFirstAvailableSlot(PICKUP_TIME_SLOTS, getLocalIsoDate(0), 'CS1')?.time || ''
+  const [pickupTimeChoice, setPickupTimeChoice] = useState(
+    () =>
+      getFirstAvailableSlot(PICKUP_TIME_SLOTS, getLocalIsoDate(0), readPreferredCampus())?.time || ''
   );
+  const activeBorrowCount =
+    fetchedBorrowCount !== null
+      ? fetchedBorrowCount
+      : Math.max(0, Number(initialActiveBorrowCount) || 0);
+  const matchedCartSlot = TIME_SLOTS.find((s) => s.time === pickupTimeChoice);
+  const pickupTime =
+    !matchedCartSlot || getTimeSlotStatus(matchedCartSlot, pickupDate, selectedCampus).disabled
+      ? getFirstAvailableSlot(TIME_SLOTS, pickupDate, selectedCampus)?.time || ''
+      : pickupTimeChoice;
+  const setPickupTime = setPickupTimeChoice;
   const [showRules, setShowRules] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [lastRemovedBook, setLastRemovedBook] = useState(null);
@@ -154,6 +170,12 @@ export default function CartDrawerMobile({
   }, [isOpen, onClose]);
 
   useEffect(() => {
+    if (!confirmClear) return undefined;
+    const timer = setTimeout(() => setConfirmClear(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmClear]);
+
+  useEffect(() => {
     return () => {
       if (undoTimerRef.current) {
         clearTimeout(undoTimerRef.current);
@@ -166,20 +188,6 @@ export default function CartDrawerMobile({
     [cartItems]
   );
 
-  useEffect(() => {
-    const allIds = (cartItems || []).map((b) => String(b.id ?? b.bookId));
-    const allIdSet = new Set(allIds);
-    setSelectedBookIds((prev) => {
-      const prevSet = new Set(prev.map(String));
-      const kept = prev.filter((id) => allIdSet.has(String(id)));
-      const newlyAdded = (cartItems || [])
-        .filter((b) => !prevSet.has(String(b.id ?? b.bookId)))
-        .filter((b) => getBookCampusQty(b, selectedCampus, liveStockMap) > 0)
-        .map((b) => String(b.id ?? b.bookId));
-      return [...kept, ...newlyAdded];
-    });
-  }, [cartIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const applyCampusValidation = (
     campusId,
     stockMap = liveStockMap,
@@ -189,15 +197,9 @@ export default function CartDrawerMobile({
     const { recheckAllAvailable = false } = options;
     const evaluation = evaluateCartForCampus(cartItems, campusId, stockMap);
     const campusObj = CAMPUSES.find((c) => c.id === campusId) || CAMPUSES[0];
-    const manualSet = recheckAllAvailable ? new Set() : new Set(manuallyUncheckedIds.map(String));
     if (recheckAllAvailable) {
       setManuallyUncheckedIds([]);
     }
-
-    const nextSelectedIds = evaluation.availableBooks
-      .map((b) => String(b.id ?? b.bookId))
-      .filter((id) => !manualSet.has(id));
-    setSelectedBookIds(nextSelectedIds);
 
     if (evaluation.unavailableBooks.length > 0 && notifyUser) {
       const names = evaluation.unavailableBooks.map((b) => `"${b.title}"`).join(', ');
@@ -217,19 +219,6 @@ export default function CartDrawerMobile({
     }
     return evaluation;
   };
-
-  useEffect(() => {
-    const matchedSlot = TIME_SLOTS.find((s) => s.time === pickupTime);
-    const isCurrentInvalid =
-      !matchedSlot || getTimeSlotStatus(matchedSlot, pickupDate, selectedCampus).disabled;
-    if (isCurrentInvalid) {
-      const nextSlot = getFirstAvailableSlot(TIME_SLOTS, pickupDate, selectedCampus);
-      const nextTime = nextSlot ? nextSlot.time : '';
-      if (pickupTime !== nextTime) {
-        setPickupTime(nextTime);
-      }
-    }
-  }, [pickupDate, selectedCampus, pickupTime]);
 
   useEffect(() => {
     if (!isOpen || !cartItems || cartItems.length === 0) return undefined;
@@ -252,17 +241,13 @@ export default function CartDrawerMobile({
   }, [isOpen, cartIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    setActiveBorrowCount(Math.max(0, Number(initialActiveBorrowCount) || 0));
-  }, [initialActiveBorrowCount]);
-
-  useEffect(() => {
     let cancelled = false;
     const refreshActiveBorrowCount = () => {
       borrowApi
         .getActiveBorrowCount()
         .then((count) => {
           if (!cancelled && Number.isFinite(count)) {
-            setActiveBorrowCount(count);
+            setFetchedBorrowCount(count);
           }
         })
         .catch(() => {});
@@ -295,12 +280,13 @@ export default function CartDrawerMobile({
 
   const maxSlots = MAX_BOOKS_PER_STUDENT;
   const currentCount = cartItems.length;
-  const selectedIdSet = new Set(selectedBookIds.map(String));
+  const uncheckedIdSet = new Set(manuallyUncheckedIds.map(String));
   const selectedBooks = cartItems.filter(
     (b) =>
-      selectedIdSet.has(String(b.id ?? b.bookId)) &&
+      !uncheckedIdSet.has(String(b.id ?? b.bookId)) &&
       getBookCampusQty(b, selectedCampus, liveStockMap) > 0
   );
+  const selectedIdSet = new Set(selectedBooks.map((b) => String(b.id ?? b.bookId)));
   const selectedCount = selectedBooks.length;
   const eligibleCountAtCampus = cartItems.filter(
     (b) => getBookCampusQty(b, selectedCampus, liveStockMap) > 0
@@ -330,10 +316,16 @@ export default function CartDrawerMobile({
     exceededBy,
     remainingQuota,
     maxSlots,
-  ]); // eslint-disable-line react-hooks/exhaustive-deps
+    onShowToast,
+  ]);
 
   if (!isOpen) return null;
 
+  const handleSafeClose = () => {
+    setErrorMsg('');
+    setConfirmClear(false);
+    if (onClose) onClose();
+  };
   // Khi giỏ trống luôn hiển thị khung Bước 1 (trạng thái giỏ rỗng + gợi ý sách)
   const effectiveStep = currentCount === 0 ? 'books' : activeStep;
 
@@ -439,10 +431,8 @@ export default function CartDrawerMobile({
     const wasSelected = selectedIdSet.has(idKey);
     if (wasSelected) {
       setManuallyUncheckedIds((prev) => (prev.includes(idKey) ? prev : [...prev, idKey]));
-      setSelectedBookIds((prev) => prev.filter((id) => String(id) !== idKey));
     } else {
       setManuallyUncheckedIds((prev) => prev.filter((id) => String(id) !== idKey));
-      setSelectedBookIds((prev) => (prev.some((id) => String(id) === idKey) ? prev : [...prev, idKey]));
     }
   };
 
@@ -454,11 +444,9 @@ export default function CartDrawerMobile({
     const allEligibleSelected = eligibleIds.every((id) => selectedIdSet.has(id));
     if (allEligibleSelected) {
       setManuallyUncheckedIds((prev) => Array.from(new Set([...prev.map(String), ...eligibleIds])));
-      setSelectedBookIds([]);
     } else {
       const eligibleSet = new Set(eligibleIds);
       setManuallyUncheckedIds((prev) => prev.filter((id) => !eligibleSet.has(String(id))));
-      setSelectedBookIds(eligibleIds);
     }
   };
 
@@ -572,12 +560,13 @@ export default function CartDrawerMobile({
 
       setIsSubmitting(false);
       setActiveStep('books');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('uth-orders-changed'));
+      }
       if (onCheckoutSuccess) {
         onCheckoutSuccess(newOrder);
       }
-      if (onClose) {
-        onClose();
-      }
+      handleSafeClose();
     } catch (err) {
       setIsSubmitting(false);
       setErrorMsg(err?.message || 'Không thể tạo đơn mượn sách. Vui lòng thử lại!');
@@ -594,7 +583,7 @@ export default function CartDrawerMobile({
       {/* Lớp nền mờ toàn màn hình */}
       <div
         className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
+        onClick={handleSafeClose}
       />
 
       {/* KHUNG BOTTOM SHEET TỐI ƯU NGÓN CÁI TRÊN ĐIỆN THOẠI */}
@@ -604,7 +593,7 @@ export default function CartDrawerMobile({
           {/* Thanh nắm kéo đặc trưng Mobile Sheet */}
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleSafeClose}
             aria-label="Thu gọn giỏ mượn"
             className="w-10 h-1 rounded-full bg-white/30 hover:bg-white/50 mx-auto mb-2.5 block cursor-pointer"
           />
@@ -652,7 +641,6 @@ export default function CartDrawerMobile({
                 <button
                   type="button"
                   onClick={handleClearAll}
-                  onBlur={() => setConfirmClear(false)}
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
                     confirmClear
                       ? 'bg-rose-500 text-white border-rose-400 shadow-sm'
@@ -665,7 +653,7 @@ export default function CartDrawerMobile({
 
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleSafeClose}
                 aria-label="Đóng giỏ sách"
                 className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer border border-white/15"
               >
@@ -733,6 +721,7 @@ export default function CartDrawerMobile({
                 onClick={() => {
                   setActiveStep('schedule');
                   setConfirmClear(false);
+                  setErrorMsg('');
                 }}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   effectiveStep === 'schedule'

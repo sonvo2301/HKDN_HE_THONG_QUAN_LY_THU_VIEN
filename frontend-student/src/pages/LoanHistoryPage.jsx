@@ -139,35 +139,65 @@ const HISTORY_BADGE_MAP = {
   },
 };
 
-export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
+export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpenChange }) {
   const studentProfile = getStoredStudentProfile();
   const [history, setHistory] = useState(INITIAL_HISTORY);
+  const [unpaidFineTotal, setUnpaidFineTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedReceipt, setSelectedReceipt] = useState(null);
 
   useEffect(() => {
-    if (!selectedReceipt) return undefined;
+    const isReceiptOpen = Boolean(selectedReceipt);
+    onModalOpenChange?.(isReceiptOpen);
+    if (!isReceiptOpen) return undefined;
+
+    const prevOverflow =
+      typeof document !== 'undefined' ? document.body.style.overflow : '';
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = 'hidden';
+    }
+
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setSelectedReceipt(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedReceipt]);
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = prevOverflow;
+      }
+      window.removeEventListener('keydown', handleKeyDown);
+      onModalOpenChange?.(false);
+    };
+  }, [selectedReceipt, onModalOpenChange]);
 
-  // Kết nối API động borrowApi.getMyOrders() -> tách từng cuốn đã trả & xếp mới trả nhất lên đầu
+  const fetchHistorySnapshot = () => {
+    const ordersPromise = borrowApi.getMyOrders();
+    const finesPromise =
+      typeof borrowApi.getMyFines === 'function'
+        ? borrowApi.getMyFines().catch(() => [])
+        : Promise.resolve([]);
+    return Promise.all([ordersPromise, finesPromise]);
+  };
+
+  // Kết nối API động borrowApi.getMyOrders() & getMyFines() -> tách từng cuốn đã trả & xếp mới trả nhất lên đầu
   useEffect(() => {
     let cancelled = false;
     const loadHistory = () => {
-      borrowApi
-        .getMyOrders()
-        .then((data) => {
+      fetchHistorySnapshot()
+        .then(([data, finesData]) => {
           if (cancelled) return;
           const mapped = mapReturnedHistoryItemsFromOrders(data);
           setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
+          if (Array.isArray(finesData)) {
+            const totalUnpaid = finesData
+              .filter((f) => f?.status === 'UNPAID')
+              .reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0), 0);
+            setUnpaidFineTotal(totalUnpaid);
+          }
           setIsLoading(false);
         })
         .catch(() => {
@@ -188,11 +218,16 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
 
   const handleRefreshHistory = () => {
     setIsLoading(true);
-    borrowApi
-      .getMyOrders()
-      .then((data) => {
+    fetchHistorySnapshot()
+      .then(([data, finesData]) => {
         const mapped = mapReturnedHistoryItemsFromOrders(data);
         setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
+        if (Array.isArray(finesData)) {
+          const totalUnpaid = finesData
+            .filter((f) => f?.status === 'UNPAID')
+            .reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0), 0);
+          setUnpaidFineTotal(totalUnpaid);
+        }
         setIsLoading(false);
         if (onShowToast) onShowToast('Đã cập nhật lịch sử mượn trả mới nhất!');
       })
@@ -241,10 +276,13 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
 
   const handleShareReceipt = async (receipt) => {
     if (!receipt) return;
+    const returnDateDisplay = `${receipt.actualReturnDate}${
+      receipt.actualReturnTime ? ` · ${receipt.actualReturnTime}` : ''
+    }`;
     const summaryText = [
       `BIÊN LAI THƯ VIỆN UTH (${receipt.receiptCode || receipt.orderCode})`,
       `Giáo trình: ${receipt.title} (${receipt.code})`,
-      `Ngày trả: ${receipt.actualReturnDate} · Cơ sở: ${receipt.campus}`,
+      `Ngày trả: ${returnDateDisplay} · Cơ sở: ${receipt.campus}`,
       `Phí phạt BR04: ${(receipt.fineAmount || 0).toLocaleString('vi-VN')} VNĐ`,
     ].join('\n');
     try {
@@ -323,6 +361,24 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
           </strong>
         </div>
       </div>
+
+      {/* Cảnh báo khoản phạt chưa thanh toán theo quy định BR01 (đồng bộ PC) */}
+      {unpaidFineTotal > 0 && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-rose-900 shadow-sm flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div className="space-y-0.5 text-xs min-w-0">
+            <div className="font-extrabold">
+              Đang còn khoản phạt chưa thanh toán: {unpaidFineTotal.toLocaleString('vi-VN')} VNĐ
+            </div>
+            <p className="text-[11px] text-rose-800 leading-relaxed">
+              Quyền đặt mượn mới đang tạm khóa (BR01). Vui lòng thanh toán tại quầy Thủ thư để mở khóa.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Tìm kiếm & Bộ lọc */}
       <div className="space-y-2.5">
@@ -458,7 +514,10 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 block">Thực tế trả</span>
-                    <strong className="text-slate-800 block mt-0.5">{item.actualReturnDate}</strong>
+                    <strong className="text-slate-800 block mt-0.5">
+                      {item.actualReturnDate}
+                      {item.actualReturnTime ? ` · ${item.actualReturnTime}` : ''}
+                    </strong>
                   </div>
                 </div>
 
@@ -516,7 +575,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
           role="dialog"
           aria-modal="true"
           aria-labelledby="mobile-receipt-title"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
@@ -572,7 +631,12 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast }) {
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 block">Thực tế trả</span>
-                    <strong className="text-slate-900">{selectedReceipt.actualReturnDate}</strong>
+                    <strong className="text-slate-900">
+                      {selectedReceipt.actualReturnDate}
+                      {selectedReceipt.actualReturnTime
+                        ? ` · ${selectedReceipt.actualReturnTime}`
+                        : ''}
+                    </strong>
                   </div>
                 </div>
               </div>

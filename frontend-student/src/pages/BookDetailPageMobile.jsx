@@ -67,8 +67,13 @@ export default function BookDetailPage({
   const [fetchedBook, setFetchedBook] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [bookmarkedIds, setBookmarkedIds] = useState(() => readStoredBookmarks());
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'toc' | 'copies' | 'reviews'
-  const [selectedCopyId, setSelectedCopyId] = useState(1);
+  const [tabState, setTabState] = useState({ bookId: propBook?.id, tab: 'overview' }); // 'overview' | 'toc' | 'copies' | 'reviews'
+  const activeTab = tabState.bookId === propBook?.id ? tabState.tab : 'overview';
+  const setActiveTab = (tab) => setTabState({ bookId: propBook?.id, tab });
+
+  const [copyState, setCopyState] = useState({ bookId: propBook?.id, copyId: 1 });
+  const selectedCopyId = copyState.bookId === propBook?.id ? copyState.copyId : 1;
+  const setSelectedCopyId = (copyId) => setCopyState({ bookId: propBook?.id, copyId });
   const [toastMsg, setToastMsg] = useState('');
   const [showBackToTop, setShowBackToTop] = useState(false);
   const toastTimerRef = useRef(null);
@@ -118,6 +123,8 @@ export default function BookDetailPage({
       ? { ...propBook, ...fetchedBook.data }
       : propBook;
   const isBookmarked = Boolean(book?.id && bookmarkedIds.includes(book.id));
+  const availableQty = Math.max(0, Number(book?.availableQuantity) || 0);
+  const isAvailable = availableQty > 0;
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -200,6 +207,10 @@ export default function BookDetailPage({
       onRemoveFromCart(book);
       return;
     }
+    if (!isAvailable && !isInCart) {
+      showToast('Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.');
+      return;
+    }
     if (onAddToCart) {
       onAddToCart(book);
     }
@@ -209,6 +220,10 @@ export default function BookDetailPage({
   const handleBorrowNow = () => {
     if (isAlreadyBorrowed) {
       showToast('Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể mượn thêm!');
+      return;
+    }
+    if (!isAvailable && !isInCart) {
+      showToast('Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.');
       return;
     }
     if (!isInCart && onAddToCart) {
@@ -573,9 +588,19 @@ export default function BookDetailPage({
               <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-bold">
                 {book.documentType || book.type || 'Giáo trình chính'}
               </span>
-              <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full text-xs font-bold border border-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Sẵn sàng trên kệ</span>
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                  isAvailable
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isAvailable ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                  }`}
+                />
+                <span>{isAvailable ? 'Sẵn sàng trên kệ' : 'Tạm hết bản sao'}</span>
               </div>
             </div>
           </div>
@@ -978,19 +1003,35 @@ export default function BookDetailPage({
             </h3>
 
             <div className="grid grid-cols-2 gap-3 [&_button+button]:hidden">
-              {relatedBooks.map((relBook) => (
-                <BookCard
-                  key={relBook.id}
-                  book={relBook}
-                  onAddToCart={onAddToCart}
-                  onViewDetail={(item) => onSelectBook && onSelectBook(item || relBook)}
-                  isInCart={cartItems.some((item) => item.id === relBook.id)}
-                  isAlreadyBorrowed={borrowedBookIds.some(
-                    (id) => String(id) === String(relBook.id)
-                  )}
-                  viewMode="grid"
-                />
-              ))}
+              {relatedBooks.map((relBook) => {
+                const isSelected = cartItems.some((item) => item.id === relBook.id);
+                const isRelBorrowed = borrowedBookIds.some(
+                  (id) => String(id) === String(relBook.id)
+                );
+                return (
+                  <div key={relBook.id} className="relative">
+                    <BookCard
+                      book={relBook}
+                      onAddToCart={onAddToCart}
+                      onViewDetail={(item) => onSelectBook && onSelectBook(item || relBook)}
+                      isInCart={isSelected}
+                      isAlreadyBorrowed={isRelBorrowed}
+                      viewMode="grid"
+                    />
+                    {isSelected && !isRelBorrowed && onRemoveFromCart && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveFromCart(relBook)}
+                        className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600/95 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
+                        aria-label={`Hủy chọn ${relBook.title}`}
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Hủy chọn</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}
@@ -1020,9 +1061,13 @@ export default function BookDetailPage({
           {/* Cột trái: Tình trạng & Phí mượn */}
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isAvailable ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                }`}
+              />
               <span className="text-xs font-black text-slate-900 truncate font-mono">
-                Còn {book.availableQuantity || 0} cuốn
+                {isAvailable ? `Còn ${availableQty} cuốn` : 'Tạm hết bản sao'}
               </span>
             </div>
             <span className="text-[10px] font-semibold text-teal-700 block mt-0.5">
@@ -1032,14 +1077,16 @@ export default function BookDetailPage({
 
           {/* Cụm nút hành động bên phải */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Nút chính: Thêm vào giỏ / Hủy chọn */}
+            {/* Nút chính: Thêm vào giỏ / Hủy chọn / Tạm hết */}
             <button
               type="button"
-              disabled={isAlreadyBorrowed}
+              disabled={isAlreadyBorrowed || (!isAvailable && !isInCart)}
               onClick={handleAdd}
               className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm ${
                 isAlreadyBorrowed
                   ? 'bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed'
+                  : !isAvailable && !isInCart
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                   : isInCart
                   ? onRemoveFromCart
                     ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer'
@@ -1064,6 +1111,8 @@ export default function BookDetailPage({
                     <span>Đã trong giỏ</span>
                   </>
                 )
+              ) : !isAvailable ? (
+                <span>Tạm hết sách</span>
               ) : (
                 <>
                   <Plus className="w-4 h-4" />
@@ -1075,10 +1124,10 @@ export default function BookDetailPage({
             {/* Nút phụ: Mượn ngay */}
             <button
               type="button"
-              disabled={isAlreadyBorrowed}
+              disabled={isAlreadyBorrowed || (!isAvailable && !isInCart)}
               onClick={handleBorrowNow}
               className={`px-3.5 py-2.5 rounded-xl font-black text-xs transition-all shadow-sm whitespace-nowrap ${
-                isAlreadyBorrowed
+                isAlreadyBorrowed || (!isAvailable && !isInCart)
                   ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   : 'bg-amber-400 hover:bg-amber-500 text-slate-950 active:scale-95 cursor-pointer'
               }`}

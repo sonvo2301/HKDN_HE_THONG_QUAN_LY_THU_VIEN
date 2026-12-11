@@ -861,9 +861,9 @@ export default function BookListPage({
             <span>Đang lọc:</span>
           </span>
 
-          {searchQuery && (
+          {searchQuery.trim() && (
             <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span className="max-w-[120px] truncate">"{searchQuery}"</span>
+              <span className="max-w-[120px] truncate">"{searchQuery.trim()}"</span>
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
@@ -1185,7 +1185,12 @@ export default function BookListPage({
           ) : (
             <button
               type="button"
-              onClick={() => setPagination({ sig: filterSignature, count: PAGE_SIZE })}
+              onClick={() => {
+                setPagination({ sig: filterSignature, count: PAGE_SIZE });
+                if (typeof window !== 'undefined') {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }}
               className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs transition-colors cursor-pointer"
             >
               Thu gọn danh sách

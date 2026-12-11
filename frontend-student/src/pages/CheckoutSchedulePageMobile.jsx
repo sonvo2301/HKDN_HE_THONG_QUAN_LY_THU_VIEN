@@ -124,6 +124,17 @@ function downloadScheduleIcs({ code, summary, description, location, isoDate }) 
   URL.revokeObjectURL(url);
 }
 
+const PREFERRED_CAMPUS_KEY = 'uth_mobile_preferred_campus';
+
+function readPreferredCampus() {
+  try {
+    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
+    return ['CS1', 'CS2', 'CS3'].includes(raw) ? raw : 'CS1';
+  } catch {
+    return 'CS1';
+  }
+}
+
 /* ─── Component chính ───────────────────────────────────────── */
 export default function CheckoutSchedulePageMobile({
   cartItems = [],
@@ -168,19 +179,19 @@ export default function CheckoutSchedulePageMobile({
   const initialCampus =
     mode === 'return' && cartItems?.[0]
       ? normalizeCampusCode(cartItems[0]?.campusCode || cartItems[0]?.pickupCampus || cartItems[0]?.campus) || 'CS1'
-      : 'CS1';
-  const [selectedCampus, setSelectedCampus] = useState(initialCampus);
+      : readPreferredCampus();
+  const [campusChoice, setCampusChoice] = useState(initialCampus);
+  const selectedCampus = isReturn && enforcedReturnCampus ? enforcedReturnCampus : campusChoice;
   const [liveStockMap, setLiveStockMap] = useState({});
-  const [activeBorrowCount, setActiveBorrowCount] = useState(
-    () => Math.max(0, Number(initialActiveBorrowCount) || 0)
-  );
-  const [selectedBookIds, setSelectedBookIds] = useState(() =>
-    (cartItems || []).map((b) => String(b.id ?? b.bookId))
-  );
+  const [fetchedBorrowCount, setFetchedBorrowCount] = useState(null);
+  const activeBorrowCount =
+    fetchedBorrowCount !== null
+      ? fetchedBorrowCount
+      : Math.max(0, Number(initialActiveBorrowCount) || 0);
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
   const [campusNotice, setCampusNotice] = useState(null);
   const [pickupDate, setPickupDate] = useState(() => getToday());
-  const [selectedSlot, setSelectedSlot] = useState(
+  const [slotChoice, setSlotChoice] = useState(
     () => getFirstAvailableSlot(TIME_SLOTS, getToday(), initialCampus)?.id || ''
   );
   const [note, setNote] = useState('');
@@ -197,15 +208,6 @@ export default function CheckoutSchedulePageMobile({
     [cartItems]
   );
 
-  useEffect(() => {
-    if (isReturn && enforcedReturnCampus) {
-      setSelectedCampus(enforcedReturnCampus);
-      if (enforcedReturnCampus !== 'CS1' && selectedSlot === 'evening') {
-        setSelectedSlot('morning');
-      }
-    }
-  }, [isReturn, enforcedReturnCampus]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const applyPickupCampusValidation = (
     campusId,
     stockMap = liveStockMap,
@@ -216,15 +218,9 @@ export default function CheckoutSchedulePageMobile({
     const { recheckAllAvailable = false } = options;
     const evaluation = evaluateCartForCampus(cartItems, campusId, stockMap);
     const campusInfo = getCampusInfo(campusId);
-    const manualSet = recheckAllAvailable ? new Set() : new Set(manuallyUncheckedIds.map(String));
     if (recheckAllAvailable) {
       setManuallyUncheckedIds([]);
     }
-
-    const nextSelectedIds = evaluation.availableBooks
-      .map((b) => String(b.id ?? b.bookId))
-      .filter((id) => !manualSet.has(id));
-    setSelectedBookIds(nextSelectedIds);
 
     if (evaluation.unavailableBooks.length > 0 && notifyUser) {
       const names = evaluation.unavailableBooks.map((b) => `"${b.title}"`).join(', ');
@@ -295,12 +291,12 @@ export default function CheckoutSchedulePageMobile({
       }
       return;
     }
-    setSelectedCampus(campusId);
+    setCampusChoice(campusId);
     setErrorMessage('');
-    const matchedSlot = TIME_SLOTS.find((s) => s.id === selectedSlot);
+    const matchedSlot = TIME_SLOTS.find((s) => s.id === slotChoice);
     if (!matchedSlot || getTimeSlotStatus(matchedSlot, pickupDate, campusId).disabled) {
       const nextSlot = getFirstAvailableSlot(TIME_SLOTS, pickupDate, campusId);
-      setSelectedSlot(nextSlot ? nextSlot.id : '');
+      setSlotChoice(nextSlot ? nextSlot.id : '');
     }
     applyPickupCampusValidation(campusId, liveStockMap, true, options);
   };
@@ -324,20 +320,14 @@ export default function CheckoutSchedulePageMobile({
     const wasSelected = selectedIdSet.has(idKey);
     if (wasSelected) {
       setManuallyUncheckedIds((prev) => (prev.includes(idKey) ? prev : [...prev, idKey]));
-      setSelectedBookIds((prev) => prev.filter((id) => String(id) !== idKey));
     } else {
       setManuallyUncheckedIds((prev) => prev.filter((id) => String(id) !== idKey));
-      setSelectedBookIds((prev) => (prev.some((id) => String(id) === idKey) ? prev : [...prev, idKey]));
     }
   };
 
   const campusObj = useMemo(
     () => CAMPUSES.find((c) => c.id === selectedCampus) || CAMPUSES[0],
     [selectedCampus]
-  );
-  const slotObj = useMemo(
-    () => TIME_SLOTS.find((s) => s.id === selectedSlot) || TIME_SLOTS[0],
-    [selectedSlot]
   );
 
   const pageTitle = isReturn ? 'Đặt lịch hẹn trả sách' : 'Lên lịch hẹn nhận sách';
@@ -374,16 +364,27 @@ export default function CheckoutSchedulePageMobile({
       ? maxReturnDateInfo.iso
       : pickupDate;
 
-  const selectedIdSet = useMemo(() => new Set(selectedBookIds.map(String)), [selectedBookIds]);
+  const matchedSlotForRender = TIME_SLOTS.find((s) => s.id === slotChoice);
+  const selectedSlot =
+    !matchedSlotForRender ||
+    getTimeSlotStatus(matchedSlotForRender, effectivePickupDate, selectedCampus).disabled
+      ? getFirstAvailableSlot(TIME_SLOTS, effectivePickupDate, selectedCampus)?.id || ''
+      : slotChoice;
+  const setSelectedSlot = setSlotChoice;
+  const slotObj = useMemo(
+    () => TIME_SLOTS.find((s) => s.id === selectedSlot) || TIME_SLOTS[0],
+    [selectedSlot]
+  );
 
-  const selectedPickupBooks = useMemo(() => {
-    if (isReturn) return effectiveReturnItems;
-    return (cartItems || []).filter(
-      (b) =>
-        selectedIdSet.has(String(b.id ?? b.bookId)) &&
-        localBookCampusQty(b, selectedCampus, liveStockMap) > 0
-    );
-  }, [isReturn, effectiveReturnItems, cartItems, selectedIdSet, selectedCampus, liveStockMap]);
+  const uncheckedIdSet = new Set(manuallyUncheckedIds.map(String));
+  const selectedPickupBooks = isReturn
+    ? effectiveReturnItems
+    : (cartItems || []).filter(
+        (b) =>
+          !uncheckedIdSet.has(String(b.id ?? b.bookId)) &&
+          localBookCampusQty(b, selectedCampus, liveStockMap) > 0
+      );
+  const selectedIdSet = new Set(selectedPickupBooks.map((b) => String(b.id ?? b.bookId)));
 
   const bookCount = isReturn ? effectiveReturnItems.length : selectedPickupBooks.length;
   const maxSlots = MAX_BOOKS_PER_STUDENT;
@@ -393,10 +394,6 @@ export default function CheckoutSchedulePageMobile({
   const isQuotaExceeded = !isReturn && projectedTotal > maxSlots;
 
   useEffect(() => {
-    setActiveBorrowCount(Math.max(0, Number(initialActiveBorrowCount) || 0));
-  }, [initialActiveBorrowCount]);
-
-  useEffect(() => {
     if (isReturn) return undefined;
     let cancelled = false;
     const refreshActiveCount = () => {
@@ -404,7 +401,7 @@ export default function CheckoutSchedulePageMobile({
         .getActiveBorrowCount()
         .then((count) => {
           if (!cancelled && Number.isFinite(count)) {
-            setActiveBorrowCount(count);
+            setFetchedBorrowCount(count);
           }
         })
         .catch(() => {});
@@ -481,20 +478,7 @@ export default function CheckoutSchedulePageMobile({
       );
     }
     prevExceededRef.current = !isReturn && isQuotaExceeded;
-  }, [isReturn, isQuotaExceeded, activeBorrowCount, bookCount, exceededBy, remainingQuota, maxSlots]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const matchedSlot = TIME_SLOTS.find((s) => s.id === selectedSlot);
-    const isCurrentInvalid =
-      !matchedSlot || getTimeSlotStatus(matchedSlot, effectivePickupDate, selectedCampus).disabled;
-    if (isCurrentInvalid) {
-      const nextSlot = getFirstAvailableSlot(TIME_SLOTS, effectivePickupDate, selectedCampus);
-      const nextId = nextSlot ? nextSlot.id : '';
-      if (selectedSlot !== nextId) {
-        setSelectedSlot(nextId);
-      }
-    }
-  }, [effectivePickupDate, selectedCampus, selectedSlot]);
+  }, [isReturn, isQuotaExceeded, activeBorrowCount, bookCount, exceededBy, remainingQuota, maxSlots, onShowToast]);
 
   /* ── Xử lý xác nhận ── */
   const handleConfirm = async () => {
@@ -518,7 +502,12 @@ export default function CheckoutSchedulePageMobile({
       }
       return;
     }
-    if (isReturn && maxReturnDateInfo.iso && effectivePickupDate > maxReturnDateInfo.iso) {
+    if (
+      isReturn &&
+      maxReturnDateInfo.iso &&
+      maxReturnDateInfo.iso >= todayIso &&
+      effectivePickupDate > maxReturnDateInfo.iso
+    ) {
       const msg = `Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`;
       setErrorMessage(msg);
       if (onShowToast) onShowToast(msg);
@@ -596,6 +585,9 @@ export default function CheckoutSchedulePageMobile({
 
     setIsSubmitting(false);
     setConfirmedOrder(order);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('uth-orders-changed'));
+    }
     if (onConfirm) onConfirm(order);
     if (onShowToast) onShowToast(`Đã tạo ${isReturn ? 'phiếu hẹn trả' : 'đơn mượn'}: ${order.code}`);
   };

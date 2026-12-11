@@ -32,6 +32,11 @@ describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
     );
 
     expect(screen.getByText('Chào mừng bạn trở lại!')).toBeInTheDocument();
+    expect(screen.getByText('2.000+')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Mã số sinh viên hoặc email/i)).toHaveAttribute(
+      'autoCapitalize',
+      'none'
+    );
 
     const demoBtn = screen.getByRole('button', { name: /Võ Hoàng Phúc/i });
     fireEvent.click(demoBtn);

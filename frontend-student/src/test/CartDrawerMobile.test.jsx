@@ -108,4 +108,26 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
       expect(onClose).toHaveBeenCalled();
     });
   });
+
+  it('requires 2-tap confirmation for Xóa hết before calling onClearCart', () => {
+    const onClearCart = vi.fn();
+
+    render(
+      <CartDrawerMobile
+        isOpen
+        onClose={vi.fn()}
+        cartItems={MOCK_ITEMS}
+        onRemoveItem={vi.fn()}
+        onClearCart={onClearCart}
+      />
+    );
+
+    const clearBtn = screen.getByRole('button', { name: 'Xóa hết' });
+    fireEvent.click(clearBtn);
+    expect(onClearCart).not.toHaveBeenCalled();
+
+    const confirmBtn = screen.getByRole('button', { name: 'Xác nhận xóa?' });
+    fireEvent.click(confirmBtn);
+    expect(onClearCart).toHaveBeenCalledTimes(1);
+  });
 });
