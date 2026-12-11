@@ -251,9 +251,10 @@ const scanApi = {
   /*
     Ban giao sach tai quay sau khi quet ma QR don muon.
   */
-  async handoverBorrowOrder(orderCode) {
+  async handoverBorrowOrder(orderCode, items = null) {
     try {
-      const res = await axiosClient.post('/operations/handover', null, {
+      const body = Array.isArray(items) && items.length > 0 ? { items } : null
+      const res = await axiosClient.post('/operations/handover', body, {
         params: { orderCode }
       })
       return res?.data || res

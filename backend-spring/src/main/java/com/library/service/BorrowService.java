@@ -6,6 +6,7 @@ import com.library.entity.Book;
 import com.library.entity.BorrowDetail;
 import com.library.entity.BorrowOrder;
 import com.library.entity.User;
+import com.library.enums.BookCondition;
 import com.library.enums.BorrowDetailStatus;
 import com.library.enums.BorrowOrderStatus;
 import com.library.enums.CampusCode;
@@ -14,6 +15,7 @@ import com.library.enums.Role;
 import com.library.repository.BorrowDetailRepository;
 import com.library.repository.BorrowOrderRepository;
 import com.library.repository.FineRepository;
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -184,8 +186,18 @@ public class BorrowService {
         BorrowOrder savedOrder = borrowOrderRepository.save(order);
 
         // 6. Sinh mã QR Base64 cho đơn mượn và phát thông báo WebSocket thời gian thực
-        String qrBase64 = "data:image/png;base64," +
-                qrService.generateBorrowQrBase64(savedOrder.getOrderCode(), currentUser.getUsername(), bookTitles);
+        String qrBase64 = null;
+        try {
+            qrBase64 = "data:image/png;base64," +
+                    qrService.generateBorrowQrBase64(savedOrder.getOrderCode(), currentUser.getUsername(), bookTitles);
+        } catch (Exception ex) {
+            try {
+                qrBase64 = "data:image/png;base64," +
+                        qrService.generateQrBase64FromContent(savedOrder.getOrderCode());
+            } catch (Exception ignored) {
+                qrBase64 = null;
+            }
+        }
 
         Map<String, Object> responseData = new LinkedHashMap<>();
         responseData.put("orderId", savedOrder.getId());
@@ -302,6 +314,8 @@ public class BorrowService {
                             && (bd.getDueDate() == null || !bd.getDueDate().isBefore(today));
                     item.put("canRenew", canRenew);
                     item.put("status", bd.getStatus().name());
+                    item.put("borrowCondition", bd.getBorrowCondition().name());
+                    item.put("borrowConditionNote", bd.getBorrowConditionNote());
                     return item;
                 })
                 .toList();
@@ -397,12 +411,48 @@ public class BorrowService {
     }
 
     /**
-     * Thủ thư cập nhật trạng thái đơn mượn (NEW -> PROCESSING -> READY_FOR_PICKUP)
+     * Thủ thư cập nhật tình trạng sách ban đầu lúc bàn giao/chuẩn bị đơn mượn
+     */
+    @Transactional
+    public BorrowOrder updateBorrowConditions(Long orderId, List<BorrowConditionItem> items) {
+        BorrowOrder order = borrowOrderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "id", orderId));
+
+        if (order.getStatus() == BorrowOrderStatus.RETURNED || order.getStatus() == BorrowOrderStatus.CANCELLED) {
+            throw new BadRequestException("Không thể chỉnh sửa tình trạng sách của đơn đã trả hoặc đã hủy");
+        }
+
+        applyBorrowConditions(order, items);
+        BorrowOrder updated = borrowOrderRepository.save(order);
+        initializeOrderAssociations(updated);
+
+        messagingTemplate.convertAndSend("/topic/orders", Map.of(
+                "event", "ORDER_CONDITIONS_UPDATED",
+                "orderCode", updated.getOrderCode(),
+                "status", updated.getStatus().name()));
+
+        return updated;
+    }
+
+    /**
+     * Thủ thư cập nhật trạng thái đơn mượn (NEW -> PROCESSING -> READY_FOR_PICKUP -> BORROWED)
      */
     @Transactional
     public BorrowOrder updateOrderStatus(Long orderId, BorrowOrderStatus status) {
+        return updateOrderStatus(orderId, status, null);
+    }
+
+    /**
+     * Thủ thư cập nhật trạng thái đơn mượn kèm xác nhận tình trạng ban đầu của từng cuốn sách
+     */
+    @Transactional
+    public BorrowOrder updateOrderStatus(Long orderId, BorrowOrderStatus status, List<BorrowConditionItem> items) {
         BorrowOrder order = borrowOrderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "id", orderId));
+
+        if (items != null && !items.isEmpty()) {
+            applyBorrowConditions(order, items);
+        }
 
         BorrowOrderStatus previousStatus = order.getStatus();
         String campus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
@@ -495,9 +545,40 @@ public class BorrowService {
         }
     }
 
+    public static void applyBorrowConditions(BorrowOrder order, List<BorrowConditionItem> items) {
+        if (order == null || items == null || items.isEmpty() || order.getBorrowDetails() == null) {
+            return;
+        }
+        Map<Long, BorrowConditionItem> itemMap = new HashMap<>();
+        for (BorrowConditionItem item : items) {
+            if (item != null && item.getBorrowDetailId() != null) {
+                itemMap.put(item.getBorrowDetailId(), item);
+            }
+        }
+        for (BorrowDetail detail : order.getBorrowDetails()) {
+            BorrowConditionItem req = itemMap.get(detail.getId());
+            if (req != null) {
+                BookCondition cond = (req.getBorrowCondition() != null) ? req.getBorrowCondition() : BookCondition.NORMAL;
+                if (cond == BookCondition.LOST) {
+                    throw new BadRequestException("Không thể xác nhận tình trạng 'Mất sách' lúc cho mượn");
+                }
+                detail.setBorrowCondition(cond);
+                String trimmedNote = req.getBorrowConditionNote() != null ? req.getBorrowConditionNote().trim() : null;
+                detail.setBorrowConditionNote(trimmedNote != null && trimmedNote.isEmpty() ? null : trimmedNote);
+            }
+        }
+    }
+
     private String generateOrderCode() {
         String datePart = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
         int randomPart = 1000 + new Random().nextInt(9000);
         return "OD-" + datePart + "-" + randomPart;
+    }
+
+    @Data
+    public static class BorrowConditionItem {
+        private Long borrowDetailId;
+        private BookCondition borrowCondition;
+        private String borrowConditionNote;
     }
 }

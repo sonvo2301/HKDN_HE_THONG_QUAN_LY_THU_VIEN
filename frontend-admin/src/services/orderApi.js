@@ -20,16 +20,28 @@ function mapBorrowOrderToCard(order) {
   const details = Array.isArray(order.borrowDetails) ? order.borrowDetails : []
   const items = details.map((d) => ({
     id: d.book?.id,
+    borrowDetailId: d.id,
     bookId: d.book?.id,
     title: d.book?.title || 'Tài liệu thư viện',
     author: d.book?.author || '',
     code: d.book?.documentCode || `BK-${d.book?.id || ''}`,
     shelfLocation: d.book?.shelfLocation || 'A1',
-    quantity: 1
+    quantity: 1,
+    borrowCondition: d.borrowCondition || 'NORMAL',
+    borrowConditionNote: d.borrowConditionNote || ''
   }))
 
   const firstDueDate = details.find((d) => d.dueDate)?.dueDate || ''
-  const hasOverdueDetail = details.some((d) => d.status === 'OVERDUE')
+  const now = new Date()
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const hasOverdueDetail = details.some((d) => {
+    if (d.status === 'OVERDUE') return true
+    if (d.status === 'BORROWING' && d.dueDate && String(d.dueDate).slice(0, 10) < todayStr) {
+      return true
+    }
+    return false
+  })
+  const isOverdue = (order.status === 'BORROWED' && hasOverdueDetail) || order.status === 'OVERDUE'
   const rawCampus = String(order.pickupCampus || '').trim().toUpperCase()
   const pickupCampus = ['CS1', 'CS2', 'CS3'].includes(rawCampus)
     ? rawCampus
@@ -59,6 +71,7 @@ function mapBorrowOrderToCard(order) {
     status: normalizedStatus,
     rawStatus: order.status,
     hasOverdueDetail,
+    isOverdue,
     statusLabel: statusLabels[order.status] || order.status,
     notes: order.note || '',
     items,
@@ -128,17 +141,32 @@ const orderApi = {
   },
 
   /*
-    Cap nhat trang thai xu ly cua don muon truc tiep trong DB.
+    Cap nhat trang thai xu ly cua don muon truc tiep trong DB (kem tinh trang sach neu co).
   */
-  async updateStatus(id, status, notes = '') {
+  async updateStatus(id, status, notes = '', conditionItems = null) {
     try {
       const backendStatus = status === 'PENDING' ? 'NEW' : status
-      const res = await axiosClient.put(`/borrows/${id}/status`, null, {
+      const body = Array.isArray(conditionItems) && conditionItems.length > 0
+        ? { items: conditionItems }
+        : null
+      const res = await axiosClient.put(`/borrows/${id}/status`, body, {
         params: { status: backendStatus }
       })
       return res?.data || res
     } catch (error) {
       throw new Error(error?.response?.data?.message || error.message || 'Không thể cập nhật trạng thái đơn')
+    }
+  },
+
+  /*
+    Luu tinh trang ban dau cua tung cuon sach trong don muon.
+  */
+  async saveBorrowConditions(id, items = []) {
+    try {
+      const res = await axiosClient.put(`/borrows/${id}/conditions`, { items })
+      return res?.data || res
+    } catch (error) {
+      throw new Error(error?.response?.data?.message || error.message || 'Không thể lưu tình trạng sách lúc mượn')
     }
   },
 

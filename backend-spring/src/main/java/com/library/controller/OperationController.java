@@ -7,6 +7,7 @@ import com.library.entity.*;
 import com.library.enums.*;
 import com.library.repository.*;
 import com.library.service.BorrowService;
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -61,7 +62,8 @@ public class OperationController {
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> handoverBorrowOrder(
-            @RequestParam String orderCode
+            @RequestParam String orderCode,
+            @RequestBody(required = false) HandoverRequest request
     ) {
         String extractedCode = extractQrTargetCode(orderCode);
         BorrowOrder order = resolveBorrowOrder(orderCode)
@@ -72,6 +74,10 @@ public class OperationController {
         }
         if (order.getStatus() == BorrowOrderStatus.CANCELLED || order.getStatus() == BorrowOrderStatus.RETURNED) {
             throw new BadRequestException("Không thể bàn giao đơn mượn đang ở trạng thái: " + order.getStatus());
+        }
+
+        if (request != null && request.getItems() != null && !request.getItems().isEmpty()) {
+            BorrowService.applyBorrowConditions(order, request.getItems());
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -195,7 +201,12 @@ public class OperationController {
                 itemData.put("pickupCampus", itemOriginCampus);
                 itemData.put("pickupCampusLabel", CampusCode.getLabel(itemOriginCampus));
                 itemData.put("dueDate", borrowDetail.getDueDate());
-                itemData.put("bookCondition", detail.getBookCondition().name());
+                BookCondition borrowCondition = borrowDetail.getBorrowCondition();
+                BookCondition returnCondition = detail.getBookCondition() != null ? detail.getBookCondition() : borrowCondition;
+                itemData.put("borrowCondition", borrowCondition.name());
+                itemData.put("borrowConditionNote", borrowDetail.getBorrowConditionNote());
+                itemData.put("bookCondition", returnCondition.name());
+                itemData.put("suggestedDamageFee", BookCondition.calculateDefaultDamageFee(borrowCondition, returnCondition));
                 itemData.put("note", detail.getNote());
 
                 /* Tinh toan so ngay qua han */
@@ -285,7 +296,11 @@ public class OperationController {
                 itemData.put("pickupCampus", orderCampus);
                 itemData.put("pickupCampusLabel", CampusCode.getLabel(orderCampus));
                 itemData.put("dueDate", detail.getDueDate());
-                itemData.put("bookCondition", "NORMAL");
+                BookCondition borrowCondition = detail.getBorrowCondition();
+                itemData.put("borrowCondition", borrowCondition.name());
+                itemData.put("borrowConditionNote", detail.getBorrowConditionNote());
+                itemData.put("bookCondition", borrowCondition.name());
+                itemData.put("suggestedDamageFee", BigDecimal.ZERO);
 
                 long overdueDays = 0;
                 if (detail.getDueDate() != null && today.isAfter(detail.getDueDate())) {
@@ -508,6 +523,11 @@ public class OperationController {
             }
         }
         return null;
+    }
+
+    @Data
+    public static class HandoverRequest {
+        private List<BorrowService.BorrowConditionItem> items;
     }
 }
 

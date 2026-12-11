@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  Banknote,
   BookOpen,
   Calendar,
   Check,
@@ -14,6 +15,7 @@ import {
   HelpCircle,
   MapPin,
   Printer,
+  QrCode,
   Receipt,
   RotateCcw,
   ShieldAlert,
@@ -21,17 +23,15 @@ import {
   X
 } from 'lucide-react'
 import scanApi from '../../services/scanApi'
-
-/*
-  Bang danh gia tinh trang sach thuc te tai quay va muc phi den bu tuong ung.
-*/
-const CONDITION_OPTIONS = [
-  { value: 'NORMAL', label: 'Nguyên vẹn (Tốt)', fee: 0, badgeClass: 'status--sàng' },
-  { value: 'TORN_COVER', label: 'Rách bìa / Mép nhẹ', fee: 20000, badgeClass: 'status--gom' },
-  { value: 'DIRTY_PAGE', label: 'Bẩn trang / Viết vẽ', fee: 30000, badgeClass: 'status--gom' },
-  { value: 'WATER_DAMAGED', label: 'Ướt nước / Hỏng nặng', fee: 50000, badgeClass: 'status--hủy' },
-  { value: 'LOST', label: 'Làm mất sách hoàn toàn', fee: 120000, badgeClass: 'status--hủy' }
-]
+import paymentApi from '../../services/paymentApi'
+import VietQrPaymentBox from '../VietQrPaymentBox'
+import {
+  RETURN_CONDITION_OPTIONS,
+  calculateDefaultDamageFee,
+  formatVnd,
+  getBookConditionMeta,
+  isReturnConditionAllowed
+} from '../../utils/bookCondition'
 
 const CAMPUS_LABELS = {
   CS1: 'Cơ sở 1 (Bình Thạnh)',
@@ -50,20 +50,35 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     if (!verificationData) return null
     return {
       ...verificationData,
-      items: (verificationData.items || []).map((item) => ({
-        ...item,
-        condition: item.bookCondition || 'NORMAL',
-        damageFee: item.damageFee || 0,
-        inspectorNote: item.note || ''
-      }))
+      items: (verificationData.items || []).map((item) => {
+        const borrowCond = item.borrowCondition || 'NORMAL'
+        const initialReturnCond =
+          item.bookCondition && isReturnConditionAllowed(borrowCond, item.bookCondition)
+            ? item.bookCondition
+            : borrowCond
+        const existingDamage = Number(item.damageFee || 0)
+        return {
+          ...item,
+          borrowCondition: borrowCond,
+          borrowConditionNote: item.borrowConditionNote || '',
+          condition: initialReturnCond,
+          damageFee:
+            existingDamage > 0
+              ? existingDamage
+              : calculateDefaultDamageFee(borrowCond, initialReturnCond),
+          inspectorNote: item.note || ''
+        }
+      })
     }
   })
 
-  const [paymentMethod, setPaymentMethod] = useState('CASH') /* CASH, TRANSFER, LATER */
+  const [paymentMethod, setPaymentMethod] = useState('CASH') /* CASH, TRANSFER */
   const [librarianSummaryNote, setLibrarianSummaryNote] = useState('Đã đối soát sách vật lý tại quầy')
   const [submitting, setSubmitting] = useState(false)
   const [successResult, setSuccessResult] = useState(null)
   const [errorMessage, setErrorMessage] = useState(null)
+  const [qrPaymentSession, setQrPaymentSession] = useState(null)
+  const [qrLoading, setQrLoading] = useState(false)
   const noteInputId = useId()
 
   if (!data) {
@@ -83,18 +98,24 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     )
   }
 
+  function matchesItemKey(item, targetKey) {
+    if (targetKey === undefined || targetKey === null) return false
+    const itemKey = item.detailId ?? item.borrowDetailId
+    return itemKey === targetKey
+  }
+
   /* Thay doi tinh trang thuc te cua mot cuon sach */
   function handleConditionChange(detailId, newCondition) {
-    const selected = CONDITION_OPTIONS.find((c) => c.value === newCondition)
-    const suggestedFee = selected ? selected.fee : 0
-
     setData((prev) => {
       const newItems = prev.items.map((item) => {
-        if (item.detailId === detailId || item.borrowDetailId === detailId) {
+        if (matchesItemKey(item, detailId)) {
+          if (!isReturnConditionAllowed(item.borrowCondition, newCondition)) {
+            return item
+          }
           return {
             ...item,
             condition: newCondition,
-            damageFee: suggestedFee
+            damageFee: calculateDefaultDamageFee(item.borrowCondition, newCondition)
           }
         }
         return item
@@ -108,7 +129,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     const parsedFee = Math.max(0, parseInt(newFee, 10) || 0)
     setData((prev) => {
       const newItems = prev.items.map((item) => {
-        if (item.detailId === detailId || item.borrowDetailId === detailId) {
+        if (matchesItemKey(item, detailId)) {
           return {
             ...item,
             damageFee: parsedFee
@@ -125,7 +146,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     setData((prev) => ({
       ...prev,
       items: prev.items.map((item) => {
-        if (item.detailId === detailId || item.borrowDetailId === detailId) {
+        if (matchesItemKey(item, detailId)) {
           return { ...item, inspectorNote: note }
         }
         return item
@@ -154,20 +175,58 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     stationCampus && requiredReturnCampus && stationCampus !== requiredReturnCampus
   )
 
-  /* Xac nhan hoan tat nhan tra sach tai quay */
-  async function handleConfirmReturn() {
+  async function handleGenerateQrPayment() {
     if (isWrongCampus) {
       setErrorMessage(
         `Sai cơ sở trả sách! Phiếu ${data.ticketCode} bắt buộc phải trả về ${CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}.`
       )
       return
     }
+    setQrLoading(true)
+    setErrorMessage(null)
+    try {
+      const payload = {
+        librarianNote: librarianSummaryNote,
+        stationCampus,
+        items: data.items.map((it) => ({
+          borrowDetailId: it.borrowDetailId,
+          bookCondition: it.condition,
+          damageFee: it.damageFee,
+          note: it.inspectorNote
+        }))
+      }
+      const session = await paymentApi.createReturnTicketQr(data.ticketId || 1, payload)
+      setQrPaymentSession(session)
+    } catch (err) {
+      setErrorMessage(err.message || 'Không thể tạo mã QR thanh toán.')
+    } finally {
+      setQrLoading(false)
+    }
+  }
+
+  function handlePaymentAutoConfirmed(statusRes) {
+    setQrPaymentSession(null)
+    setSuccessResult(statusRes)
+    if (onComplete) {
+      onComplete(statusRes)
+    }
+  }
+
+  /* Xac nhan hoan tat nhan tra sach tai quay */
+  async function handleConfirmReturn(overrideMethod = null) {
+    if (isWrongCampus) {
+      setErrorMessage(
+        `Sai cơ sở trả sách! Phiếu ${data.ticketCode} bắt buộc phải trả về ${CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}.`
+      )
+      return
+    }
+    const effectiveMethod = overrideMethod || paymentMethod
     setSubmitting(true)
     setErrorMessage(null)
     try {
       const payload = {
         librarianNote: librarianSummaryNote,
-        paymentMethod: data.totalFineAmount > 0 ? paymentMethod : null,
+        paymentMethod: data.totalFineAmount > 0 ? effectiveMethod : null,
         stationCampus,
         items: data.items.map((it) => ({
           borrowDetailId: it.borrowDetailId,
@@ -178,6 +237,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
       }
 
       const res = await scanApi.completeReturn(data.ticketId || 1, payload)
+      setQrPaymentSession(null)
       setSuccessResult(res)
       if (onComplete) {
         onComplete(res)
@@ -234,7 +294,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
               {data.totalFineAmount?.toLocaleString('vi-VN')} VNĐ
             </strong>
             <span style={{ fontSize: '12px', color: '#64748b', marginLeft: '10px' }}>
-              ({paymentMethod === 'CASH' ? 'Tiền mặt tại quầy' : paymentMethod === 'TRANSFER' ? 'Chuyển khoản VietQR' : 'Ghi nợ tài khoản'})
+              ({paymentMethod === 'TRANSFER' ? 'Chuyển khoản VietQR' : 'Tiền mặt tại quầy'})
             </span>
           </div>
         )}
@@ -444,6 +504,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                 <th style={{ padding: '10px 16px' }}>Đầu sách & Vị trí</th>
                 <th style={{ padding: '10px 16px' }}>Hạn trả gốc</th>
                 <th style={{ padding: '10px 16px' }}>Quá hạn</th>
+                <th style={{ padding: '10px 16px' }}>Lúc mượn</th>
                 <th style={{ padding: '10px 16px' }}>Tình trạng vật lý tại quầy</th>
                 <th style={{ padding: '10px 16px', textAlign: 'right' }}>Phí hư hại (đ)</th>
                 <th style={{ padding: '10px 16px' }}>Ghi chú kiểm tra</th>
@@ -518,17 +579,51 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                   </td>
 
                   <td style={{ padding: '12px 16px' }}>
+                    {(() => {
+                      const borrowMeta = getBookConditionMeta(item.borrowCondition)
+                      return (
+                        <div>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              fontSize: '10.5px',
+                              fontWeight: 600,
+                              background: borrowMeta.bg,
+                              color: borrowMeta.color,
+                              border: `1px solid ${borrowMeta.border}`,
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {borrowMeta.label}
+                          </span>
+                          {item.borrowConditionNote && (
+                            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                              {item.borrowConditionNote}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
+                  </td>
+
+                  <td style={{ padding: '12px 16px' }}>
                     <select
                       className="date-input"
-                      style={{ padding: '6px 8px', fontSize: '11px', width: '160px' }}
+                      style={{ padding: '6px 8px', fontSize: '11px', width: '190px' }}
                       value={item.condition}
-                      onChange={(e) => handleConditionChange(item.detailId, e.target.value)}
+                      onChange={(e) => handleConditionChange(item.detailId || item.borrowDetailId, e.target.value)}
                     >
-                      {CONDITION_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
+                      {RETURN_CONDITION_OPTIONS.map((opt) => {
+                        const allowed = isReturnConditionAllowed(item.borrowCondition, opt.value)
+                        const diffFee = calculateDefaultDamageFee(item.borrowCondition, opt.value)
+                        return (
+                          <option key={opt.value} value={opt.value} disabled={!allowed}>
+                            {opt.label} ({diffFee > 0 ? `+${formatVnd(diffFee)}` : '0 đ'})
+                          </option>
+                        )
+                      })}
                     </select>
                   </td>
 
@@ -540,7 +635,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                       min="0"
                       step="5000"
                       value={item.damageFee}
-                      onChange={(e) => handleDamageFeeChange(item.detailId, e.target.value)}
+                      onChange={(e) => handleDamageFeeChange(item.detailId || item.borrowDetailId, e.target.value)}
                     />
                   </td>
 
@@ -551,7 +646,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                       style={{ padding: '6px 8px', fontSize: '11px', width: '150px' }}
                       placeholder="Ghi chú thêm..."
                       value={item.inspectorNote}
-                      onChange={(e) => handleItemNoteChange(item.detailId, e.target.value)}
+                      onChange={(e) => handleItemNoteChange(item.detailId || item.borrowDetailId, e.target.value)}
                     />
                   </td>
                 </tr>
@@ -612,26 +707,21 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                 <button
                   type="button"
                   className={`button ${paymentMethod === 'CASH' ? 'button--primary' : 'button--secondary'}`}
-                  style={{ flex: 1, fontSize: '10px', padding: '6px' }}
-                  onClick={() => setPaymentMethod('CASH')}
+                  style={{ flex: 1, fontSize: '11px', padding: '7px 10px' }}
+                  onClick={() => {
+                    setPaymentMethod('CASH')
+                    setQrPaymentSession(null)
+                  }}
                 >
-                  Tiền mặt
+                  <Banknote size={14} /> Tiền mặt
                 </button>
                 <button
                   type="button"
                   className={`button ${paymentMethod === 'TRANSFER' ? 'button--primary' : 'button--secondary'}`}
-                  style={{ flex: 1, fontSize: '10px', padding: '6px' }}
+                  style={{ flex: 1, fontSize: '11px', padding: '7px 10px' }}
                   onClick={() => setPaymentMethod('TRANSFER')}
                 >
-                  VietQR
-                </button>
-                <button
-                  type="button"
-                  className={`button ${paymentMethod === 'LATER' ? 'button--primary' : 'button--secondary'}`}
-                  style={{ flex: 1, fontSize: '10px', padding: '6px' }}
-                  onClick={() => setPaymentMethod('LATER')}
-                >
-                  Ghi nợ
+                  <CreditCard size={14} /> Chuyển khoản VietQR
                 </button>
               </div>
             </div>
@@ -679,28 +769,59 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                 Hủy bỏ
               </button>
             )}
-            <button
-              type="button"
-              className="button button--primary"
-              style={{
-                flex: 2,
-                background: isWrongCampus ? '#94a3b8' : '#16a34a',
-                borderColor: isWrongCampus ? '#94a3b8' : '#16a34a',
-                cursor: isWrongCampus ? 'not-allowed' : 'pointer'
-              }}
-              onClick={handleConfirmReturn}
-              disabled={submitting || isWrongCampus}
-            >
-              <Check size={14} />
-              {submitting
-                ? 'Đang hoàn tất...'
-                : isWrongCampus
-                ? `Sai cơ sở (Bắt buộc trả tại ${requiredReturnCampus})`
-                : 'Xác nhận hoàn tất trả sách & Nhập kho'}
-            </button>
+            {data.totalFineAmount > 0 && paymentMethod === 'TRANSFER' ? (
+              !qrPaymentSession && (
+                <button
+                  type="button"
+                  className="button button--primary"
+                  style={{ flex: 2 }}
+                  onClick={handleGenerateQrPayment}
+                  disabled={qrLoading || isWrongCampus}
+                >
+                  <QrCode size={14} />
+                  {qrLoading
+                    ? 'Đang tạo mã QR...'
+                    : isWrongCampus
+                    ? `Sai cơ sở (Bắt buộc trả tại ${requiredReturnCampus})`
+                    : 'Tạo mã QR Techcombank'}
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                className="button button--primary"
+                style={{
+                  flex: 2,
+                  background: isWrongCampus ? '#94a3b8' : '#16a34a',
+                  borderColor: isWrongCampus ? '#94a3b8' : '#16a34a',
+                  cursor: isWrongCampus ? 'not-allowed' : 'pointer'
+                }}
+                onClick={() => handleConfirmReturn()}
+                disabled={submitting || isWrongCampus}
+              >
+                <Check size={14} />
+                {submitting
+                  ? 'Đang hoàn tất...'
+                  : isWrongCampus
+                  ? `Sai cơ sở (Bắt buộc trả tại ${requiredReturnCampus})`
+                  : 'Xác nhận hoàn tất trả sách & Nhập kho'}
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {data.totalFineAmount > 0 && paymentMethod === 'TRANSFER' && qrPaymentSession && (
+        <VietQrPaymentBox
+          session={qrPaymentSession}
+          currentAmount={data.totalFineAmount}
+          disabled={isWrongCampus}
+          submitting={submitting || qrLoading}
+          onRefreshQr={handleGenerateQrPayment}
+          onPaymentAutoConfirmed={handlePaymentAutoConfirmed}
+          onManualConfirm={() => handleConfirmReturn('TRANSFER')}
+        />
+      )}
     </div>
   )
 }

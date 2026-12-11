@@ -6,6 +6,7 @@ import AdminRouteGuard, { RemoteScannerGuard } from './components/AdminRouteGuar
 const DashboardOverviewPage = lazy(() => import('./pages/DashboardOverviewPage'))
 const InventoryManagementPage = lazy(() => import('./pages/InventoryManagementPage'))
 const OrderWorkflowPage = lazy(() => import('./pages/OrderWorkflowPage'))
+const ReturnWorkflowPage = lazy(() => import('./pages/ReturnWorkflowPage'))
 const FineTrackingPage = lazy(() => import('./pages/FineTrackingPage'))
 const UserManagementPage = lazy(() => import('./pages/UserManagementPage'))
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage'))
@@ -47,6 +48,7 @@ export default function App() {
           <Route path="dashboard" element={<DashboardOverviewPage />} />
           <Route path="inventory" element={<InventoryManagementPage />} />
           <Route path="orders" element={<OrderWorkflowPage />} />
+          <Route path="returns" element={<ReturnWorkflowPage />} />
           <Route path="fines" element={<FineTrackingPage />} />
           <Route path="users" element={<UserManagementPage />} />
           <Route path="audit-logs" element={<AuditLogPage />} />

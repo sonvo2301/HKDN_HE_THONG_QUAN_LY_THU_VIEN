@@ -11,6 +11,32 @@ const orderStatusLabelMap = {
   CANCELLED: 'Đã hủy'
 }
 
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+function parseLocalDate(value) {
+  if (!value) return null
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value
+  }
+  const str = String(value).trim()
+  const dateOnlyMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (dateOnlyMatch) {
+    return new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+  }
+  const parsed = new Date(str)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function toLocalDayKey(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+}
+
+function toLocalMonthKey(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`
+}
+
 /*
   Dich vu ket noi API thong ke Dashboard.
   Lay truc tiep du lieu that tu Database may chu Backend (khong dung du lieu gia).
@@ -65,49 +91,103 @@ const statsApi = {
   },
 
   /*
-    Tinh toan luu luong muon va tra sach theo 7 ngay trong tuan tu don muon that trong DB.
+    Lay danh sach don muon tu DB phuc vu ve bieu do luu luong muon tra.
   */
-  async getWeeklyActivity() {
-    const labels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN']
-    const borrowed = [0, 0, 0, 0, 0, 0, 0]
-    const returned = [0, 0, 0, 0, 0, 0, 0]
-
+  async getActivityOrders() {
     try {
-      let res = await axiosClient.get('/borrows', { params: { size: 200 } })
+      let res = await axiosClient.get('/borrows', { params: { size: 500 } })
       if (res && res.data) res = res.data
-      const list = Array.isArray(res) ? res : res?.content || []
+      return Array.isArray(res) ? res : res?.content || []
+    } catch (error) {
+      console.error('Lỗi tải dữ liệu lưu lượng mượn/trả:', error.message)
+      return []
+    }
+  },
 
-      list.forEach((order) => {
+  /*
+    Tong hop du lieu bieu do theo moc thoi gian thuc ('week' | 'month' | 'year').
+  */
+  buildActivityChartData(orders = [], period = 'week', referenceDate = new Date()) {
+    const today = new Date(
+      referenceDate.getFullYear(),
+      referenceDate.getMonth(),
+      referenceDate.getDate()
+    )
+
+    const keys = []
+    const labels = []
+    let rangeLabel = ''
+
+    if (period === 'year') {
+      const year = today.getFullYear()
+      for (let m = 1; m <= 12; m += 1) {
+        keys.push(`${year}-${pad2(m)}`)
+        labels.push(`${pad2(m)}/${year}`)
+      }
+      rangeLabel = `Thống kê theo 12 tháng năm ${year}`
+    } else if (period === 'month') {
+      const year = today.getFullYear()
+      const month = today.getMonth() + 1
+      const daysInMonth = new Date(year, month, 0).getDate()
+      for (let day = 1; day <= daysInMonth; day += 1) {
+        keys.push(`${year}-${pad2(month)}-${pad2(day)}`)
+        labels.push(`${pad2(day)}/${pad2(month)}`)
+      }
+      rangeLabel = `Thống kê từng ngày trong tháng ${pad2(month)}/${year}`
+    } else {
+      for (let offset = 6; offset >= 0; offset -= 1) {
+        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset)
+        keys.push(toLocalDayKey(d))
+        labels.push(`${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`)
+      }
+      const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)
+      const fmtFull = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`
+      rangeLabel = `7 ngày gần nhất (${fmtFull(start)} – ${fmtFull(today)})`
+    }
+
+    const keyIndex = new Map(keys.map((k, idx) => [k, idx]))
+    const borrowed = new Array(keys.length).fill(0)
+    const returned = new Array(keys.length).fill(0)
+    const toKey = period === 'year' ? toLocalMonthKey : toLocalDayKey
+
+    orders.forEach((order) => {
+      if (order.status !== 'CANCELLED') {
         const borrowTimestamp = order.actualPickupDate || order.createdAt
-        if (borrowTimestamp) {
-          const d = new Date(borrowTimestamp)
-          if (!Number.isNaN(d.getTime())) {
-            const idx = (d.getDay() + 6) % 7
-            const count = Array.isArray(order.borrowDetails) && order.borrowDetails.length > 0
-              ? order.borrowDetails.length
-              : 1
+        const borrowDate = parseLocalDate(borrowTimestamp)
+        if (borrowDate) {
+          const idx = keyIndex.get(toKey(borrowDate))
+          if (idx !== undefined) {
+            const count =
+              Array.isArray(order.borrowDetails) && order.borrowDetails.length > 0
+                ? order.borrowDetails.length
+                : 1
             borrowed[idx] += count
           }
         }
+      }
 
-        if (Array.isArray(order.borrowDetails)) {
-          order.borrowDetails.forEach((detail) => {
-            if (detail.actualReturnDate) {
-              const rd = new Date(detail.actualReturnDate)
-              if (!Number.isNaN(rd.getTime())) {
-                const idx = (rd.getDay() + 6) % 7
-                returned[idx] += 1
-              }
+      if (Array.isArray(order.borrowDetails)) {
+        order.borrowDetails.forEach((detail) => {
+          const returnDate = parseLocalDate(detail.actualReturnDate)
+          if (returnDate) {
+            const idx = keyIndex.get(toKey(returnDate))
+            if (idx !== undefined) {
+              returned[idx] += 1
             }
-          })
-        }
-      })
+          }
+        })
+      }
+    })
 
-      return { labels, borrowed, returned }
-    } catch (error) {
-      console.error('Lỗi tải biểu đồ lưu lượng tuần:', error.message)
-      return { labels, borrowed, returned }
-    }
+    return { labels, borrowed, returned, rangeLabel }
+  },
+
+  /*
+    Tinh toan luu luong muon va tra sach theo ky ('week' | 'month' | 'year').
+  */
+  async getWeeklyActivity(period = 'week') {
+    const orders = await this.getActivityOrders()
+    return this.buildActivityChartData(orders, period)
   },
 
   /*
@@ -131,44 +211,56 @@ const statsApi = {
   },
 
   /*
-    Lay danh sach cac don muon moi nhat tu Database (/api/borrows).
+    Lay danh sach don muon moi dang cho thu thu soan sach tu Database (/api/borrows).
   */
   async getRecentOrders() {
     try {
-      let res = await axiosClient.get('/borrows', { params: { page: 0, size: 5 } })
+      let res = await axiosClient.get('/borrows', { params: { page: 0, size: 50 } })
       if (res && res.data) res = res.data
       const list = Array.isArray(res) ? res : res.content || []
 
-      if (list.length > 0) {
-        return list.slice(0, 5).map((order) => {
-          const firstBook =
-            order.borrowDetails?.[0]?.book?.title ||
-            order.items?.[0]?.title ||
-            order.books?.[0]?.title ||
-            'Tài liệu mượn'
-          let statusClass = 'status--mới'
-          if (order.status === 'READY_FOR_PICKUP') statusClass = 'status--sàng'
-          if (order.status === 'NEW' || order.status === 'PENDING' || order.status === 'PROCESSING') {
-            statusClass = 'status--gom'
-          }
-          if (order.status === 'BORROWED') statusClass = 'status--giao'
+      const pendingList = list.filter((order) =>
+        ['NEW', 'PENDING', 'PROCESSING'].includes(order.status)
+      )
 
-          const studentName = order.user?.fullName || order.studentName || 'Sinh viên'
-          const studentId = order.user?.username || order.studentId || ''
+      return pendingList.slice(0, 5).map((order) => {
+        const details = Array.isArray(order.borrowDetails) ? order.borrowDetails : []
+        const firstBook =
+          details[0]?.book?.title ||
+          order.items?.[0]?.title ||
+          order.books?.[0]?.title ||
+          'Tài liệu mượn'
+        const extraCount = details.length > 1 ? details.length - 1 : 0
+        const bookSummary = extraCount > 0 ? `${firstBook} (+${extraCount} sách khác)` : firstBook
 
-          return {
-            id: order.orderCode || `ORD-${order.id}`,
-            student: studentId ? `${studentName} (${studentId})` : studentName,
-            bookTitle: firstBook,
-            pickupTime: `${order.pickupDate || ''} ${order.pickupSlot || ''}`.trim() || 'Trong ngày',
-            status: order.statusLabel || order.status,
-            statusClass: statusClass
-          }
-        })
-      }
-      throw new Error('Không có đơn mượn nào trả về')
+        const studentName = order.user?.fullName || order.studentName || 'Sinh viên'
+        const studentId = order.user?.username || order.studentId || ''
+        const slotSource = String(order.pickupSlot || order.note || '').toLowerCase()
+        let pickupShift = ''
+        if (slotSource.includes('08:00') || slotSource.includes('morning') || slotSource.includes('sáng')) {
+          pickupShift = 'Ca sáng (08:00 – 11:30)'
+        } else if (slotSource.includes('13:30') || slotSource.includes('afternoon') || slotSource.includes('chiều')) {
+          pickupShift = 'Ca chiều (13:30 – 17:00)'
+        } else if (slotSource.includes('17:30') || slotSource.includes('evening') || slotSource.includes('tối')) {
+          pickupShift = 'Ca tối (17:30 – 20:00)'
+        } else if (order.pickupSlot) {
+          pickupShift = order.pickupSlot
+        }
+        const pickupDate = order.pickupDate || ''
+
+        return {
+          id: order.orderCode || `ORD-${order.id}`,
+          student: studentId ? `${studentName} (${studentId})` : studentName,
+          bookTitle: bookSummary,
+          pickupDate,
+          pickupShift,
+          pickupTime: [pickupDate, pickupShift].filter(Boolean).join(' · ') || 'Trong ngày',
+          status: orderStatusLabelMap[order.status] || order.statusLabel || order.status,
+          statusClass: 'status--gom'
+        }
+      })
     } catch (error) {
-      console.error('Lỗi tải danh sách đơn gần đây từ DB:', error.message)
+      console.error('Lỗi tải danh sách đơn cần soạn từ DB:', error.message)
       return []
     }
   }

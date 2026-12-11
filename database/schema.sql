@@ -110,6 +110,9 @@ CREATE TABLE dbo.borrow_details (
     renewal_count INT NOT NULL CONSTRAINT df_borrow_detail_renewal DEFAULT 0,
     status VARCHAR(30) NOT NULL CONSTRAINT df_borrow_detail_status DEFAULT 'BORROWING'
         CONSTRAINT chk_borrow_detail_status CHECK (status IN ('BORROWING', 'RETURNED', 'OVERDUE', 'LOST')),
+    borrow_condition VARCHAR(30) NOT NULL CONSTRAINT df_borrow_detail_condition DEFAULT 'NORMAL'
+        CONSTRAINT chk_borrow_detail_condition CHECK (borrow_condition IN ('NORMAL', 'TORN_COVER', 'DIRTY_PAGE', 'WATER_DAMAGED')),
+    borrow_condition_note NVARCHAR(500) NULL,
     created_at DATETIME NOT NULL CONSTRAINT df_borrow_detail_created_at DEFAULT GETDATE(),
     updated_at DATETIME NULL,
     CONSTRAINT fk_borrow_detail_order FOREIGN KEY (borrow_order_id) REFERENCES dbo.borrow_orders (id) ON DELETE CASCADE,

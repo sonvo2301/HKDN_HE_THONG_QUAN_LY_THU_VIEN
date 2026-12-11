@@ -24,6 +24,7 @@ import {
   XCircle
 } from 'lucide-react'
 import orderApi from '../services/orderApi'
+import { BORROW_CONDITION_OPTIONS, getBookConditionMeta } from '../utils/bookCondition'
 
 /*
   Dinh nghia 4 cot quy trinh Kanban theo tien trinh don muon sach.
@@ -52,10 +53,10 @@ const KANBAN_COLUMNS = [
   },
   {
     id: 'COMPLETED_OR_OVERDUE',
-    title: 'Quá hạn / Hoàn tất',
+    title: 'Quá hạn / Đã hủy',
     dotClass: 'kanban-dot--violet',
     badgeColor: '#8b5cf6',
-    description: 'Đơn quá hạn cần đôn đốc hoặc đã hoàn tất trả sách'
+    description: 'Đơn mượn đã quá hạn trả cần đôn đốc hoặc đơn mượn đã bị hủy'
   }
 ]
 
@@ -75,6 +76,8 @@ export default function OrderWorkflowPage() {
 
   /* Modal chi tiet don */
   const [selectedOrder, setSelectedOrder] = useState(null)
+  const [borrowConditions, setBorrowConditions] = useState([])
+  const [savingConditions, setSavingConditions] = useState(false)
 
   /* Modal ban giao nhanh bang ma QR */
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
@@ -118,10 +121,66 @@ export default function OrderWorkflowPage() {
     return true
   })
 
-  /* Chuyen trang thai don muon sach */
-  async function handleAdvanceStatus(order, newStatus, actionName) {
+  function openOrderDetail(order) {
+    setSelectedOrder(order)
+    const items = order?.items || order?.books || []
+    setBorrowConditions(
+      items.map((item) => ({
+        borrowDetailId: item.borrowDetailId,
+        title: item.title,
+        author: item.author,
+        code: item.code,
+        shelfLocation: item.shelfLocation,
+        quantity: item.quantity || 1,
+        borrowCondition: item.borrowCondition || 'NORMAL',
+        borrowConditionNote: item.borrowConditionNote || ''
+      }))
+    )
+  }
+
+  function updateBorrowConditionItem(borrowDetailId, field, value) {
+    setBorrowConditions((prev) =>
+      prev.map((item) =>
+        item.borrowDetailId === borrowDetailId ? { ...item, [field]: value } : item
+      )
+    )
+  }
+
+  async function handleSaveBorrowConditions() {
+    if (!selectedOrder) return
+    setSavingConditions(true)
     try {
-      await orderApi.updateStatus(order.id, newStatus)
+      const payload = borrowConditions
+        .filter((item) => item.borrowDetailId)
+        .map((item) => ({
+          borrowDetailId: item.borrowDetailId,
+          borrowCondition: item.borrowCondition || 'NORMAL',
+          borrowConditionNote: item.borrowConditionNote || ''
+        }))
+      await orderApi.saveBorrowConditions(selectedOrder.id, payload)
+      showToast(`Đã lưu tình trạng sách ban đầu cho đơn #${selectedOrder.orderCode}`)
+      fetchOrders()
+    } catch (err) {
+      showToast('Lỗi lưu tình trạng sách: ' + err.message, 'error')
+    } finally {
+      setSavingConditions(false)
+    }
+  }
+
+  /* Chuyen trang thai don muon sach */
+  async function handleAdvanceStatus(order, newStatus, actionName, conditionItems = null) {
+    try {
+      const payloadConditions = Array.isArray(conditionItems)
+        ? conditionItems
+            .filter((item) => item.borrowDetailId)
+            .map((item) => ({
+              borrowDetailId: item.borrowDetailId,
+              borrowCondition: item.borrowCondition || 'NORMAL',
+              borrowConditionNote: item.borrowConditionNote || ''
+            }))
+        : null
+
+      await orderApi.updateStatus(order.id, newStatus, '', payloadConditions)
       showToast(`Đã chuyển đơn #${order.orderCode} sang trạng thái ${actionName}`)
       fetchOrders()
       if (selectedOrder && selectedOrder.id === order.id) {
@@ -166,25 +225,33 @@ export default function OrderWorkflowPage() {
     }
   }
 
+  /* Loai bo don da tra sach (da duoc quan ly ben Luong don tra) */
+  const visibleOrders = filteredOrders.filter((o) => o.status !== 'RETURNED')
+
   /* Phan loai don vao cac cot Kanban */
-  const pendingOrders = filteredOrders.filter(
+  const pendingOrders = visibleOrders.filter(
     (o) => o.status === 'NEW' || o.status === 'PENDING' || o.status === 'PROCESSING'
   )
-  const readyOrders = filteredOrders.filter((o) => o.status === 'READY_FOR_PICKUP')
-  const borrowedOrders = filteredOrders.filter((o) => o.status === 'BORROWED')
-  const overdueOrReturnedOrders = filteredOrders.filter(
-    (o) => o.status === 'OVERDUE' || o.status === 'RETURNED' || o.status === 'CANCELLED'
+  const readyOrders = visibleOrders.filter((o) => o.status === 'READY_FOR_PICKUP')
+  const borrowedOrders = visibleOrders.filter((o) => o.status === 'BORROWED' && !o.isOverdue)
+  const overdueOrCancelledOrders = visibleOrders.filter(
+    (o) => o.isOverdue || o.status === 'OVERDUE' || o.status === 'CANCELLED'
   )
 
   const columnMap = {
     PENDING: pendingOrders,
     READY_FOR_PICKUP: readyOrders,
     BORROWED: borrowedOrders,
-    COMPLETED_OR_OVERDUE: overdueOrReturnedOrders
+    COMPLETED_OR_OVERDUE: overdueOrCancelledOrders
   }
 
   /* Hien thi nhan trang thai cua don muon */
   function renderStatusBadge(order) {
+    const isDanger = order.isOverdue || order.status === 'OVERDUE' || order.status === 'CANCELLED'
+    const label = order.isOverdue && order.status === 'BORROWED'
+      ? 'Quá hạn'
+      : order.statusLabel || order.status
+
     return (
       <span
         style={{
@@ -194,21 +261,19 @@ export default function OrderWorkflowPage() {
           padding: '2px 7px',
           borderRadius: '4px',
           whiteSpace: 'nowrap',
-          background:
-            order.status === 'OVERDUE'
-              ? '#fee2e2'
-              : order.status === 'RETURNED'
-                ? '#f0fdf4'
-                : '#eff6ff',
-          color:
-            order.status === 'OVERDUE'
-              ? '#b91c1c'
-              : order.status === 'RETURNED'
-                ? '#15803d'
-                : '#1d4ed8'
+          background: isDanger
+            ? '#fee2e2'
+            : order.status === 'RETURNED'
+              ? '#f0fdf4'
+              : '#eff6ff',
+          color: isDanger
+            ? '#b91c1c'
+            : order.status === 'RETURNED'
+              ? '#15803d'
+              : '#1d4ed8'
         }}
       >
-        {order.statusLabel || order.status}
+        {label}
       </span>
     )
   }
@@ -346,7 +411,8 @@ export default function OrderWorkflowPage() {
             borderColor: '#16a34a',
             whiteSpace: 'nowrap'
           }}
-          onClick={() => handleAdvanceStatus(order, 'BORROWED', 'Đang mượn')}
+          title="Kiểm tra tình trạng sách ban đầu và xác nhận bàn giao"
+          onClick={() => openOrderDetail(order)}
         >
           Bàn giao <Check size={12} />
         </button>
@@ -465,8 +531,8 @@ export default function OrderWorkflowPage() {
             <AlertCircle size={20} />
           </span>
           <div className="metric-card__body">
-            <p>Quá hạn / Hoàn tất</p>
-            <strong>{overdueOrReturnedOrders.length} đơn</strong>
+            <p>Quá hạn / Đã hủy</p>
+            <strong>{overdueOrCancelledOrders.length} đơn</strong>
           </div>
         </div>
       </div>
@@ -527,7 +593,7 @@ export default function OrderWorkflowPage() {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '12px', color: '#64748b' }}>
-            Hiển thị <strong>{filteredOrders.length}</strong> đơn mượn
+            Hiển thị <strong>{visibleOrders.length}</strong> đơn mượn
           </span>
 
           <div className="view-switch" role="group" aria-label="Chế độ hiển thị luồng đơn">
@@ -635,9 +701,9 @@ export default function OrderWorkflowPage() {
                                 }}
                               >
                                 <Calendar size={14} style={{ flexShrink: 0, color: '#64748b' }} />
-                                {order.status === 'BORROWED' ? (
+                                {order.status === 'BORROWED' || order.status === 'OVERDUE' ? (
                                   <span>
-                                    Hạn trả: <strong style={{ color: '#16a34a' }}>{order.dueDate}</strong>
+                                    Hạn trả: <strong style={{ color: order.isOverdue ? '#dc2626' : '#16a34a' }}>{order.dueDate}</strong>
                                   </span>
                                 ) : (
                                   <span>
@@ -668,7 +734,7 @@ export default function OrderWorkflowPage() {
                                   type="button"
                                   className="text-button"
                                   style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}
-                                  onClick={() => setSelectedOrder(order)}
+                                  onClick={() => openOrderDetail(order)}
                                 >
                                   <Eye size={12} /> Chi tiết
                                 </button>
@@ -774,9 +840,9 @@ export default function OrderWorkflowPage() {
                           }}
                         >
                           <Calendar size={13} style={{ flexShrink: 0, color: '#64748b' }} />
-                          {order.status === 'BORROWED' ? (
+                          {order.status === 'BORROWED' || order.status === 'OVERDUE' ? (
                             <span>
-                              Hạn trả: <strong style={{ color: '#16a34a' }}>{order.dueDate}</strong>
+                              Hạn trả: <strong style={{ color: order.isOverdue ? '#dc2626' : '#16a34a' }}>{order.dueDate}</strong>
                             </span>
                           ) : (
                             <span>
@@ -821,7 +887,7 @@ export default function OrderWorkflowPage() {
                             type="button"
                             className="text-button"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                            onClick={() => setSelectedOrder(order)}
+                            onClick={() => openOrderDetail(order)}
                           >
                             <Eye size={12} /> Chi tiết
                           </button>
@@ -859,7 +925,7 @@ export default function OrderWorkflowPage() {
             style={{
               backgroundColor: '#ffffff',
               borderRadius: '14px',
-              maxWidth: '620px',
+              maxWidth: '760px',
               width: '100%',
               padding: '24px',
               boxShadow: '0 20px 40px rgba(0, 0, 0, 0.15)',
@@ -963,7 +1029,7 @@ export default function OrderWorkflowPage() {
               </div>
             </div>
 
-            {/* Danh sach sach muon trong don */}
+            {/* Danh sach sach muon trong don & xac nhan dieu kien ban dau */}
             <div style={{ marginBottom: '16px' }}>
               <div
                 style={{
@@ -980,46 +1046,151 @@ export default function OrderWorkflowPage() {
                 {(selectedOrder.items || selectedOrder.books)?.length || 0})
               </div>
 
-              <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
-                <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}>
-                  <thead style={{ background: '#f8fafc' }}>
-                    <tr>
-                      <th style={{ width: '54%', padding: '8px 12px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
-                      <th style={{ width: '21%', padding: '8px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>MÃ TÀI LIỆU</th>
-                      <th style={{ width: '16%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>VỊ TRÍ KỆ</th>
-                      <th style={{ width: '9%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>SL</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(selectedOrder.items || selectedOrder.books)?.map((item, idx) => (
-                      <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
-                          <strong>{item.title}</strong>
-                          <div style={{ fontSize: '11px', color: '#64748b' }}>{item.author}</div>
-                        </td>
-                        <td style={{ padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap' }}>{item.code}</td>
-                        <td style={{ padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '4px',
-                              color: '#1d4ed8',
-                              fontWeight: 600
-                            }}
-                          >
-                            <MapPin size={12} /> {item.shelfLocation}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 8px', textAlign: 'center', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                          {item.quantity || 1}
-                        </td>
+              {['NEW', 'PENDING', 'PROCESSING', 'READY_FOR_PICKUP'].includes(selectedOrder.status) ? (
+                <>
+                  <div
+                    style={{
+                      padding: '9px 12px',
+                      marginBottom: '10px',
+                      borderRadius: '8px',
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      fontSize: '11.5px',
+                      color: '#1e40af'
+                    }}
+                  >
+                    Xác nhận tình trạng ban đầu của từng cuốn sách trước khi bàn giao để làm cơ sở đối chiếu khi sinh viên trả sách.
+                  </div>
+                  <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                    <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}>
+                      <thead style={{ background: '#f8fafc' }}>
+                        <tr>
+                          <th style={{ width: '36%', padding: '8px 12px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
+                          <th style={{ width: '11%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>VỊ TRÍ KỆ</th>
+                          <th style={{ width: '27%', padding: '8px 8px', textAlign: 'left' }}>TÌNH TRẠNG LÚC MƯỢN</th>
+                          <th style={{ width: '26%', padding: '8px 10px', textAlign: 'left' }}>GHI CHÚ BAN ĐẦU</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {borrowConditions.map((item, idx) => (
+                          <tr key={item.borrowDetailId || idx} style={{ borderTop: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
+                              <strong>{item.title}</strong>
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                {item.code}{item.author ? ` · ${item.author}` : ''}
+                              </div>
+                            </td>
+                            <td style={{ padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '4px',
+                                  color: '#1d4ed8',
+                                  fontWeight: 600
+                                }}
+                              >
+                                <MapPin size={12} /> {item.shelfLocation}
+                              </span>
+                            </td>
+                            <td style={{ padding: '8px 8px' }}>
+                              <select
+                                className="date-input"
+                                style={{ width: '100%', padding: '6px 8px', fontSize: '11px' }}
+                                value={item.borrowCondition}
+                                onChange={(e) =>
+                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowCondition', e.target.value)
+                                }
+                              >
+                                {BORROW_CONDITION_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td style={{ padding: '8px 10px' }}>
+                              <input
+                                type="text"
+                                className="date-input"
+                                style={{ width: '100%', padding: '6px 8px', fontSize: '11px', boxSizing: 'border-box' }}
+                                placeholder="Ví dụ: Bìa hơi quăn góc..."
+                                value={item.borrowConditionNote}
+                                onChange={(e) =>
+                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowConditionNote', e.target.value)
+                                }
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                  <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}>
+                    <thead style={{ background: '#f8fafc' }}>
+                      <tr>
+                        <th style={{ width: '42%', padding: '8px 12px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
+                        <th style={{ width: '16%', padding: '8px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>MÃ TÀI LIỆU</th>
+                        <th style={{ width: '11%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>VỊ TRÍ KỆ</th>
+                        <th style={{ width: '31%', padding: '8px 10px', textAlign: 'left' }}>TÌNH TRẠNG LÚC MƯỢN</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {(selectedOrder.items || selectedOrder.books)?.map((item, idx) => {
+                        const condMeta = getBookConditionMeta(item.borrowCondition)
+                        return (
+                          <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
+                              <strong>{item.title}</strong>
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>{item.author}</div>
+                            </td>
+                            <td style={{ padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap' }}>{item.code}</td>
+                            <td style={{ padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '4px',
+                                  color: '#1d4ed8',
+                                  fontWeight: 600
+                                }}
+                              >
+                                <MapPin size={12} /> {item.shelfLocation}
+                              </span>
+                            </td>
+                            <td style={{ padding: '8px 10px' }}>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  padding: '2px 8px',
+                                  borderRadius: '4px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 600,
+                                  background: condMeta.bg,
+                                  color: condMeta.color,
+                                  border: `1px solid ${condMeta.border}`
+                                }}
+                              >
+                                {condMeta.label}
+                              </span>
+                              {item.borrowConditionNote && (
+                                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>
+                                  {item.borrowConditionNote}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* Thong tin ma QR don muon */}
@@ -1062,12 +1233,23 @@ export default function OrderWorkflowPage() {
                 Đóng
               </button>
 
+              {['NEW', 'PENDING', 'PROCESSING', 'READY_FOR_PICKUP'].includes(selectedOrder.status) && (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={savingConditions}
+                  onClick={handleSaveBorrowConditions}
+                >
+                  {savingConditions ? 'Đang lưu...' : 'Lưu tình trạng'}
+                </button>
+              )}
+
               {(selectedOrder.status === 'NEW' || selectedOrder.status === 'PENDING') && (
                 <button
                   type="button"
                   className="button button--primary"
                   onClick={() =>
-                    handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng lấy sách')
+                    handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng lấy sách', borrowConditions)
                   }
                 >
                   Xác nhận đã soạn xong
@@ -1078,7 +1260,7 @@ export default function OrderWorkflowPage() {
                 <button
                   type="button"
                   className="button button--primary"
-                  onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng')}
+                  onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng', borrowConditions)}
                 >
                   Xác nhận gom xong (Sẵn sàng)
                 </button>
@@ -1089,7 +1271,7 @@ export default function OrderWorkflowPage() {
                   type="button"
                   className="button button--primary"
                   style={{ background: '#16a34a', borderColor: '#16a34a' }}
-                  onClick={() => handleAdvanceStatus(selectedOrder, 'BORROWED', 'Đang mượn')}
+                  onClick={() => handleAdvanceStatus(selectedOrder, 'BORROWED', 'Đang mượn', borrowConditions)}
                 >
                   Xác nhận bàn giao sách
                 </button>
