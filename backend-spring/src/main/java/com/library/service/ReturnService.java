@@ -19,15 +19,18 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
- * Service xử lý toàn bộ nghiệp vụ Hẹn trả sách sớm (ReturnTicket) và Đối soát hoàn tất trả tại quầy
- * - Validate chặt chẽ ngày hẹn trả sớm (today <= scheduledReturnDate <= dueDate)
+ * Service xử lý toàn bộ nghiệp vụ Hẹn trả sách sớm (ReturnTicket) và Đối soát
+ * hoàn tất trả tại quầy
+ * - Validate chặt chẽ ngày hẹn trả sớm (today <= scheduledReturnDate <=
+ * dueDate)
  * - Sinh mã QR phiếu trả sách qua QrService
- * - Đối soát tình trạng sách vật lý, tự động tính phạt trễ hạn (5.000đ/ngày) + phụ thu hư hại
- * - Phối hợp với BookService cập nhật lại tồn kho khả dụng (availableQuantity + 1)
+ * - Đối soát tình trạng sách vật lý, tự động tính phạt trễ hạn (5.000đ/ngày) +
+ * phụ thu hư hại
+ * - Phối hợp với BookService cập nhật lại tồn kho khả dụng (availableQuantity +
+ * 1)
  */
 @Service
 @RequiredArgsConstructor
@@ -45,27 +48,27 @@ public class ReturnService {
     private final SimpMessagingTemplate messagingTemplate;
 
     /**
-     * Sinh viên tạo phiếu hẹn trả sách sớm kèm mã QR (Validate scheduledReturnDate <= dueDate)
+     * Sinh viên tạo phiếu hẹn trả sách sớm kèm mã QR (Validate scheduledReturnDate
+     * <= dueDate)
      */
     @Transactional
     public Map<String, Object> createReturnTicket(
             User currentUser,
             List<Long> borrowDetailIds,
-            LocalDate scheduledReturnDate
-    ) {
+            LocalDate scheduledReturnDate) {
         return createReturnTicket(currentUser, borrowDetailIds, scheduledReturnDate, null);
     }
 
     /**
-     * Sinh viên tạo phiếu hẹn trả sách sớm kèm mã QR và ràng buộc trả về đúng cơ sở đã mượn
+     * Sinh viên tạo phiếu hẹn trả sách sớm kèm mã QR và ràng buộc trả về đúng cơ sở
+     * đã mượn
      */
     @Transactional
     public Map<String, Object> createReturnTicket(
             User currentUser,
             List<Long> borrowDetailIds,
             LocalDate scheduledReturnDate,
-            String returnCampus
-    ) {
+            String returnCampus) {
         if (currentUser == null) {
             throw new BadRequestException("Vui lòng đăng nhập để tạo phiếu hẹn trả sách");
         }
@@ -114,14 +117,14 @@ public class ReturnService {
             // 3. Kiểm tra trạng thái sách đang mượn
             if (borrowDetail.getStatus() == BorrowDetailStatus.RETURNED
                     || borrowDetail.getStatus() == BorrowDetailStatus.LOST) {
-                throw new BadRequestException("Cuốn sách '" + borrowDetail.getBook().getTitle() + "' đã được trả hoặc đã báo mất trước đó");
+                throw new BadRequestException(
+                        "Cuốn sách '" + borrowDetail.getBook().getTitle() + "' đã được trả hoặc đã báo mất trước đó");
             }
 
             // 4. Ràng buộc cơ sở trả: Mượn ở cơ sở nào bắt buộc phải trả về đúng cơ sở đó
             String originCampus = CampusCode.resolveOrDefault(
                     borrowDetail.getBorrowOrder().getPickupCampus(),
-                    borrowDetail.getBorrowOrder().getNote()
-            );
+                    borrowDetail.getBorrowOrder().getNote());
             originCampuses.add(originCampus);
             if (requestedCampus != null && !requestedCampus.equals(originCampus)) {
                 throw new BadRequestException(String.format(
@@ -129,35 +132,33 @@ public class ReturnService {
                         borrowDetail.getBook().getTitle(),
                         CampusCode.getLabel(originCampus),
                         CampusCode.getLabel(originCampus),
-                        CampusCode.getLabel(requestedCampus)
-                ));
+                        CampusCode.getLabel(requestedCampus)));
             }
 
             // 5. Validate quy tắc nghiệp vụ:
             // - Nếu sách chưa quá hạn: ngày hẹn trả không vượt quá dueDate
-            // - Nếu sách đã quá hạn: cho phép hẹn trả trong vòng tối đa 3 ngày kể từ hôm nay
+            // - Nếu sách đã quá hạn: cho phép hẹn trả trong vòng tối đa 3 ngày kể từ hôm
+            // nay
             if (borrowDetail.getDueDate() != null) {
                 if (!borrowDetail.getDueDate().isBefore(today)) {
                     if (scheduledReturnDate.isAfter(borrowDetail.getDueDate())) {
                         throw new BadRequestException(String.format(
                                 "Ngày hẹn trả (%s) của cuốn sách '%s' không được vượt quá hạn trả quy định (%s)",
-                                scheduledReturnDate, borrowDetail.getBook().getTitle(), borrowDetail.getDueDate()
-                        ));
+                                scheduledReturnDate, borrowDetail.getBook().getTitle(), borrowDetail.getDueDate()));
                     }
                 } else if (scheduledReturnDate.isAfter(today.plusDays(3))) {
                     throw new BadRequestException(String.format(
                             "Sách '%s' đã quá hạn trả (%s). Vui lòng đặt lịch mang trả trong vòng 3 ngày tới (tối đa %s)",
-                            borrowDetail.getBook().getTitle(), borrowDetail.getDueDate(), today.plusDays(3)
-                    ));
+                            borrowDetail.getBook().getTitle(), borrowDetail.getDueDate(), today.plusDays(3)));
                 }
             }
 
             // 6. Kiểm tra không tạo trùng phiếu hẹn trả đang chờ
             boolean alreadyInPendingTicket = returnDetailRepository.existsByBorrowDetailIdAndReturnTicketStatus(
-                    borrowDetailId, ReturnTicketStatus.PENDING_RETURN
-            );
+                    borrowDetailId, ReturnTicketStatus.PENDING_RETURN);
             if (alreadyInPendingTicket) {
-                throw new BadRequestException("Cuốn sách '" + borrowDetail.getBook().getTitle() + "' đã có trong một phiếu hẹn trả đang chờ xử lý");
+                throw new BadRequestException("Cuốn sách '" + borrowDetail.getBook().getTitle()
+                        + "' đã có trong một phiếu hẹn trả đang chờ xử lý");
             }
 
             ReturnDetail returnDetail = ReturnDetail.builder()
@@ -181,8 +182,7 @@ public class ReturnService {
             List<String> campusLabels = originCampuses.stream().map(CampusCode::getLabel).toList();
             throw new BadRequestException(
                     "Không thể gộp sách mượn từ nhiều cơ sở khác nhau (" + String.join(", ", campusLabels)
-                            + ") vào cùng một phiếu hẹn trả. Sách mượn ở cơ sở nào bắt buộc phải trả về đúng cơ sở đó — vui lòng tạo phiếu trả riêng cho từng cơ sở."
-            );
+                            + ") vào cùng một phiếu hẹn trả. Sách mượn ở cơ sở nào bắt buộc phải trả về đúng cơ sở đó — vui lòng tạo phiếu trả riêng cho từng cơ sở.");
         }
 
         String enforcedCampus = originCampuses.isEmpty()
@@ -192,7 +192,8 @@ public class ReturnService {
 
         ReturnTicket savedTicket = returnTicketRepository.save(ticket);
 
-        // 7. Sinh mã QR Base64 cho phiếu hẹn trả (fallback sang ticketCode ngắn gọn nếu lỗi)
+        // 7. Sinh mã QR Base64 cho phiếu hẹn trả (fallback sang ticketCode ngắn gọn nếu
+        // lỗi)
         String qrBase64 = null;
         try {
             qrBase64 = "data:image/png;base64," +
@@ -221,39 +222,39 @@ public class ReturnService {
                 "ticketCode", savedTicket.getTicketCode(),
                 "returnCampus", enforcedCampus,
                 "studentName", currentUser.getFullName(),
-                "bookCount", booksInfo.size()
-        ));
+                "bookCount", booksInfo.size()));
 
         return responseData;
     }
 
     /**
-     * Thủ thư đối soát tình trạng sách vật lý, xử lý hoàn tất trả sách tại quầy & cập nhật tồn kho
+     * Thủ thư đối soát tình trạng sách vật lý, xử lý hoàn tất trả sách tại quầy &
+     * cập nhật tồn kho
      */
     @Transactional
     public Map<String, Object> completeReturnTicket(
             Long ticketId,
             List<ReturnItemInspection> items,
-            String librarianNote
-    ) {
+            String librarianNote) {
         return completeReturnTicket(ticketId, items, librarianNote, null, null);
     }
 
     /**
-     * Thủ thư đối soát tình trạng sách vật lý, cập nhật tồn kho và xử lý thanh toán phạt (nếu có)
+     * Thủ thư đối soát tình trạng sách vật lý, cập nhật tồn kho và xử lý thanh toán
+     * phạt (nếu có)
      */
     @Transactional
     public Map<String, Object> completeReturnTicket(
             Long ticketId,
             List<ReturnItemInspection> items,
             String librarianNote,
-            String paymentMethod
-    ) {
+            String paymentMethod) {
         return completeReturnTicket(ticketId, items, librarianNote, paymentMethod, null);
     }
 
     /**
-     * Thủ thư đối soát tình trạng sách vật lý tại quầy (kiểm tra đúng cơ sở trả), hoàn tất nhận trả & cộng kho đúng cơ sở
+     * Thủ thư đối soát tình trạng sách vật lý tại quầy (kiểm tra đúng cơ sở trả),
+     * hoàn tất nhận trả & cộng kho đúng cơ sở
      */
     @Transactional
     public Map<String, Object> completeReturnTicket(
@@ -261,8 +262,7 @@ public class ReturnService {
             List<ReturnItemInspection> items,
             String librarianNote,
             String paymentMethod,
-            String stationCampus
-    ) {
+            String stationCampus) {
         ReturnTicket ticket = returnTicketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu hẹn trả", "id", ticketId));
 
@@ -277,13 +277,13 @@ public class ReturnService {
                 if (bd != null && bd.getBorrowOrder() != null) {
                     originCampuses.add(CampusCode.resolveOrDefault(
                             bd.getBorrowOrder().getPickupCampus(),
-                            bd.getBorrowOrder().getNote()
-                    ));
+                            bd.getBorrowOrder().getNote()));
                 }
             }
         }
         if (originCampuses.size() > 1) {
-            throw new BadRequestException("Phiếu trả chứa sách từ nhiều cơ sở khác nhau, không thể đối soát chung một quầy");
+            throw new BadRequestException(
+                    "Phiếu trả chứa sách từ nhiều cơ sở khác nhau, không thể đối soát chung một quầy");
         }
         String requiredCampus = !originCampuses.isEmpty()
                 ? originCampuses.iterator().next()
@@ -301,8 +301,7 @@ public class ReturnService {
                         ticket.getTicketCode(),
                         CampusCode.getLabel(requiredCampus),
                         CampusCode.getLabel(requiredCampus),
-                        CampusCode.getLabel(normalizedStation)
-                ));
+                        CampusCode.getLabel(normalizedStation)));
             }
         }
 
@@ -319,14 +318,14 @@ public class ReturnService {
         BigDecimal totalDamageFee = BigDecimal.ZERO;
         Set<BorrowOrder> affectedOrders = new HashSet<>();
 
-        // 1. Đối soát từng cuốn sách trong phiếu trả và cập nhật lại đúng kho cơ sở đã mượn qua BookService
+        // 1. Đối soát từng cuốn sách trong phiếu trả và cập nhật lại đúng kho cơ sở đã
+        // mượn qua BookService
         for (ReturnDetail rd : ticket.getReturnDetails()) {
             BorrowDetail bd = rd.getBorrowDetail();
             Book book = bd.getBook();
             String originCampus = CampusCode.resolveOrDefault(
                     bd.getBorrowOrder() != null ? bd.getBorrowOrder().getPickupCampus() : null,
-                    bd.getBorrowOrder() != null ? bd.getBorrowOrder().getNote() : null
-            );
+                    bd.getBorrowOrder() != null ? bd.getBorrowOrder().getNote() : null);
 
             ReturnItemInspection inspection = inspectionMap.get(bd.getId());
             BookCondition borrowCondition = bd.getBorrowCondition();
@@ -336,8 +335,7 @@ public class ReturnService {
             if (condition.getSeverityRank() < borrowCondition.getSeverityRank()) {
                 throw new BadRequestException(String.format(
                         "Tình trạng sách '%s' lúc trả không thể tốt hơn tình trạng ban đầu lúc mượn",
-                        book.getTitle()
-                ));
+                        book.getTitle()));
             }
             BigDecimal damageFee = (inspection != null && inspection.getDamageFee() != null)
                     ? inspection.getDamageFee()
@@ -351,7 +349,8 @@ public class ReturnService {
             rd.setDamageFee(damageFee);
             rd.setNote(note);
 
-            // Tính số ngày quá hạn và tiền phạt trễ hạn (5.000đ/ngày), tự động trừ phần đã đóng phạt online trong hạn 24h
+            // Tính số ngày quá hạn và tiền phạt trễ hạn (5.000đ/ngày), tự động trừ phần đã
+            // đóng phạt online trong hạn 24h
             int overdueDays = bd.calculateUnpaidOverdueDays(now);
             BigDecimal lateFee = LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(overdueDays));
 
@@ -378,24 +377,28 @@ public class ReturnService {
         ticket.setStatus(ReturnTicketStatus.COMPLETED);
         returnTicketRepository.save(ticket);
 
-        // 3. Nếu toàn bộ sách trong đơn mượn gốc đã được trả hết -> chuyển BorrowOrder sang RETURNED
+        // 3. Nếu toàn bộ sách trong đơn mượn gốc đã được trả hết -> chuyển BorrowOrder
+        // sang RETURNED
         for (BorrowOrder order : affectedOrders) {
             boolean allReturned = order.getBorrowDetails().stream()
-                    .allMatch(d -> d.getStatus() == BorrowDetailStatus.RETURNED || d.getStatus() == BorrowDetailStatus.LOST);
+                    .allMatch(d -> d.getStatus() == BorrowDetailStatus.RETURNED
+                            || d.getStatus() == BorrowDetailStatus.LOST);
             if (allReturned) {
                 order.setStatus(BorrowOrderStatus.RETURNED);
                 borrowOrderRepository.save(order);
             }
         }
 
-        // 4. Tự động phát hành biên lai phạt (Fine) nếu phát sinh phí trễ hạn hoặc hư hại/mất sách
+        // 4. Tự động phát hành biên lai phạt (Fine) nếu phát sinh phí trễ hạn hoặc hư
+        // hại/mất sách
         BigDecimal grandTotalFine = totalLateFee.add(totalDamageFee);
         Fine createdFine = null;
         if (grandTotalFine.compareTo(BigDecimal.ZERO) > 0) {
             if (paymentMethod == null || paymentMethod.isBlank()
                     || (!"CASH".equalsIgnoreCase(paymentMethod.trim())
-                        && !"TRANSFER".equalsIgnoreCase(paymentMethod.trim()))) {
-                throw new BadRequestException("Vui lòng chọn hình thức thanh toán phí phạt: Tiền mặt (CASH) hoặc Chuyển khoản (TRANSFER)");
+                            && !"TRANSFER".equalsIgnoreCase(paymentMethod.trim()))) {
+                throw new BadRequestException(
+                        "Vui lòng chọn hình thức thanh toán phí phạt: Tiền mặt (CASH) hoặc Chuyển khoản (TRANSFER)");
             }
             PaymentMethod resolvedMethod = PaymentMethod.valueOf(paymentMethod.trim().toUpperCase());
 
@@ -436,20 +439,19 @@ public class ReturnService {
                 "event", "RETURN_COMPLETED",
                 "ticketCode", ticket.getTicketCode(),
                 "returnCampus", requiredCampus,
-                "totalFineAmount", grandTotalFine
-        ));
+                "totalFineAmount", grandTotalFine));
         messagingTemplate.convertAndSend("/topic/orders", Map.of(
                 "event", "RETURN_COMPLETED",
                 "ticketCode", ticket.getTicketCode(),
                 "returnCampus", requiredCampus,
-                "totalFineAmount", grandTotalFine
-        ));
+                "totalFineAmount", grandTotalFine));
 
         return responseData;
     }
 
     /**
-     * Lấy danh sách phiếu hẹn trả của sinh viên đang đăng nhập kèm mã QR riêng cho từng phiếu chờ trả
+     * Lấy danh sách phiếu hẹn trả của sinh viên đang đăng nhập kèm mã QR riêng cho
+     * từng phiếu chờ trả
      */
     @Transactional(readOnly = true)
     public List<ReturnTicket> getMyReturnTickets(User currentUser) {
@@ -460,16 +462,17 @@ public class ReturnService {
                 try {
                     List<String> titles = ticket.getReturnDetails() != null
                             ? ticket.getReturnDetails().stream()
-                                .map(rd -> rd.getBorrowDetail() != null && rd.getBorrowDetail().getBook() != null
-                                        ? rd.getBorrowDetail().getBook().getTitle()
-                                        : null)
-                                .filter(Objects::nonNull)
-                                .toList()
+                                    .map(rd -> rd.getBorrowDetail() != null && rd.getBorrowDetail().getBook() != null
+                                            ? rd.getBorrowDetail().getBook().getTitle()
+                                            : null)
+                                    .filter(Objects::nonNull)
+                                    .toList()
                             : List.of();
                     String scheduledDateStr = ticket.getScheduledReturnDate() != null
                             ? ticket.getScheduledReturnDate().toString()
                             : "";
-                    ticket.setQrCodeBase64(qrService.generateReturnTicketQrBase64(ticket.getTicketCode(), scheduledDateStr, titles));
+                    ticket.setQrCodeBase64(
+                            qrService.generateReturnTicketQrBase64(ticket.getTicketCode(), scheduledDateStr, titles));
                 } catch (Exception ignored) {
                     // Nếu tạo ảnh QR lỗi thì vẫn trả về danh sách phiếu bình thường
                 }
@@ -522,8 +525,7 @@ public class ReturnService {
         initializeTicketAssociations(saved);
         messagingTemplate.convertAndSend("/topic/orders", Map.of(
                 "event", "RETURN_CANCELLED",
-                "ticketCode", saved.getTicketCode()
-        ));
+                "ticketCode", saved.getTicketCode()));
         return saved;
     }
 
@@ -541,8 +543,7 @@ public class ReturnService {
                     if (rd.getBorrowDetail().getBorrowOrder() != null) {
                         String origin = CampusCode.resolveOrDefault(
                                 rd.getBorrowDetail().getBorrowOrder().getPickupCampus(),
-                                rd.getBorrowDetail().getBorrowOrder().getNote()
-                        );
+                                rd.getBorrowDetail().getBorrowOrder().getNote());
                         if (inferredCampus == null) {
                             inferredCampus = origin;
                         }
