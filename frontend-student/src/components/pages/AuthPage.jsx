@@ -173,12 +173,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!regFullName.trim() || !regStudentId.trim() || !regEmail.trim()) {
-      setErrorMsg('Vui lòng điền đầy đủ các thông tin sinh viên bắt buộc (*).');
+    if (regPassword !== regConfirmPassword) {
+      setErrorMsg('Mật khẩu xác nhận không khớp. Vui lòng kiểm tra lại.');
       return;
     }
-    if (!regMajor.trim()) {
-      setErrorMsg('Vui lòng chọn chuyên ngành đào tạo của bạn (*).');
+    if (!regFullName.trim() || !regStudentId.trim() || !regEmail.trim()) {
+      setErrorMsg('Vui lòng điền đầy đủ các thông tin sinh viên bắt buộc (*).');
       return;
     }
     if (!regEmail.includes('@')) {
@@ -189,8 +189,8 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       setErrorMsg('Mật khẩu phải chứa ít nhất 8 ký tự.');
       return;
     }
-    if (regPassword !== regConfirmPassword) {
-      setErrorMsg('Mật khẩu xác nhận không khớp. Vui lòng kiểm tra lại.');
+    if (!regMajor.trim()) {
+      setErrorMsg('Vui lòng chọn chuyên ngành đào tạo của bạn (*).');
       return;
     }
     if (!regAgreeTerms) {
@@ -632,7 +632,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   </div>
 
                   {/* Form tương tác */}
-                  <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
+                  <form onSubmit={handleRegisterSubmit} noValidate className="space-y-3.5">
                     {/* Hàng 2 cột: Họ và tên & Mã số sinh viên */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
@@ -712,7 +712,6 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                         <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           id="regMajor"
-                          required
                           value={regMajor}
                           onChange={(e) => setRegMajor(e.target.value)}
                           className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-transparent rounded-xl focus:outline-none font-medium cursor-pointer"

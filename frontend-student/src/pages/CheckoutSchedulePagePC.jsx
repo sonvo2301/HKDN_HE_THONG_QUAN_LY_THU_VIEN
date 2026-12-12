@@ -1016,7 +1016,7 @@ export default function CheckoutSchedulePagePC({
                 ) : (
                   <>
                     <QrCode className="w-4 h-4 stroke-[2.2]" />
-                    <span>Xác nhận đặt mượn ({selectedBooks.length} cuốn) &amp; Xuất mã QR</span>
+                    <span>Xác nhận đặt mượn &amp; Xuất mã QR</span>
                   </>
                 )}
               </button>
