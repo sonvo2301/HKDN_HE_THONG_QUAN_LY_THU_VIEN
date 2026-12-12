@@ -5,7 +5,9 @@ import CheckoutSchedulePageMobile from '../pages/CheckoutSchedulePageMobile';
 import { borrowApi } from '../services/borrowApi';
 
 vi.mock('../services/borrowApi', () => ({
+  MAX_BOOKS_PER_STUDENT: 20,
   borrowApi: {
+    getActiveBorrowCount: vi.fn().mockResolvedValue(0),
     checkStudentBorrowEligibility: vi.fn().mockResolvedValue({ eligible: true }),
     createBorrowOrder: vi.fn().mockResolvedValue({
       orderCode: 'DH-UTH-2026-777',

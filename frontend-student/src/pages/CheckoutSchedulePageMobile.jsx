@@ -397,16 +397,14 @@ export default function CheckoutSchedulePageMobile({
     if (isReturn) return undefined;
     let cancelled = false;
     const refreshActiveCount = () => {
-      borrowApi
-        .getActiveBorrowCount()
+      Promise.resolve(borrowApi.getActiveBorrowCount?.())
         .then((count) => {
           if (!cancelled && Number.isFinite(count)) {
             setFetchedBorrowCount(count);
           }
         })
         .catch(() => {});
-      borrowApi
-        .checkStudentBorrowEligibility({ addingCount: 0 })
+      Promise.resolve(borrowApi.checkStudentBorrowEligibility?.({ addingCount: 0 }))
         .then((elig) => {
           if (cancelled || !elig) return;
           if (elig.blockedByOverdue) {

@@ -5,8 +5,10 @@ import CartDrawerMobile from '../components/responsive/CartDrawerMobile';
 import borrowApi from '../services/borrowApi';
 
 vi.mock('../services/borrowApi', () => ({
+  MAX_BOOKS_PER_STUDENT: 20,
   default: {
-    checkStudentBorrowEligibility: vi.fn(),
+    getActiveBorrowCount: vi.fn().mockResolvedValue(0),
+    checkStudentBorrowEligibility: vi.fn().mockResolvedValue({ eligible: true }),
     createBorrowOrder: vi.fn(),
   },
 }));
@@ -66,7 +68,7 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
   });
 
   it('navigates to Step 2, selects campus and submits borrow order', async () => {
-    borrowApi.checkStudentBorrowEligibility.mockResolvedValueOnce({ eligible: true });
+    borrowApi.checkStudentBorrowEligibility.mockResolvedValue({ eligible: true });
     borrowApi.createBorrowOrder.mockResolvedValueOnce({
       orderCode: 'DH-UTH-2026-888',
       status: 'READY_FOR_PICKUP',

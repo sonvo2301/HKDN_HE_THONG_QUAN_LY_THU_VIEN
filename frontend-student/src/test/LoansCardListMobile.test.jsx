@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LoansCardListMobile from '../components/responsive/LoansCardListMobile';
 import { borrowApi } from '../services/borrowApi';
+import { returnApi } from '../services/returnApi';
 
 vi.mock('../services/borrowApi', () => ({
   borrowApi: {
@@ -271,5 +272,44 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
 
     expect(screen.getByText('Đã chọn 1 tài liệu')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Đã hoàn trả' })).toBeDisabled();
+  });
+
+  it('batch renews selected eligible active loans without crashing', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    const onShowToast = vi.fn();
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 11,
+        bookId: 201,
+        orderCode: 'DH-UTH-2026-201',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Sách đang mượn hợp lệ',
+        documentCode: 'CNTT-201',
+        dueDate: '2099-12-30',
+        borrowDate: '2026-12-01',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={onShowToast}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
+    fireEvent.click(selectAllBtn);
+
+    const batchRenewBtn = screen.getAllByRole('button', { name: /^Gia hạn$/i })[0];
+    fireEvent.click(batchRenewBtn);
+
+    await waitFor(() => {
+      expect(returnApi.renewBook).toHaveBeenCalledWith(11);
+      expect(onShowToast).toHaveBeenCalledWith('Đã gia hạn thành công 1 cuốn sách (+7 ngày)!');
+    });
   });
 });

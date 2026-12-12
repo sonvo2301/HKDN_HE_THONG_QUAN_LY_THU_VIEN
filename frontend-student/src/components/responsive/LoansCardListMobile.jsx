@@ -565,21 +565,9 @@ export default function LoansCardListMobile({
   useEffect(() => {
     let cancelled = false;
     const syncData = () => {
-      fetchAllLoanData().then(({ mappedLoans, activeOrders, nextOrdersMap, unpaidFinesList, mappedTickets }) => {
+      fetchAllLoanData().then((data) => {
         if (cancelled) return;
-        setLoans(
-          filterVisibleLoans(
-            mappedLoans.length > 0 || hasValidAuthToken() ? mappedLoans : INITIAL_LOANS
-          )
-        );
-        setOrdersByCode(nextOrdersMap);
-        setUnpaidFines(unpaidFinesList);
-        if (activeOrders.length > 0) {
-          setPendingOrders(activeOrders);
-        }
-        if (mappedTickets.length > 0) {
-          setReturnTickets(mappedTickets);
-        }
+        applyLoanData(data);
         setIsLoading(false);
       });
     };
@@ -593,7 +581,7 @@ export default function LoansCardListMobile({
 
   // Báo trạng thái modal ra MobileApp & khóa cuộn nền + đóng modal bằng phím Escape
   useEffect(() => {
-    const hasOpenModal = Boolean(selectedDetailLoan || isScheduleModalOpen);
+    const hasOpenModal = Boolean(selectedDetailLoan || isScheduleModalOpen || qrFineModal.open);
     onModalOpenChange?.(hasOpenModal);
     if (!hasOpenModal) return undefined;
 
@@ -607,6 +595,7 @@ export default function LoansCardListMobile({
       if (e.key === 'Escape') {
         setSelectedDetailLoan(null);
         setIsScheduleModalOpen(false);
+        setQrFineModal({ open: false, borrowDetailIds: [] });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -617,7 +606,7 @@ export default function LoansCardListMobile({
       window.removeEventListener('keydown', handleKeyDown);
       onModalOpenChange?.(false);
     };
-  }, [selectedDetailLoan, isScheduleModalOpen, onModalOpenChange]);
+  }, [selectedDetailLoan, isScheduleModalOpen, qrFineModal.open, onModalOpenChange]);
 
   const stats = useMemo(() => {
     const activeLoans = loans.filter((l) => l.status !== 'RETURNED' && l.status !== 'LOST');
@@ -905,6 +894,15 @@ export default function LoansCardListMobile({
     const target = loans.find((item) => item.id === loanId);
     if (!target) return;
 
+    if (target.status === 'RETURNED' || target.status === 'LOST') {
+      notify('Tài liệu này đã hoàn tất, không thể gia hạn.');
+      return;
+    }
+    if (target.orderStatus && target.orderStatus !== 'BORROWED') {
+      notify('Chỉ có thể gia hạn tài liệu đã nhận tại quầy.');
+      return;
+    }
+
     if (stats.hasBlockingOverdue) {
       notify('Bạn đang có sách quá hạn chưa đóng phạt — toàn bộ tính năng gia hạn và mượn mới đang bị khóa!');
       return;
@@ -940,7 +938,6 @@ export default function LoansCardListMobile({
     }
     emitOrdersChanged();
     notify(`Gia hạn thành công "${target.title}" thêm 7 ngày!`);
-    window.dispatchEvent(new Event('uth-orders-changed'));
   };
 
   const handleBatchRenew = async () => {
@@ -959,12 +956,13 @@ export default function LoansCardListMobile({
         target &&
         target.status !== 'RETURNED' &&
         target.status !== 'LOST' &&
+        (!target.orderStatus || target.orderStatus === 'BORROWED') &&
         target.renewCount < MAX_RENEWALS_ALLOWED &&
         (target.status !== 'OVERDUE' || inGrace)
       );
     });
 
-    if (eligibleLoans.length === 0) {
+    if (eligibleIds.length === 0) {
       notify('Không có cuốn sách nào đủ điều kiện gia hạn trong mục đã chọn!');
       return;
     }
@@ -991,9 +989,12 @@ export default function LoansCardListMobile({
     setLoans((prev) =>
       prev.map((item) => (succeededIds.includes(item.id) ? buildRenewedLoan(item, resultsById[item.id]) : item))
     );
+    if (selectedDetailLoan && succeededIds.includes(selectedDetailLoan.id)) {
+      setSelectedDetailLoan((prev) => (prev ? buildRenewedLoan(prev, resultsById[prev.id]) : prev));
+    }
     notify(`Đã gia hạn thành công ${succeededIds.length} cuốn sách (+7 ngày)!`);
     setSelectedBookIds([]);
-    window.dispatchEvent(new Event('uth-orders-changed'));
+    emitOrdersChanged();
   };
 
   const toggleSelectBook = (id) => {
@@ -1442,7 +1443,7 @@ export default function LoansCardListMobile({
               <button
                 type="button"
                 onClick={() => openOverdueFineQrModal(stats.overdueLoans.map((l) => l.borrowDetailId || l.id))}
-                className="flex-1 py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                className="flex-1 py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
               >
                 <QrCode className="w-3.5 h-3.5" />
                 <span>Thanh toán phạt QR ({stats.totalFines.toLocaleString('vi-VN')}đ)</span>
@@ -2078,7 +2079,7 @@ export default function LoansCardListMobile({
                     <button
                       type="button"
                       onClick={() => openOverdueFineQrModal([loan.borrowDetailId || loan.id])}
-                      className="min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer bg-rose-600 hover:bg-rose-700 text-white shadow-xs"
+                      className="min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer bg-rose-600 hover:bg-rose-700 text-white shadow-sm"
                     >
                       <QrCode className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">Đóng phạt QR</span>
@@ -2135,7 +2136,28 @@ export default function LoansCardListMobile({
       </div>
 
       {/* Modal Chi tiết tài liệu đang mượn */}
-      {selectedDetailLoan && (
+      {selectedDetailLoan && (() => {
+        const detailReturned = selectedDetailLoan.status === 'RETURNED';
+        const detailLost = selectedDetailLoan.status === 'LOST';
+        const detailCompleted = detailReturned || detailLost;
+        const detailOrderBorrowed =
+          !selectedDetailLoan.orderStatus || selectedDetailLoan.orderStatus === 'BORROWED';
+        const detailInGrace =
+          (selectedDetailLoan.status === 'GRACE_24H' || selectedDetailLoan.overdueGraceActive) &&
+          (!selectedDetailLoan.overdueGraceUntilTs || selectedDetailLoan.overdueGraceUntilTs > nowTick);
+        const detailIsOverdue =
+          !detailCompleted &&
+          !detailInGrace &&
+          (selectedDetailLoan.status === 'OVERDUE' ||
+            (selectedDetailLoan.overdueGraceUntilTs > 0 && selectedDetailLoan.overdueGraceUntilTs <= nowTick));
+        const detailCanRenew =
+          !detailCompleted &&
+          detailOrderBorrowed &&
+          !stats.hasBlockingOverdue &&
+          !detailIsOverdue &&
+          selectedDetailLoan.renewCount < MAX_RENEWALS_ALLOWED;
+
+        return (
         <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
@@ -2167,7 +2189,7 @@ export default function LoansCardListMobile({
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <span className="text-[10px] text-slate-400 block">Hạn trả hiện tại</span>
-                  <strong className={selectedDetailLoan.status === 'OVERDUE' ? 'text-rose-600' : 'text-[#00666b]'}>
+                  <strong className={detailIsOverdue ? 'text-rose-600' : 'text-[#00666b]'}>
                     {selectedDetailLoan.dueDate}
                   </strong>
                 </div>
@@ -2201,7 +2223,7 @@ export default function LoansCardListMobile({
                 </div>
               </div>
 
-              {selectedDetailLoan.status === 'OVERDUE' && !selectedDetailLoan.overdueGraceActive && (
+              {detailIsOverdue && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
                   <strong>Phí trễ hạn tạm tính (BR04):</strong>{' '}
                   {(selectedDetailLoan.fineAmount || 0).toLocaleString('vi-VN')} VNĐ (
@@ -2210,7 +2232,7 @@ export default function LoansCardListMobile({
                 </div>
               )}
 
-              {(selectedDetailLoan.status === 'GRACE_24H' || selectedDetailLoan.overdueGraceActive) && (
+              {detailInGrace && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950">
                   <strong>Đã thanh toán phạt quá hạn:</strong> Còn{' '}
                   <strong>{formatGraceRemaining(selectedDetailLoan.overdueGraceUntil, nowTick)}</strong> để gia hạn
@@ -2239,7 +2261,7 @@ export default function LoansCardListMobile({
                 <QrCode className="w-3.5 h-3.5 shrink-0" />
                 <span>QR nhận sách</span>
               </button>
-              {selectedDetailLoan.status === 'OVERDUE' && !selectedDetailLoan.overdueGraceActive ? (
+              {detailIsOverdue ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -2255,26 +2277,31 @@ export default function LoansCardListMobile({
                 <button
                   type="button"
                   onClick={() => handleRenew(selectedDetailLoan.id)}
-                  disabled={
-                    stats.hasBlockingOverdue ||
-                    (selectedDetailLoan.status === 'OVERDUE' && !selectedDetailLoan.overdueGraceActive) ||
-                    selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
-                  }
+                  disabled={!detailCanRenew}
                   className={`flex-1 py-2.5 rounded-xl text-xs font-bold ${
-                    !stats.hasBlockingOverdue &&
-                    (selectedDetailLoan.status !== 'OVERDUE' || selectedDetailLoan.overdueGraceActive) &&
-                    selectedDetailLoan.renewCount < MAX_RENEWALS_ALLOWED
+                    detailCanRenew
                       ? 'bg-[#00666b] text-white cursor-pointer'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   }`}
                 >
-                  {stats.hasBlockingOverdue ? 'Khóa quá hạn' : 'Gia hạn +7 ngày'}
+                  {detailReturned
+                    ? 'Đã hoàn trả'
+                    : detailLost
+                    ? 'Đã báo mất'
+                    : !detailOrderBorrowed
+                    ? 'Chờ nhận sách'
+                    : stats.hasBlockingOverdue
+                    ? 'Khóa quá hạn'
+                    : selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
+                    ? 'Đã hết lượt'
+                    : 'Gia hạn +7 ngày'}
                 </button>
               )}
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Modal Đặt lịch hẹn trả (BR06) */}
       {isScheduleModalOpen && (
