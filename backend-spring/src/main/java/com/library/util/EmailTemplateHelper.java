@@ -256,7 +256,7 @@ public class EmailTemplateHelper {
             return "";
         }
         return "<div class=\"qr-box\">" +
-                "<img src=\"" + qrDataUri + "\" alt=\"Mã QR đơn mượn\" />" +
+                "<img src=\"" + qrDataUri + "\" alt=\"Mã QR đơn mượn\" style=\"width:200px;height:200px;display:block;margin:0 auto 10px;background:#ffffff;padding:8px;border-radius:8px;\" />" +
                 "<p>Xuất trình mã QR này tại quầy tiếp nhận để lấy sách nhanh chóng (dưới 30 giây)</p>" +
                 "</div>";
     }

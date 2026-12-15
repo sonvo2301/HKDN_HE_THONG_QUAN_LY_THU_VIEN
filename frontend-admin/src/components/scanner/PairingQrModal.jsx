@@ -128,11 +128,23 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  /* Duong dan mo tren trinh duyet dien thoai */
+  /* Duong dan mo tren trinh duyet dien thoai (uu tien IP LAN that de dien thoai quet duoc ke ca khi laptop mo localhost) */
+  const lanHost = typeof __LAN_HOST__ !== 'undefined' ? __LAN_HOST__ : ''
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  const remoteOrigin =
+    typeof window !== 'undefined'
+      ? isLocalHost && lanHost
+        ? `${window.location.protocol}//${lanHost}${window.location.port ? ':' + window.location.port : ''}`
+        : window.location.origin
+      : ''
   const remoteUrl = session?.sessionToken
-    ? `${window.location.origin}/scanner-remote?session=${session.sessionToken}`
+    ? `${remoteOrigin}/scanner-remote?session=${session.sessionToken}`
     : ''
-  const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:8080/api'
+  const apiBase =
+    import.meta.env.VITE_API_URL ||
+    (typeof window !== 'undefined' && !import.meta.env?.VITEST ? '/api' : 'http://localhost:8080/api')
   const pairingQrImageUrl = remoteUrl
     ? `${apiBase}/qr/image?content=${encodeURIComponent(remoteUrl)}`
     : ''

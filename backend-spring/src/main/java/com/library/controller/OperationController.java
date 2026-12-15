@@ -7,6 +7,9 @@ import com.library.entity.*;
 import com.library.enums.*;
 import com.library.repository.*;
 import com.library.service.BorrowService;
+import com.library.service.EmailService;
+import com.library.service.QrService;
+import com.library.service.ReminderScheduler;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -53,6 +56,9 @@ public class OperationController {
     private final BookRepository bookRepository;
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
+    private final EmailService emailService;
+    private final QrService qrService;
+    private final ReminderScheduler reminderScheduler;
 
     /**
      * Thủ thư quét QR đơn mượn để bàn giao sách tại quầy:
@@ -517,6 +523,66 @@ public class OperationController {
             }
         }
         return null;
+    }
+
+    /**
+     * API gửi email thử nghiệm trực tiếp để kiểm tra cấu hình SMTP (MAIL_USERNAME / MAIL_PASSWORD).
+     * Hỗ trợ 4 loại mẫu: ORDER_READY, DUE_REMINDER, OVERDUE, RETURN_CONFIRMATION.
+     */
+    @PostMapping("/mail/test")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> sendTestEmail(
+            @RequestParam String to,
+            @RequestParam(defaultValue = "ORDER_READY") String type
+    ) {
+        if (to == null || to.isBlank()) {
+            throw new BadRequestException("Vui lòng truyền địa chỉ email người nhận (tham số to)");
+        }
+        String qrDataUri = null;
+        if ("ORDER_READY".equalsIgnoreCase(type)) {
+            try {
+                qrDataUri = "data:image/png;base64,"
+                        + qrService.generateBorrowQrBase64("OD-TEST-1001", "sv2026", List.of("Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật"));
+            } catch (Exception ignored) {
+                qrDataUri = null;
+            }
+        }
+        try {
+            emailService.sendTestEmailSync(to.trim(), type, qrDataUri);
+            return ResponseEntity.ok(ApiResponse.success(
+                    "Đã gửi email thử nghiệm (" + type.toUpperCase() + ") thành công tới " + to.trim(),
+                    Map.of("sent", true, "to", to.trim(), "type", type.toUpperCase())
+            ));
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            throw new BadRequestException(ex.getMessage());
+        } catch (Exception ex) {
+            throw new BadRequestException("Gửi email thất bại: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * API kích hoạt thủ công tiến trình quét & gửi email nhắc hạn / cảnh báo quá hạn
+     * mà không cần đợi tới 08:00 / 08:30 sáng.
+     */
+    @PostMapping("/mail/trigger-reminders")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> triggerReminderEmails() {
+        if (!emailService.isSmtpConfigured()) {
+            throw new BadRequestException(
+                    "Chưa cấu hình biến môi trường MAIL_USERNAME và MAIL_PASSWORD (Gmail App Password)");
+        }
+        LocalDate today = LocalDate.now();
+        int dueTomorrowSent = reminderScheduler.processDueRemindersForDate(today.plusDays(1), 1);
+        int dueTodaySent = reminderScheduler.processDueRemindersForDate(today, 0);
+        int overdueSent = reminderScheduler.processOverdueBooks(today);
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("dueTomorrowEmails", dueTomorrowSent);
+        summary.put("dueTodayEmails", dueTodaySent);
+        summary.put("overdueEmails", overdueSent);
+        summary.put("totalSent", dueTomorrowSent + dueTodaySent + overdueSent);
+
+        return ResponseEntity.ok(ApiResponse.success("Đã chạy tiến trình quét và gửi email nhắc hạn / quá hạn", summary));
     }
 
     @Data

@@ -5,6 +5,7 @@ import com.library.common.exception.ResourceNotFoundException;
 import com.library.entity.*;
 import com.library.enums.*;
 import com.library.repository.*;
+import com.library.util.EmailTemplateHelper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -45,6 +46,7 @@ public class ReturnService {
     private final FineRepository fineRepository;
     private final BookService bookService;
     private final QrService qrService;
+    private final EmailService emailService;
     private final SimpMessagingTemplate messagingTemplate;
 
     /**
@@ -445,6 +447,48 @@ public class ReturnService {
                 "ticketCode", ticket.getTicketCode(),
                 "returnCampus", requiredCampus,
                 "totalFineAmount", grandTotalFine));
+
+        // 5. Gui email xac nhan hoan tat tra sach cho sinh vien
+        if (ticket.getUser() != null
+                && ticket.getUser().getEmail() != null
+                && !ticket.getUser().getEmail().isBlank()) {
+            try {
+                User student = ticket.getUser();
+                List<EmailTemplateHelper.BookItem> returnedBooks = ticket.getReturnDetails().stream()
+                        .map(rd -> {
+                            Book b = rd.getBorrowDetail() != null ? rd.getBorrowDetail().getBook() : null;
+                            String title = b != null ? b.getTitle() : "Tài liệu thư viện";
+                            String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
+                            return new EmailTemplateHelper.BookItem(title, code, 1);
+                        })
+                        .toList();
+
+                List<String> reasonParts = new ArrayList<>();
+                if (totalLateFee.compareTo(BigDecimal.ZERO) > 0) {
+                    reasonParts.add("Trễ hạn " + totalOverdueDays + " ngày");
+                }
+                if (totalDamageFee.compareTo(BigDecimal.ZERO) > 0) {
+                    reasonParts.add("Phụ thu hư hại / mất sách");
+                }
+                String fineReason = String.join(" + ", reasonParts);
+                Long targetOrderId = affectedOrders.stream()
+                        .map(BorrowOrder::getId)
+                        .findFirst()
+                        .orElse(ticket.getId());
+
+                emailService.sendReturnConfirmation(
+                        student.getEmail(),
+                        student.getFullName(),
+                        student.getUsername(),
+                        targetOrderId,
+                        now.toLocalDate().toString(),
+                        returnedBooks,
+                        grandTotalFine.longValue(),
+                        fineReason);
+            } catch (Exception ignored) {
+                // Khong de loi gui email lam gian doan giao dich tra sach
+            }
+        }
 
         return responseData;
     }

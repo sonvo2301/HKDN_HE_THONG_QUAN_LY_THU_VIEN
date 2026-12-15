@@ -198,6 +198,21 @@ td strong { color: #263246; font-weight: 600; }
   100% { top: 8px; opacity: 0.3; }
 }
 
+.qr-reader-host {
+  width: 100%;
+  min-height: 340px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-reader-host video {
+  width: 100% !important;
+  height: 340px !important;
+  object-fit: cover !important;
+  display: block !important;
+}
+
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }

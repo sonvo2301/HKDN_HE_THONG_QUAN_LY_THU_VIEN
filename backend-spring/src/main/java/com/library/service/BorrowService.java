@@ -17,6 +17,7 @@ import com.library.enums.Role;
 import com.library.repository.BorrowDetailRepository;
 import com.library.repository.BorrowOrderRepository;
 import com.library.repository.FineRepository;
+import com.library.util.EmailTemplateHelper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -57,6 +58,7 @@ public class BorrowService {
     private final FineRepository fineRepository;
     private final BookService bookService;
     private final QrService qrService;
+    private final EmailService emailService;
     private final SimpMessagingTemplate messagingTemplate;
 
     /**
@@ -673,6 +675,62 @@ public class BorrowService {
                 "event", "ORDER_STATUS_UPDATED",
                 "orderCode", updated.getOrderCode(),
                 "status", updated.getStatus().name()));
+
+        // Gui email thong bao tu dong theo trang thai moi
+        if (updated.getUser() != null
+                && updated.getUser().getEmail() != null
+                && !updated.getUser().getEmail().isBlank()) {
+            User student = updated.getUser();
+            List<EmailTemplateHelper.BookItem> bookItems = (updated.getBorrowDetails() != null)
+                    ? updated.getBorrowDetails().stream()
+                            .map(d -> {
+                                Book b = d.getBook();
+                                String title = b != null ? b.getTitle() : "Tài liệu thư viện";
+                                String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
+                                return new EmailTemplateHelper.BookItem(title, code, 1);
+                            })
+                            .toList()
+                    : List.of();
+
+            if (status == BorrowOrderStatus.READY_FOR_PICKUP && previousStatus != BorrowOrderStatus.READY_FOR_PICKUP) {
+                try {
+                    List<String> titles = bookItems.stream().map(EmailTemplateHelper.BookItem::getTitle).toList();
+                    String qrDataUri = null;
+                    try {
+                        qrDataUri = "data:image/png;base64,"
+                                + qrService.generateBorrowQrBase64(updated.getOrderCode(), student.getUsername(), titles);
+                    } catch (Exception ignored) {
+                        qrDataUri = null;
+                    }
+                    String pickupDeadline = (updated.getPickupDate() != null ? updated.getPickupDate().toString() : LocalDate.now().toString())
+                            + " (giữ sách tối đa 48 giờ tại " + CampusCode.getLabel(campus) + ")";
+                    emailService.sendOrderReadyNotice(
+                            student.getEmail(),
+                            student.getFullName(),
+                            student.getUsername(),
+                            updated.getId(),
+                            pickupDeadline,
+                            bookItems,
+                            qrDataUri);
+                } catch (Exception ignored) {
+                    // Khong de loi gui email lam gian doan giao dich cap nhat trang thai
+                }
+            } else if (status == BorrowOrderStatus.RETURNED && previousStatus != BorrowOrderStatus.RETURNED) {
+                try {
+                    emailService.sendReturnConfirmation(
+                            student.getEmail(),
+                            student.getFullName(),
+                            student.getUsername(),
+                            updated.getId(),
+                            LocalDate.now().toString(),
+                            bookItems,
+                            0L,
+                            "");
+                } catch (Exception ignored) {
+                    // Khong de loi gui email lam gian doan giao dich
+                }
+            }
+        }
 
         return updated;
     }
