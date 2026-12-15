@@ -7,6 +7,7 @@ import com.library.entity.*;
 import com.library.enums.*;
 import com.library.repository.*;
 import com.library.service.BorrowService;
+import com.library.service.ReturnService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -25,10 +26,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,6 +57,7 @@ public class OperationController {
     private final BookRepository bookRepository;
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
+    private final ReturnService returnService;
 
     /**
      * Thủ thư quét QR đơn mượn để bàn giao sách tại quầy:
@@ -125,6 +130,7 @@ public class OperationController {
     */
     @RequestMapping(value = "/verify-return-qr", method = {RequestMethod.GET, RequestMethod.POST})
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> verifyReturnQr(
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String ticketCode,
@@ -147,12 +153,16 @@ public class OperationController {
         targetCode = extractQrTargetCode(rawTargetCode);
 
         Map<String, Object> payload = new LinkedHashMap<>();
-        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+
+        returnService.autoCancelExpiredReturnTickets();
 
         Optional<ReturnTicket> returnOpt = returnTicketRepository.findByTicketCode(targetCode);
         if (returnOpt.isPresent()) {
             ReturnTicket ticket = returnOpt.get();
             User student = ticket.getUser();
+            LocalDate evalDate = returnService.resolveReturnEvalDate(ticket.getScheduledReturnDate(), today);
 
             payload.put("scanType", "RETURN_TICKET");
             payload.put("ticketId", ticket.getId());
@@ -179,6 +189,16 @@ public class OperationController {
             final BigDecimal DAILY_LATE_FEE = BigDecimal.valueOf(5000);
 
             String firstOriginCampus = null;
+            Set<Long> ticketDetailIds = ticket.getReturnDetails() != null
+                    ? ticket.getReturnDetails().stream()
+                            .map(ReturnDetail::getBorrowDetail)
+                            .filter(Objects::nonNull)
+                            .map(BorrowDetail::getId)
+                            .collect(java.util.stream.Collectors.toSet())
+                    : Set.of();
+            ReturnService.AccountFineSnapshot accountSnapshot = returnService.computeAccountPendingFines(
+                    student.getId(), ticketDetailIds, now, evalDate);
+
             for (ReturnDetail detail : ticket.getReturnDetails()) {
                 BorrowDetail borrowDetail = detail.getBorrowDetail();
                 Book book = borrowDetail.getBook();
@@ -202,16 +222,28 @@ public class OperationController {
                 itemData.put("pickupCampusLabel", CampusCode.getLabel(itemOriginCampus));
                 itemData.put("dueDate", borrowDetail.getDueDate());
                 BookCondition borrowCondition = borrowDetail.getBorrowCondition();
+                List<BookCondition> borrowCondList = borrowDetail.getBorrowConditionList();
                 BookCondition returnCondition = detail.getBookCondition() != null ? detail.getBookCondition() : borrowCondition;
+                List<BookCondition> returnConditions = (detail.getBookConditions() != null && !detail.getBookConditions().isBlank())
+                        ? detail.getBookConditionList()
+                        : (ticket.getStatus() == ReturnTicketStatus.PENDING_RETURN
+                                ? borrowCondList
+                                : List.of(returnCondition));
                 itemData.put("borrowCondition", borrowCondition.name());
+                itemData.put("borrowConditions", borrowCondList.stream().map(Enum::name).toList());
                 itemData.put("borrowConditionNote", borrowDetail.getBorrowConditionNote());
-                itemData.put("bookCondition", returnCondition.name());
-                itemData.put("suggestedDamageFee", BookCondition.calculateDefaultDamageFee(borrowCondition, returnCondition));
+                itemData.put("bookCondition", BookCondition.getHighestSeverity(returnConditions).name());
+                itemData.put("bookConditions", returnConditions.stream().map(Enum::name).toList());
+                itemData.put("suggestedDamageFee", BookCondition.calculateSetDiffDamageFee(borrowCondList, returnConditions));
                 itemData.put("note", detail.getNote());
 
-                /* Tinh toan so ngay qua han chua thanh toan */
-                long overdueDays = borrowDetail.calculateUnpaidOverdueDays(LocalDateTime.now());
-                if (borrowDetail.getDueDate() == null && ticket.getScheduledReturnDate() != null
+                /* Tinh toan so ngay qua han chua thanh toan (khong tinh trung neu da co bien lai UNPAID co hu hai) */
+                boolean isTicketCancelled = ticket.getStatus() == ReturnTicketStatus.CANCELLED;
+                boolean coveredByUnpaidFine = accountSnapshot.getCoveredBorrowDetailIds().contains(borrowDetail.getId());
+                long overdueDays = (isTicketCancelled || coveredByUnpaidFine)
+                        ? 0
+                        : borrowDetail.calculateUnpaidOverdueDaysForDate(evalDate, now);
+                if (!isTicketCancelled && !coveredByUnpaidFine && borrowDetail.getDueDate() == null && ticket.getScheduledReturnDate() != null
                         && today.isAfter(ticket.getScheduledReturnDate())) {
                     overdueDays = ChronoUnit.DAYS.between(ticket.getScheduledReturnDate(), today);
                 }
@@ -233,6 +265,8 @@ public class OperationController {
                 itemsList.add(itemData);
             }
 
+            BigDecimal accountFineAmount = accountSnapshot.getTotalAmount();
+            BigDecimal ticketTotalFine = totalOverdueFine.add(totalDamageFee);
             String requiredCampus = firstOriginCampus != null
                     ? firstOriginCampus
                     : CampusCode.resolveOrDefault(ticket.getReturnCampus(), null);
@@ -243,11 +277,13 @@ public class OperationController {
             payload.put("totalOverdueDays", totalOverdueDays);
             payload.put("totalOverdueFine", totalOverdueFine);
             payload.put("totalDamageFee", totalDamageFee);
-            payload.put("totalFineAmount", totalOverdueFine.add(totalDamageFee));
+            payload.put("ticketTotalFine", ticketTotalFine);
+            payload.put("accountFineAmount", accountFineAmount);
+            payload.put("accountFineItems", accountSnapshot.getItems());
+            payload.put("totalFineAmount", ticketTotalFine.add(accountFineAmount));
 
-            /* Kiem tra no phat cu chua thanh toan */
-            BigDecimal unpaidPreviousFines = fineRepository.sumTotalAmountByUserIdAndStatus(student.getId(), FineStatus.UNPAID);
-            payload.put("unpaidPreviousFines", unpaidPreviousFines != null ? unpaidPreviousFines : BigDecimal.ZERO);
+            /* Kiem tra toan bo cong no phat tài khoản để thu 1 lần */
+            payload.put("unpaidPreviousFines", accountFineAmount);
 
             /* Ban su kien doi soat phieu tra len WebSocket tram quay */
             Map<String, Object> wsEvent = new LinkedHashMap<>(payload);
@@ -283,6 +319,15 @@ public class OperationController {
             long totalOverdueDays = 0;
             BigDecimal totalOverdueFine = BigDecimal.ZERO;
 
+            Set<Long> orderDetailIds = order.getBorrowDetails() != null
+                    ? order.getBorrowDetails().stream()
+                            .map(BorrowDetail::getId)
+                            .filter(Objects::nonNull)
+                            .collect(java.util.stream.Collectors.toSet())
+                    : Set.of();
+            ReturnService.AccountFineSnapshot accountSnapshot = returnService.computeAccountPendingFines(
+                    student.getId(), orderDetailIds, LocalDateTime.now());
+
             for (BorrowDetail detail : order.getBorrowDetails()) {
                 Book book = detail.getBook();
                 Map<String, Object> itemData = new LinkedHashMap<>();
@@ -294,12 +339,16 @@ public class OperationController {
                 itemData.put("pickupCampusLabel", CampusCode.getLabel(orderCampus));
                 itemData.put("dueDate", detail.getDueDate());
                 BookCondition borrowCondition = detail.getBorrowCondition();
+                List<BookCondition> borrowCondList = detail.getBorrowConditionList();
                 itemData.put("borrowCondition", borrowCondition.name());
+                itemData.put("borrowConditions", borrowCondList.stream().map(Enum::name).toList());
                 itemData.put("borrowConditionNote", detail.getBorrowConditionNote());
                 itemData.put("bookCondition", borrowCondition.name());
+                itemData.put("bookConditions", borrowCondList.stream().map(Enum::name).toList());
                 itemData.put("suggestedDamageFee", BigDecimal.ZERO);
 
-                long overdueDays = detail.calculateUnpaidOverdueDays(LocalDateTime.now());
+                boolean coveredByUnpaidFine = accountSnapshot.getCoveredBorrowDetailIds().contains(detail.getId());
+                long overdueDays = coveredByUnpaidFine ? 0 : detail.calculateUnpaidOverdueDays(LocalDateTime.now());
                 itemData.put("overdueDays", overdueDays);
                 BigDecimal overdueFine = DAILY_LATE_FEE.multiply(BigDecimal.valueOf(overdueDays));
                 itemData.put("overdueFine", overdueFine);
@@ -311,12 +360,17 @@ public class OperationController {
                 itemsList.add(itemData);
             }
 
+            BigDecimal accountFineAmount = accountSnapshot.getTotalAmount();
             payload.put("items", itemsList);
             payload.put("totalBooks", itemsList.size());
             payload.put("totalOverdueDays", totalOverdueDays);
             payload.put("totalOverdueFine", totalOverdueFine);
             payload.put("totalDamageFee", BigDecimal.ZERO);
-            payload.put("totalFineAmount", totalOverdueFine);
+            payload.put("ticketTotalFine", totalOverdueFine);
+            payload.put("accountFineAmount", accountFineAmount);
+            payload.put("accountFineItems", accountSnapshot.getItems());
+            payload.put("unpaidPreviousFines", accountFineAmount);
+            payload.put("totalFineAmount", totalOverdueFine.add(accountFineAmount));
 
             Map<String, Object> wsEvent = new LinkedHashMap<>(payload);
             wsEvent.put("event", "BORROW_ORDER_RETURN_VERIFIED");
@@ -383,8 +437,11 @@ public class OperationController {
      */
     @GetMapping("/fines/my-fines")
     @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARIAN', 'ADMIN')")
-    @Transactional(readOnly = true)
+    @Transactional
     public ResponseEntity<ApiResponse<List<Fine>>> getMyFines(@AuthenticationPrincipal User currentUser) {
+        if (currentUser != null && currentUser.getId() != null) {
+            returnService.syncStudentOverdueState(currentUser.getId());
+        }
         List<Fine> myFines = fineRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
         return ResponseEntity.ok(ApiResponse.success("Lịch sử biên lai phạt của bạn", myFines));
     }

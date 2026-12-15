@@ -32,6 +32,9 @@ public interface FineRepository extends JpaRepository<Fine, Long> {
     @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
     List<Fine> findByUserIdAndStatus(Long userId, FineStatus status);
 
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
+    List<Fine> findByReturnTicketId(Long returnTicketId);
+
     /**
      * Kiểm tra sinh viên có biên lai phạt nào chưa thanh toán (UNPAID) hay không.
      * Quy tắc nghiệp vụ: Chặn đặt mượn sách mới nếu còn nợ phạt chưa thanh toán.

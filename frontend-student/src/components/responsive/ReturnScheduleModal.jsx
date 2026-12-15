@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, Lock, MapPin, QrCode, X } from 'lucide-react';
+import { AlertTriangle, Calendar, Lock, MapPin, QrCode, X } from 'lucide-react';
+import { computeConsolidatedReturnFinePreview, computeLoanOverdueForDate } from '../../services/returnApi';
 import {
   UTH_CAMPUSES,
   normalizeCampusCode,
@@ -29,6 +30,8 @@ export default function ReturnScheduleModal({
   onClose,
   selectedLoans,
   returnableLoans = [],
+  unpaidFines = [],
+  allActiveLoans = [],
   selectedIds = [],
   onToggleSelect,
   onToggleSelectAll,
@@ -144,6 +147,24 @@ export default function ReturnScheduleModal({
     eligibleForSelectAll.length > 0 &&
     eligibleForSelectAll.every((item) => selectedIdSet.has(item.id));
 
+  const activeLoansPool =
+    Array.isArray(allActiveLoans) && allActiveLoans.length > 0 ? allActiveLoans : availableLoans;
+  const finePreview = computeConsolidatedReturnFinePreview({
+    selectedLoans: selectedLoanObjects,
+    allActiveLoans: activeLoansPool,
+    unpaidFines,
+    scheduledReturnDate: appointmentDate,
+  });
+  const maxAllowedDateIso =
+    maxAllowedDueDate instanceof Date
+      ? getLocalIsoDate(0, maxAllowedDueDate)
+      : maxAllowedDueDate
+      ? String(maxAllowedDueDate).slice(0, 10)
+      : undefined;
+  const appointmentDateDisplay = /^\d{4}-\d{2}-\d{2}/.test(String(appointmentDate || ''))
+    ? String(appointmentDate).slice(0, 10).split('-').reverse().join('/')
+    : appointmentDate;
+
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
       <div
@@ -240,6 +261,7 @@ export default function ReturnScheduleModal({
                   const isDifferentCampus = Boolean(
                     lockedCampusCode && itemCampusCode !== lockedCampusCode
                   );
+                  const projected = computeLoanOverdueForDate(item, appointmentDate);
                   return (
                     <label
                       key={item.id}
@@ -282,14 +304,16 @@ export default function ReturnScheduleModal({
                       </div>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                          item.status === 'OVERDUE'
+                          projected.overdueDays > 0 || item.status === 'OVERDUE'
                             ? 'bg-rose-50 text-rose-700 border border-rose-200'
                             : item.status === 'WARNING'
                             ? 'bg-amber-50 text-amber-800 border border-amber-200'
                             : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         }`}
                       >
-                        {item.status === 'OVERDUE'
+                        {projected.overdueDays > 0
+                          ? `Quá hạn ${projected.overdueDays}d${projected.extraDays > 0 ? ` (+${projected.extraDays}d)` : ''}`
+                          : item.status === 'OVERDUE'
                           ? `Quá hạn ${Math.abs(item.daysLeft)}d`
                           : item.status === 'WARNING'
                           ? `Còn ${item.daysLeft}d`
@@ -353,7 +377,7 @@ export default function ReturnScheduleModal({
                 type="date"
                 value={appointmentDate}
                 min={todayIso}
-                max={maxAllowedDueDate ? maxAllowedDueDate.toISOString().split('T')[0] : undefined}
+                max={maxAllowedDateIso}
                 onChange={(e) => setAppointmentDate(e.target.value)}
                 className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#00666B]/30 focus:border-[#00666B] outline-none"
                 required
@@ -410,6 +434,95 @@ export default function ReturnScheduleModal({
               )}
             </div>
           </div>
+
+          {/* Lưu ý hiệu lực trong ngày hẹn */}
+          <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-snug">
+            <strong>Lưu ý hiệu lực phiếu trả:</strong> Phiếu chỉ có hiệu lực đến hết ngày{' '}
+            <strong>{appointmentDateDisplay}</strong>. Nếu hết ngày hẹn vẫn chưa hoàn tất trả sách tại quầy, hệ thống sẽ <strong>tự động hủy phiếu</strong> và tiếp tục cộng dồn ngày quá hạn.
+          </div>
+
+          {/* Phí phạt dự kiến khi tạo phiếu trả (tự tách trường hợp phiếu không quá hạn vs có sách quá hạn) */}
+          {finePreview.totalPayableAmount > 0 && (
+            <div className="p-3 rounded-xl bg-rose-50/90 border border-rose-200 text-xs space-y-2">
+              <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  {finePreview.ticketLateFee === 0 && finePreview.accountFineAmount > 0
+                    ? 'Tài khoản hiện còn sách quá hạn / nợ phạt khác'
+                    : 'Phí phạt phiếu trả & nợ tài khoản (có thể thu gộp tại quầy)'}
+                </span>
+              </div>
+              {finePreview.extraDaysFromToday > 0 && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300 text-[11px] text-amber-950 font-medium">
+                  Do bạn hẹn trả vào ngày <strong>{appointmentDateDisplay}</strong> (trễ thêm{' '}
+                  <strong>+{finePreview.extraDaysFromToday} ngày</strong> so với hôm nay), tiền phạt được cộng thêm{' '}
+                  <strong>{(finePreview.extraDaysFromToday * 5000).toLocaleString('vi-VN')} đ</strong>/cuốn quá hạn.
+                </div>
+              )}
+              {finePreview.ticketLateFee === 0 && finePreview.accountFineAmount > 0 && (
+                <p className="text-[11px] text-amber-900 leading-snug">
+                  Các sách trong phiếu trả đều đúng hạn. Tài khoản hiện còn sách quá hạn khác (thủ thư có thể tích chọn đóng gộp tại quầy):
+                </p>
+              )}
+              <div className="space-y-1 text-[11px]">
+                <div className="flex items-center justify-between text-slate-700">
+                  <span>Phí trễ hạn sách trong phiếu:</span>
+                  <strong className="text-slate-900">
+                    {finePreview.ticketLateFee.toLocaleString('vi-VN')} đ
+                  </strong>
+                </div>
+                {finePreview.selectedFineItems?.length > 0 && (
+                  <ul className="pl-3 pt-1 space-y-0.5 text-[10.5px] text-rose-800 border-t border-rose-200/70">
+                    {finePreview.selectedFineItems.map((si, idx) => (
+                      <li key={idx} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          • Quá hạn {si.overdueDays} ngày
+                          {si.extraDays > 0 ? ` (+${si.extraDays}d hẹn sau)` : ''} - {si.title}
+                        </span>
+                        <span className="font-semibold shrink-0">
+                          {Number(si.amount || 0).toLocaleString('vi-VN')} đ
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {finePreview.accountFineAmount > 0 && (
+                  <div className="flex items-center justify-between text-amber-800 pt-1">
+                    <span>Sách quá hạn còn lại trên tài khoản (tích chọn tại quầy):</span>
+                    <strong>{finePreview.accountFineAmount.toLocaleString('vi-VN')} đ</strong>
+                  </div>
+                )}
+                {finePreview.accountFineItems.length > 0 && (
+                  <ul className="pl-3 pt-1 space-y-0.5 text-[10.5px] text-amber-900 border-t border-rose-200/70">
+                    {finePreview.accountFineItems.map((fi, idx) => (
+                      <li key={idx} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          • {fi.label}
+                          {fi.extraDays > 0 ? ` (+${fi.extraDays}d)` : ''}
+                        </span>
+                        <span className="font-semibold shrink-0">
+                          {Number(fi.amount || 0).toLocaleString('vi-VN')} đ
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex items-center justify-between pt-1.5 border-t border-rose-200 font-bold text-rose-800">
+                  <span>
+                    {finePreview.ticketLateFee === 0 && finePreview.accountFineAmount > 0
+                      ? 'Tổng nợ quá hạn còn lại trên tài khoản:'
+                      : 'Tổng dự kiến (nếu đóng gộp toàn bộ):'}
+                  </span>
+                  <span className="text-sm text-rose-700">
+                    {finePreview.totalPayableAmount.toLocaleString('vi-VN')} đ
+                  </span>
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-600">
+                Phí hư hại (nếu có) sẽ được thủ thư đối soát trực tiếp tại quầy.
+              </p>
+            </div>
+          )}
 
           {/* Ghi chú */}
           <div>

@@ -13,10 +13,12 @@ import com.library.enums.BorrowOrderStatus;
 import com.library.enums.CampusCode;
 import com.library.enums.FineStatus;
 import com.library.enums.PaymentMethod;
+import com.library.enums.ReturnTicketStatus;
 import com.library.enums.Role;
 import com.library.repository.BorrowDetailRepository;
 import com.library.repository.BorrowOrderRepository;
 import com.library.repository.FineRepository;
+import com.library.repository.ReturnDetailRepository;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -55,6 +57,7 @@ public class BorrowService {
     private final BorrowOrderRepository borrowOrderRepository;
     private final BorrowDetailRepository borrowDetailRepository;
     private final FineRepository fineRepository;
+    private final ReturnDetailRepository returnDetailRepository;
     private final BookService bookService;
     private final QrService qrService;
     private final SimpMessagingTemplate messagingTemplate;
@@ -376,6 +379,12 @@ public class BorrowService {
             throw new BadRequestException("Chỉ có thể gia hạn sách thuộc đơn đã bàn giao (Đang mượn)");
         }
 
+        if (returnDetailRepository.existsByBorrowDetailIdAndReturnTicketStatus(
+                detail.getId(), ReturnTicketStatus.PENDING_RETURN)) {
+            throw new BadRequestException(
+                    "Cuốn sách này đang nằm trong một phiếu hẹn trả chờ quét. Vui lòng hủy phiếu hẹn trả trước nếu muốn gia hạn");
+        }
+
         if (fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID)) {
             throw new BadRequestException(
                     "Bạn đang có khoản phạt chưa thanh toán. Toàn bộ tính năng gia hạn bị khóa cho tới khi hoàn tất đóng phạt");
@@ -464,8 +473,11 @@ public class BorrowService {
                     boolean graceActive = isBorrowedOrder && bd.isOverdueByDate(today) && bd.isOverdueGraceActive(now);
                     boolean graceExpired = isBorrowedOrder && bd.isOverdueByDate(today) && bd.isOverdueGraceExpired(now);
                     boolean activelyOverdue = unpaidOverdueDays > 0;
+                    boolean hasPendingReturnTicket = returnDetailRepository.existsByBorrowDetailIdAndReturnTicketStatus(
+                            bd.getId(), ReturnTicketStatus.PENDING_RETURN);
                     boolean canRenew = isBorrowedOrder
                             && !isBlockedByOverdue
+                            && !hasPendingReturnTicket
                             && bd.getRenewalCount() < MAX_RENEWAL_COUNT
                             && ((bd.getStatus() == BorrowDetailStatus.BORROWING && !bd.isOverdueByDate(today))
                                     || graceActive);
@@ -486,9 +498,11 @@ public class BorrowService {
                     item.put("canRenew", canRenew);
                     item.put("status", bd.getStatus().name());
                     item.put("borrowCondition", bd.getBorrowCondition().name());
+                    item.put("borrowConditions", bd.getBorrowConditionList().stream().map(Enum::name).toList());
                     item.put("borrowConditionNote", bd.getBorrowConditionNote());
                     item.put("unpaidOverdueDays", unpaidOverdueDays);
                     item.put("fineAmount", unpaidFine);
+                    item.put("finePaidUntilDate", bd.getFinePaidUntilDate());
                     item.put("overdueFinePaidAt", bd.getOverdueFinePaidAt());
                     item.put("overdueGraceUntil", bd.getOverdueGraceUntil());
                     item.put("overdueGraceActive", graceActive);
@@ -512,9 +526,8 @@ public class BorrowService {
         for (BorrowOrder order : orders) {
             initializeOrderAssociations(order);
             BorrowOrderStatus status = order.getStatus();
-            if (status == BorrowOrderStatus.NEW
-                    || status == BorrowOrderStatus.PROCESSING
-                    || status == BorrowOrderStatus.READY_FOR_PICKUP) {
+            if (status != BorrowOrderStatus.RETURNED
+                    && status != BorrowOrderStatus.CANCELLED) {
                 try {
                     List<String> titles = order.getBorrowDetails() != null
                             ? order.getBorrowDetails().stream()
@@ -739,11 +752,33 @@ public class BorrowService {
         for (BorrowDetail detail : order.getBorrowDetails()) {
             BorrowConditionItem req = itemMap.get(detail.getId());
             if (req != null) {
-                BookCondition cond = (req.getBorrowCondition() != null) ? req.getBorrowCondition() : BookCondition.NORMAL;
-                if (cond == BookCondition.LOST) {
+                List<BookCondition> rawList;
+                if (req.getBorrowConditions() != null && !req.getBorrowConditions().isEmpty()) {
+                    rawList = req.getBorrowConditions();
+                } else if (req.getBorrowCondition() != null) {
+                    rawList = List.of(req.getBorrowCondition());
+                } else {
+                    rawList = List.of(BookCondition.NORMAL);
+                }
+
+                List<BookCondition> selected = rawList.stream()
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .sorted(Comparator.comparingInt(BookCondition::getSeverityRank))
+                        .toList();
+                if (selected.isEmpty()) {
+                    selected = List.of(BookCondition.NORMAL);
+                }
+                if (selected.contains(BookCondition.LOST)) {
                     throw new BadRequestException("Không thể xác nhận tình trạng 'Mất sách' lúc cho mượn");
                 }
-                detail.setBorrowCondition(cond);
+                if (selected.contains(BookCondition.NORMAL) && selected.size() > 1) {
+                    throw new BadRequestException(
+                            "Không thể chọn đồng thời 'Nguyên vẹn, tốt' và các lỗi hư hại lúc cho mượn");
+                }
+
+                detail.setBorrowCondition(BookCondition.getHighestSeverity(selected));
+                detail.setBorrowConditions(BookCondition.toStorageString(selected));
                 String trimmedNote = req.getBorrowConditionNote() != null ? req.getBorrowConditionNote().trim() : null;
                 detail.setBorrowConditionNote(trimmedNote != null && trimmedNote.isEmpty() ? null : trimmedNote);
             }
@@ -760,6 +795,7 @@ public class BorrowService {
     public static class BorrowConditionItem {
         private Long borrowDetailId;
         private BookCondition borrowCondition;
+        private List<BookCondition> borrowConditions;
         private String borrowConditionNote;
     }
 }
