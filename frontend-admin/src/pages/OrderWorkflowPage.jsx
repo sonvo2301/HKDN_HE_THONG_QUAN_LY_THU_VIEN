@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
@@ -75,6 +76,8 @@ function formatDateTime(value) {
   Giao dien Kanban board theo doi va dieu phoi tien trinh don muon sach.
 */
 export default function OrderWorkflowPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchKeyword, setSearchKeyword] = useState('')
@@ -102,7 +105,9 @@ export default function OrderWorkflowPage() {
   function scrollToStage(stageId) {
     const el = stageSectionRefs.current[stageId]
     if (!el) return
-    el.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+    }
     setHighlightedStage(stageId)
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
     highlightTimerRef.current = setTimeout(() => {
@@ -142,6 +147,56 @@ export default function OrderWorkflowPage() {
   useEffect(() => {
     fetchOrders()
   }, [])
+
+  /* Tu dong mo modal Chi tiet don muon sach khi dieu huong tu Tram quet QR */
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search)
+    const targetOrderCode = location.state?.openOrderCode || searchParams.get('orderCode')
+    const targetOrderId = location.state?.openOrderId
+    if (!targetOrderCode && !targetOrderId) return
+    if (loading) return
+
+    let active = true
+    async function openTargetOrder() {
+      const upperTarget = targetOrderCode ? String(targetOrderCode).trim().toUpperCase() : ''
+      let matched = orders.find(
+        (o) =>
+          (upperTarget && o.orderCode?.toUpperCase() === upperTarget) ||
+          (targetOrderId != null && String(o.id) === String(targetOrderId))
+      )
+
+      if (!matched) {
+        try {
+          matched = await orderApi.getById(targetOrderCode || targetOrderId)
+        } catch {
+          matched = null
+        }
+      }
+
+      if (!active) return
+      if (matched) {
+        openOrderDetail(matched)
+        const stageId =
+          matched.status === 'NEW' || matched.status === 'PENDING' || matched.status === 'PROCESSING'
+            ? 'PENDING'
+            : matched.status === 'READY_FOR_PICKUP'
+              ? 'READY_FOR_PICKUP'
+              : matched.status === 'BORROWED' && !matched.isOverdue
+                ? 'BORROWED'
+                : 'COMPLETED_OR_OVERDUE'
+        scrollToStage(stageId)
+      } else {
+        showToast(`Không tìm thấy đơn mượn ${targetOrderCode || targetOrderId}`, 'error')
+      }
+
+      navigate(location.pathname, { replace: true, state: null })
+    }
+
+    openTargetOrder()
+    return () => {
+      active = false
+    }
+  }, [loading, location.pathname, location.search, location.state, orders])
 
   /* Loc don theo ca nhan sach */
   const filteredOrders = orders.filter((order) => {
@@ -214,9 +269,22 @@ export default function OrderWorkflowPage() {
       showToast(`Đã chuyển đơn #${order.orderCode} sang trạng thái ${actionName}`)
       fetchOrders()
       if (selectedOrder && selectedOrder.id === order.id) {
+        const updatedItems = (selectedOrder.items || selectedOrder.books || []).map((item) => {
+          const cond = payloadConditions?.find((c) => c.borrowDetailId === item.borrowDetailId)
+          return cond
+            ? {
+                ...item,
+                borrowCondition: cond.borrowCondition,
+                borrowConditionNote: cond.borrowConditionNote
+              }
+            : item
+        })
         setSelectedOrder({
           ...selectedOrder,
-          status: newStatus
+          status: newStatus,
+          statusLabel: actionName,
+          items: updatedItems,
+          books: updatedItems
         })
       }
     } catch (err) {
@@ -224,7 +292,7 @@ export default function OrderWorkflowPage() {
     }
   }
 
-  /* Xu ly ban giao nhanh qua nhap ma QR */
+  /* Xu ly ban giao nhanh qua nhap/quet ma QR -> Mo chi tiet don de kiem tra tinh trang truoc khi ban giao */
   async function handleQuickVerifyQr(e) {
     e.preventDefault()
     if (!qrInputCode.trim()) return
@@ -232,26 +300,35 @@ export default function OrderWorkflowPage() {
     try {
       const raw = qrInputCode.trim()
       const orderCodeMatch = raw.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
-      let orderIdToVerify = raw
-      let studentId = ''
+      const legacyIdMatch = raw.match(/orderId:(\d+)/i)
+      let targetKey = raw
 
       if (orderCodeMatch) {
-        orderIdToVerify = orderCodeMatch[0].toUpperCase()
+        targetKey = orderCodeMatch[0].toUpperCase()
+      } else if (legacyIdMatch) {
+        targetKey = legacyIdMatch[1]
       } else if (raw.includes('|')) {
         const parts = raw.split('|')
-        studentId = parts[2] || ''
-        if (!/orderId:\d+/i.test(raw) && !/orderCode:/i.test(raw)) {
-          orderIdToVerify = parts[1] || raw
-        }
+        targetKey = parts[1] || raw
       }
 
-      const res = await orderApi.verifyPickupQr(orderIdToVerify, studentId)
-      showToast(res.message || 'Xác thực nhận sách thành công!')
+      const upperTarget = String(targetKey).toUpperCase()
+      let matched = orders.find(
+        (o) =>
+          o.orderCode?.toUpperCase() === upperTarget ||
+          String(o.id) === String(targetKey)
+      )
+
+      if (!matched) {
+        matched = await orderApi.getById(targetKey)
+      }
+
       setIsQrModalOpen(false)
       setQrInputCode('')
-      fetchOrders()
+      openOrderDetail(matched)
+      showToast(`Đã nhận diện đơn #${matched.orderCode}. Vui lòng kiểm tra tình trạng sách và xác nhận bàn giao.`)
     } catch (err) {
-      alert('Không thể xác thực mã QR: ' + err.message)
+      alert('Không thể tra cứu mã QR: ' + err.message)
     }
   }
 
@@ -1445,7 +1522,7 @@ export default function OrderWorkflowPage() {
                 </button>
               )}
 
-              {selectedOrder.status === 'READY_FOR_PICKUP' && (
+              {['NEW', 'PENDING', 'PROCESSING', 'READY_FOR_PICKUP'].includes(selectedOrder.status) && (
                 <button
                   type="button"
                   className="button button--primary"
