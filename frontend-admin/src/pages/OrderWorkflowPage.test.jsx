@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import OrderWorkflowPage from './OrderWorkflowPage'
 import orderApi from '../services/orderApi'
 
@@ -20,6 +21,7 @@ vi.mock('../services/orderApi', () => {
             statusLabel: 'Chờ soạn sách',
             items: [
               {
+                borrowDetailId: 9001,
                 bookId: 'B-0101',
                 title: 'Kỹ thuật lập trình Java nâng cao',
                 code: 'UTH-CNTT-0101',
@@ -50,14 +52,18 @@ vi.mock('../services/orderApi', () => {
 describe('OrderWorkflowPage', () => {
   it('hien thi dung cac cot Kanban va the don muon', async () => {
     await act(async () => {
-      render(<OrderWorkflowPage />)
+      render(
+        <MemoryRouter>
+          <OrderWorkflowPage />
+        </MemoryRouter>
+      )
     })
 
     /* Kiem tra tieu de cac cot Kanban */
     expect(screen.getByRole('heading', { name: 'Chờ soạn sách' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Sẵn sàng lấy sách' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Đang mượn' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Quá hạn / Hoàn tất' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Quá hạn / Đã hủy' })).toBeInTheDocument()
 
     /* Kiem tra thong tin the don */
     expect(screen.getByText('ORD-2026-1001')).toBeInTheDocument()
@@ -67,7 +73,11 @@ describe('OrderWorkflowPage', () => {
 
   it('mo modal chi tiet don khi click nut Chi tiet', async () => {
     await act(async () => {
-      render(<OrderWorkflowPage />)
+      render(
+        <MemoryRouter>
+          <OrderWorkflowPage />
+        </MemoryRouter>
+      )
     })
 
     const detailButtons = screen.getAllByRole('button', { name: /Chi tiết/i })
@@ -80,23 +90,16 @@ describe('OrderWorkflowPage', () => {
     expect(studentIdMatches.length).toBeGreaterThan(0)
   })
 
-  it('kiem thu quy trinh doi trang thai don tren Kanban: Don moi -> Cho gom -> San sang', async () => {
+  it('kiem thu quy trinh doi trang thai don: Don moi -> San sang -> Ban giao', async () => {
     await act(async () => {
-      render(<OrderWorkflowPage />)
+      render(
+        <MemoryRouter>
+          <OrderWorkflowPage />
+        </MemoryRouter>
+      )
     })
 
-    /* Buoc 1: Chuyen don tu Don moi sang Cho gom */
-    const choGomBtn = screen.getByRole('button', { name: /Chờ gom/i })
-    expect(choGomBtn).toBeInTheDocument()
-
-    await act(async () => {
-      fireEvent.click(choGomBtn)
-    })
-
-    /* Xac nhan da goi API updateStatus voi trang thai PROCESSING (Cho gom) */
-    expect(orderApi.updateStatus).toHaveBeenCalledWith(1001, 'PROCESSING')
-
-    /* Buoc 2: Chuyen don sang San sang lay sach */
+    /* Buoc 1: Chuyen don sang San sang lay sach */
     const readyBtn = screen.getByRole('button', { name: /Soạn xong/i })
     expect(readyBtn).toBeInTheDocument()
 
@@ -105,12 +108,52 @@ describe('OrderWorkflowPage', () => {
     })
 
     /* Xac nhan da goi API updateStatus voi trang thai READY_FOR_PICKUP (San sang) */
-    expect(orderApi.updateStatus).toHaveBeenCalledWith(1001, 'READY_FOR_PICKUP')
+    expect(orderApi.updateStatus).toHaveBeenCalledWith(1001, 'READY_FOR_PICKUP', '', null)
+  })
+
+  it('tu dong mo modal chi tiet don khi dieu huong tu Tram quet QR va cho phep xac nhan ban giao sach', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: '/orders',
+              state: { openOrderCode: 'ORD-2026-1001', openOrderId: 1001, fromScanStation: true }
+            }
+          ]}
+        >
+          <OrderWorkflowPage />
+        </MemoryRouter>
+      )
+    })
+
+    expect(await screen.findByText('CHI TIẾT ĐƠN MƯỢN SÁCH')).toBeInTheDocument()
+    const handoverBtn = screen.getByRole('button', { name: /Xác nhận bàn giao sách/i })
+    expect(handoverBtn).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(handoverBtn)
+    })
+
+    expect(orderApi.updateStatus).toHaveBeenCalledWith(
+      1001,
+      'BORROWED',
+      '',
+      expect.arrayContaining([
+        expect.objectContaining({
+          borrowCondition: 'NORMAL'
+        })
+      ])
+    )
   })
 
   it('mac dinh hien thi danh sach ngang va chuyen doi duoc sang bang Kanban', async () => {
     await act(async () => {
-      render(<OrderWorkflowPage />)
+      render(
+        <MemoryRouter>
+          <OrderWorkflowPage />
+        </MemoryRouter>
+      )
     })
 
     /* Mac dinh dang o che do Danh sach ngang: co bang ngang (.order-list-table) */
