@@ -1,5 +1,5 @@
 import axiosClient from './axiosClient';
-import { normalizeCampusCode, getCampusInfo } from '../utils/campusStock';
+import { normalizeCampusCode, getCampusInfo, getLocalIsoDate } from '../utils/campusStock';
 
 /**
  * Service API Quy trình Trả Sách, Lên Lịch Hẹn & Gia Hạn Trực Tuyến (TV3 - Desktop & Mobile)
@@ -16,6 +16,222 @@ import { normalizeCampusCode, getCampusInfo } from '../utils/campusStock';
 export const LATE_FINE_PER_DAY = 5000; // Quy định BR04: 5.000 VNĐ/ngày/cuốn
 export const MAX_RENEWALS_ALLOWED = 2; // Quy định BR03: Tối đa 2 lần gia hạn
 export const RENEWAL_DAYS = 7;         // Quy định BR03: Mỗi lần +7 ngày
+
+function toPureDateIso(raw) {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    return s.slice(0, 10);
+  }
+  const viMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (viMatch) {
+    return `${viMatch[3]}-${viMatch[2]}-${viMatch[1]}`;
+  }
+  return null;
+}
+
+function parseUtcDayMs(isoDate) {
+  const clean = toPureDateIso(isoDate);
+  if (!clean) return null;
+  const parts = clean.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return Date.UTC(parts[0], parts[1] - 1, parts[2]);
+}
+
+function diffCalendarDays(fromIso, toIso) {
+  const fromMs = parseUtcDayMs(fromIso);
+  const toMs = parseUtcDayMs(toIso);
+  if (fromMs === null || toMs === null) return 0;
+  return Math.floor((toMs - fromMs) / 86400000);
+}
+
+/**
+ * Tính số ngày quá hạn và tiền phạt dự kiến của một cuốn sách tại ngày trả dự kiến (scheduledReturnDate).
+ * Đồng bộ hoàn toàn với BorrowDetail.calculateUnpaidOverdueDaysForDate ở Backend:
+ * - Nếu hôm nay trễ 3 ngày, hẹn trả hôm nay -> 3 ngày (15.000đ)
+ * - Nếu hẹn trả ngày mai -> cộng thêm 1 ngày -> 4 ngày (20.000đ)
+ */
+export function computeLoanOverdueForDate(loan, targetDateIso = null) {
+  if (!loan || loan.status === 'RETURNED' || loan.status === 'LOST') {
+    return { overdueDays: 0, fineAmount: 0, todayOverdueDays: 0, extraDays: 0 };
+  }
+
+  const todayIso = getLocalIsoDate(0);
+  const targetClean = toPureDateIso(targetDateIso);
+  const evalIso = targetClean && targetClean > todayIso ? targetClean : todayIso;
+
+  const dueIso = toPureDateIso(loan.dueDateIso || loan.dueDate);
+  if (!dueIso) {
+    const fallbackDays = Math.max(0, Number(loan.overdueDays || 0));
+    const extraIfAny = fallbackDays > 0 && evalIso > todayIso ? Math.max(0, diffCalendarDays(todayIso, evalIso)) : 0;
+    const totalDays = fallbackDays + extraIfAny;
+    return {
+      overdueDays: totalDays,
+      fineAmount: totalDays * LATE_FINE_PER_DAY,
+      todayOverdueDays: fallbackDays,
+      extraDays: extraIfAny,
+    };
+  }
+
+  const computeForSingleDate = (dateIso) => {
+    if (dueIso >= dateIso) return 0;
+    const nowTs = Date.now();
+    const isGraceActive =
+      loan.status === 'GRACE_24H' ||
+      (loan.overdueGraceActive && (!loan.overdueGraceUntilTs || loan.overdueGraceUntilTs > nowTs));
+    if (isGraceActive) {
+      const graceDateIso = toPureDateIso(loan.overdueGraceUntil);
+      if (!graceDateIso || dateIso <= graceDateIso) {
+        return 0;
+      }
+    }
+    const paidUntilIso = toPureDateIso(loan.finePaidUntilDate);
+    if (paidUntilIso) {
+      const diff = diffCalendarDays(paidUntilIso, dateIso);
+      return dateIso > todayIso ? Math.max(0, diff) : Math.max(1, diff);
+    }
+    return Math.max(0, diffCalendarDays(dueIso, dateIso));
+  };
+
+  const todayDays = computeForSingleDate(todayIso);
+  const evalDays = computeForSingleDate(evalIso);
+
+  return {
+    overdueDays: evalDays,
+    fineAmount: evalDays * LATE_FINE_PER_DAY,
+    todayOverdueDays: todayDays,
+    extraDays: Math.max(0, evalDays - todayDays),
+  };
+}
+
+/**
+ * Dự tính tổng phí phạt cần thu gộp 1 lần khi tạo phiếu trả
+ * (gồm phí trễ hạn của các sách trong phiếu + biên lai UNPAID & sách quá hạn khác của tài khoản,
+ *  tự động cộng thêm theo số ngày hẹn trả dự kiến nếu chọn hẹn sang ngày sau).
+ */
+export function computeConsolidatedReturnFinePreview({
+  selectedLoans = [],
+  allActiveLoans = [],
+  unpaidFines = [],
+  scheduledReturnDate = null,
+}) {
+  const todayIso = getLocalIsoDate(0);
+  const targetClean = toPureDateIso(scheduledReturnDate);
+  const evalDateIso = targetClean && targetClean > todayIso ? targetClean : todayIso;
+  const extraDaysFromToday = Math.max(0, diffCalendarDays(todayIso, evalDateIso));
+
+  const loanByDetailKey = new Map();
+  [...(allActiveLoans || []), ...(selectedLoans || [])].forEach((item) => {
+    if (!item) return;
+    const bdKey = Number(item.borrowDetailId ?? item.id);
+    if (Number.isFinite(bdKey)) {
+      loanByDetailKey.set(bdKey, item);
+    }
+  });
+
+  const selectedIdSet = new Set((selectedLoans || []).map((item) => item.id));
+  const selectedDetailKeySet = new Set(
+    (selectedLoans || []).map((item) => Number(item.borrowDetailId ?? item.id))
+  );
+
+  const coveredBorrowDetailIds = new Set();
+  const accountFineItems = [];
+  let accountFineAmount = 0;
+
+  (Array.isArray(unpaidFines) ? unpaidFines : []).forEach((f) => {
+    if (f?.status && f.status !== 'UNPAID') return;
+    const rawAmt = Number(f?.totalAmount || 0);
+    if (rawAmt <= 0) return;
+
+    const bdId = f?.borrowDetail?.id ?? f?.borrowDetailId ?? null;
+    const bdNum = bdId != null ? Number(bdId) : null;
+    const matchedLoan = bdNum != null ? loanByDetailKey.get(bdNum) : null;
+    const dmgFee = Number(f?.damageFee || 0);
+
+    // Nếu biên lai thuộc sách nằm trong chính phiếu trả hiện tại và chưa có phụ thu hư hại,
+    // gộp trực tiếp vào dòng sách trong phiếu để tính đúng số ngày theo ngày hẹn trả (không lặp 2 lần).
+    if (matchedLoan && selectedDetailKeySet.has(bdNum) && dmgFee === 0) {
+      return;
+    }
+
+    let finalDays = Number(f?.overdueDays || 0);
+    let finalAmt = rawAmt;
+    let extraDays = 0;
+
+    if (matchedLoan) {
+      const proj = computeLoanOverdueForDate(matchedLoan, evalDateIso);
+      if (proj.overdueDays > 0) {
+        finalDays = proj.overdueDays;
+        finalAmt = proj.fineAmount + dmgFee;
+        extraDays = proj.extraDays;
+      }
+    }
+
+    accountFineAmount += finalAmt;
+    if (bdNum != null) {
+      coveredBorrowDetailIds.add(bdNum);
+    }
+    const bookTitle =
+      f?.borrowDetail?.book?.title ||
+      f?.bookTitle ||
+      matchedLoan?.title ||
+      'Biên lai phạt chưa thanh toán';
+    accountFineItems.push({
+      label:
+        finalDays > 0
+          ? `Quá hạn ${finalDays} ngày - ${bookTitle}`
+          : `${f?.fineCode ? `${f.fineCode} - ` : ''}${bookTitle}`,
+      overdueDays: finalDays,
+      extraDays,
+      amount: finalAmt,
+    });
+  });
+
+  let ticketLateFee = 0;
+  const selectedFineItems = [];
+  (selectedLoans || []).forEach((item) => {
+    const bdKey = Number(item.borrowDetailId ?? item.id);
+    if (coveredBorrowDetailIds.has(bdKey)) return;
+    const proj = computeLoanOverdueForDate(item, evalDateIso);
+    if (proj.overdueDays > 0) {
+      ticketLateFee += proj.fineAmount;
+      selectedFineItems.push({
+        id: item.id,
+        title: item.title,
+        overdueDays: proj.overdueDays,
+        todayOverdueDays: proj.todayOverdueDays,
+        extraDays: proj.extraDays,
+        amount: proj.fineAmount,
+      });
+    }
+  });
+
+  (allActiveLoans || []).forEach((item) => {
+    const bdKey = Number(item.borrowDetailId ?? item.id);
+    if (selectedIdSet.has(item.id) || selectedDetailKeySet.has(bdKey)) return;
+    if (coveredBorrowDetailIds.has(bdKey)) return;
+    const proj = computeLoanOverdueForDate(item, evalDateIso);
+    if (proj.overdueDays > 0) {
+      accountFineAmount += proj.fineAmount;
+      accountFineItems.push({
+        label: `Quá hạn ${proj.overdueDays} ngày - ${item.title}`,
+        overdueDays: proj.overdueDays,
+        extraDays: proj.extraDays,
+        amount: proj.fineAmount,
+      });
+    }
+  });
+
+  return {
+    evalDateIso,
+    extraDaysFromToday,
+    ticketLateFee,
+    selectedFineItems,
+    accountFineAmount,
+    accountFineItems,
+    totalPayableAmount: ticketLateFee + accountFineAmount,
+  };
+}
 
 export const returnApi = {
   /**
@@ -115,6 +331,10 @@ export const returnApi = {
         status: result.status || 'PENDING_RETURN',
         qrCodeBase64: result.qrCodeBase64,
         books: result.books || [],
+        ticketLateFee: Number(result.ticketLateFee || 0),
+        accountFineAmount: Number(result.accountFineAmount || 0),
+        accountFineItems: Array.isArray(result.accountFineItems) ? result.accountFineItems : [],
+        totalPayableAmount: Number(result.totalPayableAmount || 0),
         message: result.message || 'Tạo phiếu hẹn trả sách thành công! Vui lòng xuất trình mã QR khi đến quầy.',
       };
     } catch (error) {
@@ -140,6 +360,10 @@ export const returnApi = {
         status: 'PENDING_RETURN',
         qrCodeBase64: null,
         books: borrowDetailIds.map((id) => ({ borrowDetailId: id })),
+        ticketLateFee: 0,
+        accountFineAmount: 0,
+        accountFineItems: [],
+        totalPayableAmount: 0,
         isOfflineSimulation: true,
         message: 'Đã tạo phiếu hẹn trả sách (Chế độ mô phỏng dữ liệu)',
       };

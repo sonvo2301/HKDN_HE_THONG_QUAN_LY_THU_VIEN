@@ -238,17 +238,25 @@ public class ScannerSessionService {
       Tu dong nhan dien loai ma quet dua vao tien to ma hoac dinh dang.
     */
     private String detectScanType(String code, String fallbackType) {
-        if (fallbackType != null && !fallbackType.isBlank()) {
+        if (fallbackType != null && !fallbackType.isBlank() && !"UNKNOWN".equalsIgnoreCase(fallbackType.trim())) {
             return fallbackType.toUpperCase();
         }
         String upper = code.toUpperCase();
-        if (upper.startsWith("OD-") || upper.startsWith("ORD-")) {
-            return "BORROW_ORDER";
-        }
-        if (upper.startsWith("RT-") || upper.startsWith("RET-") || upper.startsWith("TK-")) {
+        if (upper.contains("RETURN_TICKET|")
+                || upper.contains("RETURN|")
+                || upper.matches(".*(?:RT|RET|TK)-[A-Z0-9-]+.*")
+                || upper.startsWith("RT-")
+                || upper.startsWith("RET-")
+                || upper.startsWith("TK-")) {
             return "RETURN_TICKET";
         }
-        if (upper.startsWith("ST-") || upper.length() == 10 && upper.matches("\\d+")) {
+        if (upper.contains("BORROW|")
+                || upper.matches(".*(?:OD|ORD)-[A-Z0-9-]+.*")
+                || upper.startsWith("OD-")
+                || upper.startsWith("ORD-")) {
+            return "BORROW_ORDER";
+        }
+        if (upper.startsWith("ST-") || (upper.length() == 10 && upper.matches("\\d+"))) {
             return "STUDENT_CARD";
         }
         if (upper.startsWith("UTH-") || upper.startsWith("BK-") || upper.matches("\\d{10,13}")) {

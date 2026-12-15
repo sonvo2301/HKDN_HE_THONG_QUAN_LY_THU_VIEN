@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -70,17 +71,39 @@ public class PaymentService {
     private final Map<String, PendingOverdueFinePayment> overdueSessionsById = new ConcurrentHashMap<>();
     private final Map<String, PendingOverdueFinePayment> overdueSessionsByKey = new ConcurrentHashMap<>();
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> createReturnTicketQr(
             Long ticketId,
             List<ReturnItemInspection> items,
             String librarianNote,
             String stationCampus
     ) {
+        return createReturnTicketQr(ticketId, items, librarianNote, stationCampus, null, null, null);
+    }
+
+    @Transactional
+    public Map<String, Object> createReturnTicketQr(
+            Long ticketId,
+            List<ReturnItemInspection> items,
+            String librarianNote,
+            String stationCampus,
+            Boolean includeAccountFines,
+            List<Long> settledFineIds,
+            List<Long> settledBorrowDetailIds
+    ) {
+        returnService.autoCancelExpiredReturnTickets();
+
         ReturnTicket ticket = returnTicketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu hẹn trả", "id", ticketId));
 
         if (ticket.getStatus() != ReturnTicketStatus.PENDING_RETURN) {
+            if (ticket.getStatus() == ReturnTicketStatus.CANCELLED
+                    && ticket.getScheduledReturnDate() != null
+                    && ticket.getScheduledReturnDate().isBefore(LocalDate.now())) {
+                throw new BadRequestException("Phiếu hẹn trả " + ticket.getTicketCode()
+                        + " đã quá ngày hẹn (" + ticket.getScheduledReturnDate()
+                        + ") và đã tự động hủy. Vui lòng tạo phiếu hẹn trả mới");
+            }
             throw new BadRequestException("Phiếu trả này đã được hoàn tất hoặc đã hủy trước đó");
         }
 
@@ -128,12 +151,29 @@ public class PaymentService {
                     ReturnItemInspection copy = new ReturnItemInspection();
                     copy.setBorrowDetailId(item.getBorrowDetailId());
                     copy.setBookCondition(item.getBookCondition());
+                    copy.setBookConditions(
+                            item.getBookConditions() != null ? new ArrayList<>(item.getBookConditions()) : null);
                     copy.setDamageFee(item.getDamageFee());
                     copy.setNote(item.getNote());
                     savedInspections.add(copy);
                 }
             }
         }
+
+        LocalDateTime evalTime = LocalDateTime.now();
+        LocalDate evalDate = returnService.resolveReturnEvalDate(ticket.getScheduledReturnDate(), evalTime.toLocalDate());
+        Set<Long> ticketDetailIds = ticket.getReturnDetails() != null
+                ? ticket.getReturnDetails().stream()
+                        .map(ReturnDetail::getBorrowDetail)
+                        .filter(Objects::nonNull)
+                        .map(BorrowDetail::getId)
+                        .collect(java.util.stream.Collectors.toSet())
+                : Set.of();
+        ReturnService.AccountFineSnapshot rawAccountSnapshot = ticket.getUser() != null
+                ? returnService.computeAccountPendingFines(ticket.getUser().getId(), ticketDetailIds, evalTime, evalDate)
+                : ReturnService.AccountFineSnapshot.empty();
+        ReturnService.AccountFineSnapshot accountSnapshot = returnService.filterAccountSnapshot(
+                rawAccountSnapshot, includeAccountFines, settledFineIds, settledBorrowDetailIds);
 
         BigDecimal totalLateFee = BigDecimal.ZERO;
         BigDecimal totalDamageFee = BigDecimal.ZERO;
@@ -142,31 +182,26 @@ public class PaymentService {
             BorrowDetail bd = rd.getBorrowDetail();
             Book book = bd.getBook();
             ReturnItemInspection inspection = inspectionMap.get(bd.getId());
-            BookCondition borrowCondition = bd.getBorrowCondition();
-            BookCondition condition = (inspection != null && inspection.getBookCondition() != null)
-                    ? inspection.getBookCondition()
-                    : borrowCondition;
-            if (condition.getSeverityRank() < borrowCondition.getSeverityRank()) {
-                throw new BadRequestException(String.format(
-                        "Tình trạng sách '%s' lúc trả không thể tốt hơn tình trạng ban đầu lúc mượn",
-                        book.getTitle()
-                ));
-            }
+            List<BookCondition> borrowConditions = bd.getBorrowConditionList();
+            List<BookCondition> selectedConditions = returnService.resolveAndValidateReturnConditions(
+                    borrowConditions, inspection, book.getTitle());
             BigDecimal damageFee = (inspection != null && inspection.getDamageFee() != null)
                     ? inspection.getDamageFee()
-                    : BookCondition.calculateDefaultDamageFee(borrowCondition, condition);
+                    : BookCondition.calculateSetDiffDamageFee(borrowConditions, selectedConditions);
             if (damageFee.compareTo(BigDecimal.ZERO) < 0) {
                 throw new BadRequestException("Phụ thu hư hại không được âm");
             }
 
-            int overdueDays = bd.calculateUnpaidOverdueDays(LocalDateTime.now());
+            boolean coveredByUnpaidFine = rawAccountSnapshot.getCoveredBorrowDetailIds().contains(bd.getId());
+            int overdueDays = coveredByUnpaidFine ? 0 : bd.calculateUnpaidOverdueDaysForDate(evalDate, evalTime);
             BigDecimal lateFee = ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(overdueDays));
 
             totalLateFee = totalLateFee.add(lateFee);
             totalDamageFee = totalDamageFee.add(damageFee);
         }
 
-        BigDecimal totalFineAmount = totalLateFee.add(totalDamageFee);
+        BigDecimal accountFineAmount = accountSnapshot.getTotalAmount();
+        BigDecimal totalFineAmount = totalLateFee.add(totalDamageFee).add(accountFineAmount);
         if (totalFineAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException("Phiếu trả không phát sinh phí phạt, không cần tạo mã QR thanh toán");
         }
@@ -183,9 +218,13 @@ public class PaymentService {
         session.setItems(savedInspections);
         session.setLibrarianNote(librarianNote);
         session.setStationCampus(requiredCampus);
+        session.setIncludeAccountFines(includeAccountFines);
+        session.setSettledFineIds(settledFineIds != null ? new ArrayList<>(settledFineIds) : null);
+        session.setSettledBorrowDetailIds(settledBorrowDetailIds != null ? new ArrayList<>(settledBorrowDetailIds) : null);
         session.setExpectedAmount(totalFineAmount);
         session.setLateFee(totalLateFee);
         session.setDamageFee(totalDamageFee);
+        session.setAccountFineAmount(accountFineAmount);
         session.setTransferContent(transferContent);
         session.setNormalizedMatchKey(matchKey);
         session.setStatus("WAITING_PAYMENT");
@@ -211,6 +250,8 @@ public class PaymentService {
         result.put("amount", totalFineAmount);
         result.put("lateFee", totalLateFee);
         result.put("damageFee", totalDamageFee);
+        result.put("accountFineAmount", accountFineAmount);
+        result.put("accountFineItems", accountSnapshot.getItems());
         result.put("transferContent", transferContent);
         result.put("qrUrl", qrUrl);
         result.put("expiresAt", expiresAt);
@@ -580,7 +621,10 @@ public class PaymentService {
                     matchedSession.getItems(),
                     finalNote,
                     "TRANSFER",
-                    matchedSession.getStationCampus()
+                    matchedSession.getStationCampus(),
+                    matchedSession.getIncludeAccountFines(),
+                    matchedSession.getSettledFineIds(),
+                    matchedSession.getSettledBorrowDetailIds()
             );
 
             matchedSession.setStatus("PAID");
@@ -668,9 +712,13 @@ public class PaymentService {
         private List<ReturnItemInspection> items;
         private String librarianNote;
         private String stationCampus;
+        private Boolean includeAccountFines;
+        private List<Long> settledFineIds;
+        private List<Long> settledBorrowDetailIds;
         private BigDecimal expectedAmount;
         private BigDecimal lateFee;
         private BigDecimal damageFee;
+        private BigDecimal accountFineAmount;
         private String transferContent;
         private String normalizedMatchKey;
         private String status;
