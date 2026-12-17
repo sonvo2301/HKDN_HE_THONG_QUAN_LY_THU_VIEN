@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
@@ -51,6 +52,7 @@ const STATION_CAMPUSES = [
   va doi soat chi tiet phieu tra sach qua ReturnVerificationView.
 */
 export default function ScanStationPage() {
+  const navigate = useNavigate()
   const [stationCampus, setStationCampus] = useState(() => {
     try {
       const saved = localStorage.getItem('uth_admin_station_campus')
@@ -221,7 +223,7 @@ export default function ScanStationPage() {
       return
     }
 
-    /* Neu la ma don muon sach -> Tra cuu don that va chuyen sang xac nhan ban giao */
+    /* Neu la ma don muon sach -> Tra cuu don that va chuyen qua phan chi tiet ben Luong don muon */
     if (detectedType === 'BORROW_ORDER') {
       let matchedOrder = null
       try {
@@ -234,7 +236,12 @@ export default function ScanStationPage() {
         } else {
           const list = await orderApi.getAll({ search: code })
           if (Array.isArray(list) && list.length > 0) {
-            matchedOrder = list.find((o) => o.orderCode?.toUpperCase() === upper) || list[0]
+            matchedOrder =
+              list.find(
+                (o) =>
+                  o.orderCode?.toUpperCase() === upper ||
+                  String(o.id) === code
+              ) || list[0]
           }
         }
       } catch (err) {
@@ -247,24 +254,27 @@ export default function ScanStationPage() {
         return
       }
 
-      const matchedBooks = matchedOrder.books?.length > 0 ? matchedOrder.books : matchedOrder.items || []
-      setPendingHandoverOrder({
-        orderCode: matchedOrder.orderCode || code,
-        pickupCampus: matchedOrder.pickupCampus || 'CS1',
-        studentName: matchedOrder.studentName || 'Sinh viên',
-        studentId: matchedOrder.studentId || '',
-        phone: matchedOrder.studentPhone || 'Chưa cập nhật',
-        books: matchedBooks.map((b) => ({
-          ...b,
-          borrowCondition: b.borrowCondition || 'NORMAL',
-          borrowConditionNote: b.borrowConditionNote || ''
-        })),
-        pickupSlot: matchedOrder.pickupDate || matchedOrder.pickupSlot || ''
-      })
+      if (matchedOrder.status === 'RETURNED' || matchedOrder.status === 'CANCELLED') {
+        showToast(
+          `Đơn ${matchedOrder.orderCode || code} đã ở trạng thái ${matchedOrder.statusLabel || matchedOrder.status}, không thể bàn giao.`,
+          'error'
+        )
+        return
+      }
+
       setVerificationData(null)
+      setPendingHandoverOrder(null)
       setHandoverSuccess(null)
-      showToast(`Đã quét đơn mượn: ${matchedOrder.orderCode || code}`, 'success')
-      recordLog(matchedOrder.orderCode || code, 'BORROW_ORDER', 'Quét đơn mượn tại quầy')
+      showToast(`Đã quét đơn mượn ${matchedOrder.orderCode || code}, đang mở chi tiết tại Luồng đơn mượn...`, 'success')
+      recordLog(matchedOrder.orderCode || code, 'BORROW_ORDER', 'Quét đơn mượn -> Mở Luồng đơn mượn')
+      navigate('/orders', {
+        state: {
+          openOrderCode: matchedOrder.orderCode || code,
+          openOrderId: matchedOrder.id,
+          fromScanStation: true,
+          scannedAt: Date.now()
+        }
+      })
       return
     }
 
@@ -721,17 +731,7 @@ export default function ScanStationPage() {
         onClose={() => setIsManualModalOpen(false)}
         onConfirmOrder={(selected) => {
           setIsManualModalOpen(false)
-          const rawTarget = selected.orderCode || selected.studentId || String(selected.id)
-          const parsed = parseAdminQrScan(rawTarget)
-          if (parsed) {
-            socketClient.publishLocal('/topic/admin-qr-navigate', {
-              event: 'NAVIGATE_QR_SCAN',
-              code: rawTarget,
-              source: 'MANUAL_MODAL'
-            })
-            return
-          }
-          handleProcessScannedCode(rawTarget)
+          handleProcessScannedCode(selected.orderCode || String(selected.id), 'BORROW_ORDER')
         }}
       />
     </div>

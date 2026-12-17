@@ -1,8 +1,38 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import ScanStationPage from './ScanStationPage'
 import socketClient from '../services/socketClient'
 import scanApi from '../services/scanApi'
+import orderApi from '../services/orderApi'
+
+const mockNavigate = vi.fn()
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate
+  }
+})
+
+vi.mock('../services/orderApi', () => {
+  return {
+    default: {
+      getAll: vi.fn(() =>
+        Promise.resolve([
+          {
+            id: 501,
+            orderCode: 'OD-20261215-0001',
+            status: 'PENDING',
+            studentName: 'Quốc An',
+            studentId: '12341234',
+            books: []
+          }
+        ])
+      )
+    }
+  }
+})
 
 vi.mock('../components/scanner/Html5QrScanner', () => {
   return {
@@ -183,5 +213,32 @@ describe('ScanStationPage', () => {
 
     // Khoi phuc lai gia tri ban dau
     Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true })
+  })
+
+  it('quet ma QR don muon thanh cong se chuyen sang chi tiet ben Luong don muon (/orders)', async () => {
+    render(
+      <MemoryRouter>
+        <ScanStationPage />
+      </MemoryRouter>
+    )
+
+    await act(async () => {
+      socketClient.publish('/topic/scan-station', {
+        event: 'SCAN_DATA_RECEIVED',
+        code: 'BORROW|orderCode:OD-20261215-0001|student:12341234|books:Java|time:1797333709501'
+      })
+    })
+
+    expect(orderApi.getAll).toHaveBeenCalledWith({ search: 'OD-20261215-0001' })
+    expect(mockNavigate).toHaveBeenCalledWith(
+      '/orders',
+      expect.objectContaining({
+        state: expect.objectContaining({
+          openOrderCode: 'OD-20261215-0001',
+          openOrderId: 501,
+          fromScanStation: true
+        })
+      })
+    )
   })
 })
