@@ -115,33 +115,88 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
       }
     })
 
-    /* Co che polling kiem tra trang thai phong khi khong co WebSocket */
-    const interval = setInterval(async () => {
-      if (!pairedDevice) {
+    /* Co che Long-Polling kiem tra trang thai phong tuc thi khi chua nhan su kien local */
+    let cancelled = false
+    const controller = new AbortController()
+
+    const handleConnectedSession = (current) => {
+      const nextDevice = {
+        sessionToken: current.sessionToken || session.sessionToken,
+        deviceName: current.deviceName,
+        deviceId: current.deviceId,
+        pairedAt: current.pairedAt || new Date().toISOString(),
+        totalScannedCount: Number(current.totalScannedCount || 0)
+      }
+      saveStoredScannerSession(nextDevice)
+      setPairedDevice(nextDevice)
+      socketClient.publish('/topic/scan-station', {
+        event: 'DEVICE_PAIRED',
+        ...nextDevice
+      })
+      if (onDevicePaired) {
+        onDevicePaired(nextDevice)
+      }
+    }
+
+    async function waitPairingLoop() {
+      let useFallbackPoll = false
+      while (!cancelled && !pairedDevice) {
         try {
-          const current = await scanApi.getSession(session.sessionToken)
+          const current = useFallbackPoll
+            ? await scanApi.getSession(session.sessionToken)
+            : await scanApi.waitSessionUpdate(session.sessionToken, {
+                afterCount: 0,
+                lastStatus: 'WAITING_FOR_PAIRING',
+                timeoutMs: 25000,
+                signal: controller.signal
+              })
+          if (cancelled) break
           if (current?.status === 'CONNECTED' && current?.deviceName) {
-            const nextDevice = {
-              sessionToken: current.sessionToken || session.sessionToken,
-              deviceName: current.deviceName,
-              deviceId: current.deviceId,
-              pairedAt: current.pairedAt
-            }
-            saveStoredScannerSession(nextDevice)
-            setPairedDevice(nextDevice)
-            if (onDevicePaired) {
-              onDevicePaired(nextDevice)
+            handleConnectedSession(current)
+            break
+          }
+          if (current?.status === 'DISCONNECTED' || current?.status === 'EXPIRED') {
+            break
+          }
+          if (useFallbackPoll) {
+            await new Promise((r) => setTimeout(r, 1500))
+          }
+        } catch (err) {
+          if (cancelled || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+            break
+          }
+          const status = err?.status || err?.response?.status
+          if (status === 404 && !useFallbackPoll) {
+            try {
+              const fb = await scanApi.getSession(session.sessionToken)
+              if (cancelled) break
+              useFallbackPoll = true
+              if (fb?.status === 'CONNECTED' && fb?.deviceName) {
+                handleConnectedSession(fb)
+                break
+              }
+              await new Promise((r) => setTimeout(r, 1500))
+              continue
+            } catch {
+              break
             }
           }
-        } catch {
-          /* Bo qua loi mang nhe */
+          if (status === 400 || status === 404) {
+            break
+          }
+          await new Promise((r) => setTimeout(r, 1500))
         }
       }
-    }, 2500)
+    }
+
+    if (!pairedDevice) {
+      waitPairingLoop()
+    }
 
     return () => {
+      cancelled = true
+      controller.abort()
       unsubscribe()
-      clearInterval(interval)
     }
   }, [session?.sessionToken, pairedDevice, onDevicePaired])
 
