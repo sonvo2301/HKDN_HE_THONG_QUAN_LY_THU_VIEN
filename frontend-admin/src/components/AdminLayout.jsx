@@ -82,6 +82,9 @@ export default function AdminLayout() {
     const displayCode = parsed.code || (parsed.orderId ? `#${parsed.orderId}` : '')
     const scanState = {
       scannedQr: parsed,
+      openOrderCode: parsed.type === 'BORROW_ORDER' ? (parsed.code || null) : null,
+      openOrderId: parsed.type === 'BORROW_ORDER' ? (parsed.orderId || null) : null,
+      openTicketCode: parsed.type === 'RETURN_TICKET' ? (parsed.code || null) : null,
       scanNonce: Date.now() + Math.random(),
     }
 

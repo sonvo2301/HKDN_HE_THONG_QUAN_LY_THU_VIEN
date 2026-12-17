@@ -155,13 +155,29 @@ export default function OrderWorkflowPage() {
     fetchOrders()
   }, [])
 
-  /* Tu dong mo modal Chi tiet don muon sach khi dieu huong tu Tram quet QR */
+  /* Tu dong mo modal Chi tiet don muon sach khi dieu huong tu Tram quet QR hoac may quet toan cuc */
   useEffect(() => {
-    const searchParams = new URLSearchParams(location.search)
-    const targetOrderCode = location.state?.openOrderCode || searchParams.get('orderCode')
-    const targetOrderId = location.state?.openOrderId
+    const searchParams = new URLSearchParams(location.search || '')
+    const scannedFromState = location.state?.scannedQr
+    const scanNonce = location.state?.scanNonce
+    const queryCode = searchParams.get('orderCode') || searchParams.get('openCode')
+    const targetOrderCode =
+      location.state?.openOrderCode ||
+      scannedFromState?.code ||
+      queryCode ||
+      null
+    const targetOrderId =
+      location.state?.openOrderId ||
+      scannedFromState?.orderId ||
+      null
+
     if (!targetOrderCode && !targetOrderId) return
-    if (loading) return
+
+    const triggerKey = scanNonce
+      ? `nonce:${scanNonce}`
+      : `order:${targetOrderCode || ''}:${targetOrderId || ''}`
+    if (lastScanTriggerRef.current === triggerKey) return
+    lastScanTriggerRef.current = triggerKey
 
     let active = true
     async function openTargetOrder() {
@@ -182,6 +198,10 @@ export default function OrderWorkflowPage() {
 
       if (!active) return
       if (matched) {
+        setSearchKeyword('')
+        setSelectedDate('')
+        setSelectedSlot('ALL')
+        orderApi.getAll({}).then(setOrders).catch(() => {})
         openOrderDetail(matched)
         const stageId =
           matched.status === 'NEW' || matched.status === 'PENDING' || matched.status === 'PROCESSING'
@@ -191,19 +211,28 @@ export default function OrderWorkflowPage() {
               : matched.status === 'BORROWED' && !matched.isOverdue
                 ? 'BORROWED'
                 : 'COMPLETED_OR_OVERDUE'
-        scrollToStage(stageId)
+        setTimeout(() => {
+          scrollToStage(stageId)
+        }, 160)
+        showToast(
+          `Đã quét QR & mở chi tiết đơn ${matched.orderCode || targetOrderCode || `#${targetOrderId}`}`
+        )
       } else {
         showToast(`Không tìm thấy đơn mượn ${targetOrderCode || targetOrderId}`, 'error')
       }
-
-      navigate(location.pathname, { replace: true, state: null })
     }
 
     openTargetOrder()
     return () => {
       active = false
     }
-  }, [loading, location.pathname, location.search, location.state, orders])
+  }, [
+    location.state?.scanNonce,
+    location.state?.scannedQr,
+    location.state?.openOrderCode,
+    location.state?.openOrderId,
+    location.search
+  ])
 
   /* Loc don theo ca nhan sach */
   const filteredOrders = orders.filter((order) => {

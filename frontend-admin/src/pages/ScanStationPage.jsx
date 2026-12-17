@@ -67,8 +67,6 @@ export default function ScanStationPage() {
   const [isManualModalOpen, setIsManualModalOpen] = useState(false)
   const [pairedDevice, setPairedDevice] = useState(() => getStoredScannerSession())
   const [toastMessage, setToastMessage] = useState(null)
-  const lastSyncedScanCountRef = useRef(0)
-  const processCodeRef = useRef(null)
 
   /* Du lieu doi soat hoan tra sach */
   const [verificationData, setVerificationData] = useState(null)
@@ -138,37 +136,6 @@ export default function ScanStationPage() {
     return () => window.removeEventListener('online', handleOnline)
   }, [])
 
-  /* Dong bo du lieu quet tu xa qua API phien quet khi ghep doi khac trinh duyet/thiet bi */
-  useEffect(() => {
-    const token = pairedDevice?.sessionToken
-    if (!token) {
-      lastSyncedScanCountRef.current = 0
-      return
-    }
-
-    const pollInterval = setInterval(async () => {
-      try {
-        const session = await scanApi.getSession(token)
-        if (session?.status === 'DISCONNECTED' || session?.status === 'EXPIRED') {
-          clearStoredScannerSession()
-          setPairedDevice(null)
-          return
-        }
-        const count = Number(session?.totalScannedCount || 0)
-        if (count > lastSyncedScanCountRef.current && session?.lastScannedCode) {
-          lastSyncedScanCountRef.current = count
-          if (processCodeRef.current) {
-            processCodeRef.current(session.lastScannedCode, session.lastScanType)
-          }
-        }
-      } catch {
-        /* Bo qua loi polling tam thoi */
-      }
-    }, 1500)
-
-    return () => clearInterval(pollInterval)
-  }, [pairedDevice?.sessionToken])
-
   /* Xu ly ma sau khi quet qua camera hoac nhap thu cong */
   async function handleProcessScannedCode(scannedCode, suggestedType) {
     if (!scannedCode || !scannedCode.trim()) return
@@ -208,70 +175,56 @@ export default function ScanStationPage() {
       return
     }
 
-    /* Neu la ma phieu tra sach -> Goi doi soat phieu tra */
+    /* Neu la ma phieu tra sach -> Dieu huong thang sang Luong don tra de mo chi tiet tuc thi */
     if (detectedType === 'RETURN_TICKET') {
-      try {
-        const verifyResult = await scanApi.verifyReturnQr(code)
-        setVerificationData(verifyResult)
-        setPendingHandoverOrder(null)
-        setHandoverSuccess(null)
-        showToast(`Đã nhận diện phiếu trả: ${code}`, 'success')
-        recordLog(code, 'RETURN_TICKET', 'Đối soát nhận trả sách')
-      } catch (err) {
-        showToast(`Lỗi đối soát: ${err.message}`, 'error')
-      }
+      const targetCode = parsedQr?.code || (returnMatch ? returnMatch[0].toUpperCase() : code.toUpperCase())
+      setVerificationData(null)
+      setPendingHandoverOrder(null)
+      setHandoverSuccess(null)
+      showToast(`Đã quét phiếu trả ${targetCode}, đang mở chi tiết tại Luồng đơn trả...`, 'success')
+      recordLog(targetCode, 'RETURN_TICKET', 'Quét phiếu trả -> Mở Luồng đơn trả')
+      navigate('/returns', {
+        state: {
+          openTicketCode: targetCode,
+          scannedQr:
+            parsedQr || {
+              type: 'RETURN_TICKET',
+              code: targetCode,
+              orderId: null,
+              raw: rawCode
+            },
+          fromScanStation: true,
+          scanNonce: Date.now() + Math.random(),
+          scannedAt: Date.now()
+        }
+      })
       return
     }
 
-    /* Neu la ma don muon sach -> Tra cuu don that va chuyen qua phan chi tiet ben Luong don muon */
+    /* Neu la ma don muon sach -> Dieu huong thang sang Luong don muon de mo chi tiet tuc thi */
     if (detectedType === 'BORROW_ORDER') {
-      let matchedOrder = null
-      try {
-        const legacyId = parsedQr?.orderId || (legacyBorrowMatch ? legacyBorrowMatch[1] : null)
-        if (legacyId && !parsedQr?.code && !borrowMatch) {
-          const list = await orderApi.getAll()
-          if (Array.isArray(list) && list.length > 0) {
-            matchedOrder = list.find((o) => String(o.id) === String(legacyId)) || null
-          }
-        } else {
-          const list = await orderApi.getAll({ search: code })
-          if (Array.isArray(list) && list.length > 0) {
-            matchedOrder =
-              list.find(
-                (o) =>
-                  o.orderCode?.toUpperCase() === upper ||
-                  String(o.id) === code
-              ) || list[0]
-          }
-        }
-      } catch (err) {
-        showToast(`Lỗi tra cứu đơn mượn: ${err.message}`, 'error')
-        return
-      }
-
-      if (!matchedOrder) {
-        showToast(`Không tìm thấy đơn mượn khớp với mã: ${code}`, 'error')
-        return
-      }
-
-      if (matchedOrder.status === 'RETURNED' || matchedOrder.status === 'CANCELLED') {
-        showToast(
-          `Đơn ${matchedOrder.orderCode || code} đã ở trạng thái ${matchedOrder.statusLabel || matchedOrder.status}, không thể bàn giao.`,
-          'error'
-        )
-        return
-      }
+      const targetCode = parsedQr?.code || (borrowMatch ? code : null)
+      const targetOrderId = parsedQr?.orderId || (legacyBorrowMatch ? legacyBorrowMatch[1] : null)
+      const displayCode = targetCode || (targetOrderId ? `#${targetOrderId}` : code)
 
       setVerificationData(null)
       setPendingHandoverOrder(null)
       setHandoverSuccess(null)
-      showToast(`Đã quét đơn mượn ${matchedOrder.orderCode || code}, đang mở chi tiết tại Luồng đơn mượn...`, 'success')
-      recordLog(matchedOrder.orderCode || code, 'BORROW_ORDER', 'Quét đơn mượn -> Mở Luồng đơn mượn')
+      showToast(`Đã quét đơn mượn ${displayCode}, đang mở chi tiết tại Luồng đơn mượn...`, 'success')
+      recordLog(displayCode, 'BORROW_ORDER', 'Quét đơn mượn -> Mở Luồng đơn mượn')
       navigate('/orders', {
         state: {
-          openOrderCode: matchedOrder.orderCode || code,
-          openOrderId: matchedOrder.id,
+          openOrderCode: targetCode,
+          openOrderId: targetOrderId,
+          scannedQr:
+            parsedQr || {
+              type: 'BORROW_ORDER',
+              code: targetCode,
+              orderId: targetOrderId,
+              raw: rawCode
+            },
           fromScanStation: true,
+          scanNonce: Date.now() + Math.random(),
           scannedAt: Date.now()
         }
       })
@@ -282,8 +235,6 @@ export default function ScanStationPage() {
     showToast(`Đã nhận diện mã: ${code}`, 'info')
     recordLog(code, 'UNKNOWN', 'Nhận diện mã vạch')
   }
-
-  processCodeRef.current = handleProcessScannedCode
 
   /* Ghi lai nhat ky quet tai quay */
   function recordLog(code, type, label) {

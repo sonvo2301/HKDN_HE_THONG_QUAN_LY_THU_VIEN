@@ -3,10 +3,12 @@ import socketClient from '../services/socketClient'
 import scanApi from '../services/scanApi'
 import {
   clearStoredScannerSession,
+  getStoredScanSequence,
   getStoredScannerSession,
   isCompleteAutoDispatchQr,
   normalizeQrInput,
   parseAdminQrScan,
+  saveStoredScanSequence,
   saveStoredScannerSession,
 } from '../utils/qrScanParser'
 
@@ -42,7 +44,7 @@ export function useGlobalQrScanner({ onQrDetected }) {
     if (!parsed) return
     const key = `${parsed.type}:${parsed.code || parsed.orderId || ''}`
     const now = Date.now()
-    if (lastDispatchedRef.current.key === key && now - lastDispatchedRef.current.time < 1500) {
+    if (lastDispatchedRef.current.key === key && now - lastDispatchedRef.current.time < 800) {
       return
     }
     lastDispatchedRef.current = { key, time: now }
@@ -137,6 +139,7 @@ export function useGlobalQrScanner({ onQrDetected }) {
     const unsubStation = socketClient.subscribe('/topic/scan-station', (event) => {
       if (event?.event === 'DEVICE_PAIRED') {
         saveStoredScannerSession(event)
+        saveStoredScanSequence(event.sessionToken, Number(event.totalScannedCount || 0))
         setPairedDevice(event)
       } else if (event?.event === 'DEVICE_DISCONNECTED') {
         clearStoredScannerSession()
@@ -164,7 +167,7 @@ export function useGlobalQrScanner({ onQrDetected }) {
     }
   }, [])
 
-  /* 3. Polling phiên ghép đôi điện thoại qua Backend ngay cả khi chuyển sang trang khác ngoài /scan-station */
+  /* 3. Long-Polling phien ghep doi dien thoai qua Backend ngay ca khi chuyen sang trang khac ngoai /scan-station */
   useEffect(() => {
     const token = pairedDevice?.sessionToken
     if (!token) {
@@ -172,28 +175,142 @@ export function useGlobalQrScanner({ onQrDetected }) {
       return undefined
     }
 
-    const pollInterval = setInterval(async () => {
-      try {
-        const session = await scanApi.getSession(token)
-        if (session?.status === 'DISCONNECTED' || session?.status === 'EXPIRED') {
-          clearStoredScannerSession()
-          setPairedDevice(null)
-          return
-        }
-        const count = Number(session?.totalScannedCount || 0)
-        if (count > lastSyncedScanCountRef.current && session?.lastScannedCode) {
-          lastSyncedScanCountRef.current = count
-          const parsed = parseAdminQrScan(session.lastScannedCode)
+    const initialKnownSeq = getStoredScanSequence(token)
+    lastSyncedScanCountRef.current = initialKnownSeq !== null ? initialKnownSeq : 0
+    let cancelled = false
+    const controller = new AbortController()
+
+    const processSessionPayload = (session) => {
+      if (!session) return false
+      if (session.status === 'DISCONNECTED' || session.status === 'EXPIRED') {
+        clearStoredScannerSession()
+        setPairedDevice(null)
+        return false
+      }
+      const recent = Array.isArray(session.recentScans) ? session.recentScans : []
+      const pendingEvents = recent
+        .filter((ev) => Number(ev?.sequence || 0) > lastSyncedScanCountRef.current && ev?.code)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))
+
+      if (pendingEvents.length > 0) {
+        for (const ev of pendingEvents) {
+          lastSyncedScanCountRef.current = Math.max(
+            lastSyncedScanCountRef.current,
+            Number(ev.sequence || 0)
+          )
+          saveStoredScanSequence(token, lastSyncedScanCountRef.current)
+          const parsed = parseAdminQrScan(ev.code)
           if (parsed) {
             dispatchScan(parsed, 'REMOTE_SCANNER')
+          } else {
+            socketClient.publishLocal('/topic/scan-station', {
+              event: 'SCAN_DATA_RECEIVED',
+              sessionToken: token,
+              code: ev.code,
+              scanType: ev.scanType || 'UNKNOWN',
+            })
           }
         }
-      } catch {
-        /* Bỏ qua lỗi mạng tạm thời hoặc phiên đã hết hạn trên mock */
+        return true
       }
-    }, 1500)
 
-    return () => clearInterval(pollInterval)
+      const count = Number(session.totalScannedCount || 0)
+      if (count > lastSyncedScanCountRef.current && session.lastScannedCode) {
+        lastSyncedScanCountRef.current = count
+        saveStoredScanSequence(token, count)
+        const parsed = parseAdminQrScan(session.lastScannedCode)
+        if (parsed) {
+          dispatchScan(parsed, 'REMOTE_SCANNER')
+        } else {
+          socketClient.publishLocal('/topic/scan-station', {
+            event: 'SCAN_DATA_RECEIVED',
+            sessionToken: token,
+            code: session.lastScannedCode,
+            scanType: session.lastScanType || 'UNKNOWN',
+          })
+        }
+      }
+      return true
+    }
+
+    async function listenLoop() {
+      if (initialKnownSeq === null) {
+        try {
+          const initSession = await scanApi.getSession(token)
+          if (cancelled) return
+          if (!initSession || initSession.status === 'DISCONNECTED' || initSession.status === 'EXPIRED') {
+            clearStoredScannerSession()
+            setPairedDevice(null)
+            return
+          }
+          const syncedCount = Number(initSession.totalScannedCount || 0)
+          lastSyncedScanCountRef.current = syncedCount
+          saveStoredScanSequence(token, syncedCount)
+        } catch (initErr) {
+          const initStatus = initErr?.status || initErr?.response?.status
+          if (initStatus === 400 || initStatus === 404) {
+            clearStoredScannerSession()
+            setPairedDevice(null)
+            return
+          }
+        }
+      }
+
+      let useFallbackPoll = false
+      while (!cancelled) {
+        try {
+          const session = useFallbackPoll
+            ? await scanApi.getSession(token)
+            : await scanApi.waitSessionUpdate(token, {
+                afterCount: lastSyncedScanCountRef.current,
+                lastStatus: 'CONNECTED',
+                timeoutMs: 25000,
+                signal: controller.signal,
+              })
+          if (cancelled) break
+          const keepGoing = processSessionPayload(session)
+          if (!keepGoing) break
+          if (useFallbackPoll) {
+            await new Promise((r) => setTimeout(r, 1200))
+          }
+        } catch (err) {
+          if (cancelled || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+            break
+          }
+          const status = err?.status || err?.response?.status
+          if (status === 404 && !useFallbackPoll) {
+            try {
+              const fallbackSession = await scanApi.getSession(token)
+              if (cancelled) break
+              useFallbackPoll = true
+              const keepGoing = processSessionPayload(fallbackSession)
+              if (!keepGoing) break
+              await new Promise((r) => setTimeout(r, 1200))
+              continue
+            } catch (fallbackErr) {
+              const fbStatus = fallbackErr?.status || fallbackErr?.response?.status
+              if (fbStatus === 400 || fbStatus === 404) {
+                clearStoredScannerSession()
+                setPairedDevice(null)
+                break
+              }
+            }
+          }
+          if (status === 400 || status === 404) {
+            clearStoredScannerSession()
+            setPairedDevice(null)
+            break
+          }
+          await new Promise((r) => setTimeout(r, 1500))
+        }
+      }
+    }
+
+    listenLoop()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [pairedDevice?.sessionToken])
 
   return { pairedDevice }
