@@ -3,10 +3,12 @@ import socketClient from '../services/socketClient'
 import scanApi from '../services/scanApi'
 import {
   clearStoredScannerSession,
+  getStoredScanSequence,
   getStoredScannerSession,
   isCompleteAutoDispatchQr,
   normalizeQrInput,
   parseAdminQrScan,
+  saveStoredScanSequence,
   saveStoredScannerSession,
 } from '../utils/qrScanParser'
 
@@ -137,6 +139,7 @@ export function useGlobalQrScanner({ onQrDetected }) {
     const unsubStation = socketClient.subscribe('/topic/scan-station', (event) => {
       if (event?.event === 'DEVICE_PAIRED') {
         saveStoredScannerSession(event)
+        saveStoredScanSequence(event.sessionToken, Number(event.totalScannedCount || 0))
         setPairedDevice(event)
       } else if (event?.event === 'DEVICE_DISCONNECTED') {
         clearStoredScannerSession()
@@ -172,7 +175,18 @@ export function useGlobalQrScanner({ onQrDetected }) {
       return undefined
     }
 
-    lastSyncedScanCountRef.current = Number(pairedDevice?.totalScannedCount || 0)
+    const storedSeq = getStoredScanSequence(token)
+    const fallbackSeq =
+      pairedDevice?.totalScannedCount !== undefined && pairedDevice?.totalScannedCount !== null
+        ? Number(pairedDevice.totalScannedCount)
+        : null
+    const initialKnownSeq =
+      storedSeq !== null
+        ? storedSeq
+        : fallbackSeq !== null && Number.isFinite(fallbackSeq) && fallbackSeq >= 0
+          ? fallbackSeq
+          : null
+    lastSyncedScanCountRef.current = initialKnownSeq !== null ? initialKnownSeq : 0
     let cancelled = false
     const controller = new AbortController()
 
@@ -194,6 +208,7 @@ export function useGlobalQrScanner({ onQrDetected }) {
             lastSyncedScanCountRef.current,
             Number(ev.sequence || 0)
           )
+          saveStoredScanSequence(token, lastSyncedScanCountRef.current)
           const parsed = parseAdminQrScan(ev.code)
           if (parsed) {
             dispatchScan(parsed, 'REMOTE_SCANNER')
@@ -212,6 +227,7 @@ export function useGlobalQrScanner({ onQrDetected }) {
       const count = Number(session.totalScannedCount || 0)
       if (count > lastSyncedScanCountRef.current && session.lastScannedCode) {
         lastSyncedScanCountRef.current = count
+        saveStoredScanSequence(token, count)
         const parsed = parseAdminQrScan(session.lastScannedCode)
         if (parsed) {
           dispatchScan(parsed, 'REMOTE_SCANNER')
@@ -228,6 +244,28 @@ export function useGlobalQrScanner({ onQrDetected }) {
     }
 
     async function listenLoop() {
+      if (initialKnownSeq === null) {
+        try {
+          const initSession = await scanApi.getSession(token)
+          if (cancelled) return
+          if (!initSession || initSession.status === 'DISCONNECTED' || initSession.status === 'EXPIRED') {
+            clearStoredScannerSession()
+            setPairedDevice(null)
+            return
+          }
+          const syncedCount = Number(initSession.totalScannedCount || 0)
+          lastSyncedScanCountRef.current = syncedCount
+          saveStoredScanSequence(token, syncedCount)
+        } catch (initErr) {
+          const initStatus = initErr?.status || initErr?.response?.status
+          if (initStatus === 400 || initStatus === 404) {
+            clearStoredScannerSession()
+            setPairedDevice(null)
+            return
+          }
+        }
+      }
+
       let useFallbackPoll = false
       while (!cancelled) {
         try {

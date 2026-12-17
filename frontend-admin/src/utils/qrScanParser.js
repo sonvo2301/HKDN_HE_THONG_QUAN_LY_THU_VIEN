@@ -1,4 +1,5 @@
 export const ACTIVE_SCANNER_SESSION_KEY = 'uth_active_scanner_session'
+export const ACTIVE_SCANNER_SEQ_PREFIX = 'uth_scanner_last_seq_'
 
 /**
  * Chuẩn hóa chuỗi đầu vào để giảm lỗi khi Unikey/bộ gõ tiếng Việt đang bật
@@ -133,9 +134,50 @@ export function saveStoredScannerSession(session) {
   }
 }
 
+export function getStoredScanSequence(sessionToken) {
+  if (!sessionToken || typeof window === 'undefined' || !window.sessionStorage) return null
+  try {
+    const raw = window.sessionStorage.getItem(`${ACTIVE_SCANNER_SEQ_PREFIX}${sessionToken}`)
+    if (raw === null || raw === '') return null
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function saveStoredScanSequence(sessionToken, sequence) {
+  if (!sessionToken || typeof window === 'undefined' || !window.sessionStorage) return
+  const nextSeq = Number(sequence)
+  if (!Number.isFinite(nextSeq) || nextSeq < 0) return
+  try {
+    const current = getStoredScanSequence(sessionToken)
+    const merged = current !== null ? Math.max(current, nextSeq) : nextSeq
+    window.sessionStorage.setItem(`${ACTIVE_SCANNER_SEQ_PREFIX}${sessionToken}`, String(merged))
+
+    const rawSession = window.sessionStorage.getItem(ACTIVE_SCANNER_SESSION_KEY)
+    if (rawSession) {
+      const parsedSession = JSON.parse(rawSession)
+      if (parsedSession?.sessionToken === sessionToken) {
+        parsedSession.totalScannedCount = Math.max(
+          Number(parsedSession.totalScannedCount || 0),
+          merged
+        )
+        window.sessionStorage.setItem(ACTIVE_SCANNER_SESSION_KEY, JSON.stringify(parsedSession))
+      }
+    }
+  } catch {
+    /* Bỏ qua nếu sessionStorage bị hạn chế */
+  }
+}
+
 export function clearStoredScannerSession() {
   if (typeof window === 'undefined' || !window.sessionStorage) return
   try {
+    const current = getStoredScannerSession()
+    if (current?.sessionToken) {
+      window.sessionStorage.removeItem(`${ACTIVE_SCANNER_SEQ_PREFIX}${current.sessionToken}`)
+    }
     window.sessionStorage.removeItem(ACTIVE_SCANNER_SESSION_KEY)
   } catch {
     /* Bỏ qua nếu sessionStorage bị hạn chế */
