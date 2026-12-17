@@ -26,7 +26,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +36,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Controller xử lý Nghiệp vụ Quầy Thủ Thư, Quét QR Thời Gian Thực, Thu Phạt & Dashboard Thống Kê
+ * Controller xử lý Nghiệp vụ Quầy Thủ Thư, Quét QR Thời Gian Thực, Thu Phạt &
+ * Dashboard Thống Kê
  * - Bàn giao sách tại quầy bằng mã QR (< 30 giây) kèm đồng bộ WebSocket STOMP
  * - Tra cứu mã QR tự động nhận diện Đơn mượn (OD-...) hoặc Phiếu trả (RT-...)
  * - Quản lý thu tiền phạt (CASH / TRANSFER) và thống kê Dashboard toàn hệ thống
@@ -47,7 +47,8 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class OperationController {
 
-    private static final Pattern QR_CODE_PATTERN = Pattern.compile("((?:OD|ORD|RT|RET|TK)-[A-Z0-9-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern QR_CODE_PATTERN = Pattern.compile("((?:OD|ORD|RT|RET|TK)-[A-Z0-9-]+)",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern QR_ORDER_ID_PATTERN = Pattern.compile("orderId:(\\d+)", Pattern.CASE_INSENSITIVE);
 
     private final BorrowOrderRepository borrowOrderRepository;
@@ -61,15 +62,15 @@ public class OperationController {
 
     /**
      * Thủ thư quét QR đơn mượn để bàn giao sách tại quầy:
-     * Chuyển đơn sang BORROWED, ghi nhận actualPickupDate = NOW(), thiết lập hạn trả dueDate = NOW() + 45 ngày
+     * Chuyển đơn sang BORROWED, ghi nhận actualPickupDate = NOW(), thiết lập hạn
+     * trả dueDate = NOW() + 45 ngày
      */
     @PostMapping("/handover")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> handoverBorrowOrder(
             @RequestParam String orderCode,
-            @RequestBody(required = false) HandoverRequest request
-    ) {
+            @RequestBody(required = false) HandoverRequest request) {
         String extractedCode = extractQrTargetCode(orderCode);
         BorrowOrder order = resolveBorrowOrder(orderCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "orderCode", extractedCode));
@@ -117,32 +118,37 @@ public class OperationController {
                 "event", "HANDOVER_SUCCESS",
                 "orderCode", savedOrder.getOrderCode(),
                 "studentName", savedOrder.getUser().getFullName(),
-                "dueDate", dueDate.toString()
-        ));
+                "dueDate", dueDate.toString()));
 
         return ResponseEntity.ok(ApiResponse.success("Quét QR bàn giao sách thành công!", responseData));
     }
 
     /*
-      API doi soat danh sach sach khi quet QR phieu tra sach tai quay thu vien.
-      Kiem tra thong tin sinh vien, tung dau sach can tra, tinh toan so ngay qua han,
-      tien phat tre han (5.000d/ngay) va tinh trang hu hai de thu thu tien hanh doi soat.
-    */
-    @RequestMapping(value = "/verify-return-qr", method = {RequestMethod.GET, RequestMethod.POST})
+     * API doi soat danh sach sach khi quet QR phieu tra sach tai quay thu vien.
+     * Kiem tra thong tin sinh vien, tung dau sach can tra, tinh toan so ngay qua
+     * han,
+     * tien phat tre han (5.000d/ngay) va tinh trang hu hai de thu thu tien hanh doi
+     * soat.
+     */
+    @RequestMapping(value = "/verify-return-qr", method = { RequestMethod.GET, RequestMethod.POST })
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> verifyReturnQr(
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String ticketCode,
             @RequestParam(required = false) String qrCode,
-            @RequestBody(required = false) Map<String, Object> body
-    ) {
+            @RequestBody(required = false) Map<String, Object> body) {
         String targetCode = null;
-        if (code != null && !code.isBlank()) targetCode = code.trim();
-        else if (ticketCode != null && !ticketCode.isBlank()) targetCode = ticketCode.trim();
-        else if (qrCode != null && !qrCode.isBlank()) targetCode = qrCode.trim();
-        else if (body != null && body.get("code") != null) targetCode = body.get("code").toString().trim();
-        else if (body != null && body.get("ticketCode") != null) targetCode = body.get("ticketCode").toString().trim();
+        if (code != null && !code.isBlank())
+            targetCode = code.trim();
+        else if (ticketCode != null && !ticketCode.isBlank())
+            targetCode = ticketCode.trim();
+        else if (qrCode != null && !qrCode.isBlank())
+            targetCode = qrCode.trim();
+        else if (body != null && body.get("code") != null)
+            targetCode = body.get("code").toString().trim();
+        else if (body != null && body.get("ticketCode") != null)
+            targetCode = body.get("ticketCode").toString().trim();
 
         if (targetCode == null || targetCode.isBlank()) {
             throw new BadRequestException("Vui lòng cung cấp mã QR hoặc mã phiếu hẹn trả sách để đối soát");
@@ -204,8 +210,7 @@ public class OperationController {
                 Book book = borrowDetail.getBook();
                 String itemOriginCampus = CampusCode.resolveOrDefault(
                         borrowDetail.getBorrowOrder() != null ? borrowDetail.getBorrowOrder().getPickupCampus() : null,
-                        borrowDetail.getBorrowOrder() != null ? borrowDetail.getBorrowOrder().getNote() : null
-                );
+                        borrowDetail.getBorrowOrder() != null ? borrowDetail.getBorrowOrder().getNote() : null);
                 if (firstOriginCampus == null) {
                     firstOriginCampus = itemOriginCampus;
                 }
@@ -223,27 +228,35 @@ public class OperationController {
                 itemData.put("dueDate", borrowDetail.getDueDate());
                 BookCondition borrowCondition = borrowDetail.getBorrowCondition();
                 List<BookCondition> borrowCondList = borrowDetail.getBorrowConditionList();
-                BookCondition returnCondition = detail.getBookCondition() != null ? detail.getBookCondition() : borrowCondition;
-                List<BookCondition> returnConditions = (detail.getBookConditions() != null && !detail.getBookConditions().isBlank())
-                        ? detail.getBookConditionList()
-                        : (ticket.getStatus() == ReturnTicketStatus.PENDING_RETURN
-                                ? borrowCondList
-                                : List.of(returnCondition));
+                BookCondition returnCondition = detail.getBookCondition() != null ? detail.getBookCondition()
+                        : borrowCondition;
+                List<BookCondition> returnConditions = (detail.getBookConditions() != null
+                        && !detail.getBookConditions().isBlank())
+                                ? detail.getBookConditionList()
+                                : (ticket.getStatus() == ReturnTicketStatus.PENDING_RETURN
+                                        ? borrowCondList
+                                        : List.of(returnCondition));
                 itemData.put("borrowCondition", borrowCondition.name());
                 itemData.put("borrowConditions", borrowCondList.stream().map(Enum::name).toList());
                 itemData.put("borrowConditionNote", borrowDetail.getBorrowConditionNote());
                 itemData.put("bookCondition", BookCondition.getHighestSeverity(returnConditions).name());
                 itemData.put("bookConditions", returnConditions.stream().map(Enum::name).toList());
-                itemData.put("suggestedDamageFee", BookCondition.calculateSetDiffDamageFee(borrowCondList, returnConditions));
+                itemData.put("suggestedDamageFee",
+                        BookCondition.calculateSetDiffDamageFee(borrowCondList, returnConditions));
                 itemData.put("note", detail.getNote());
 
-                /* Tinh toan so ngay qua han chua thanh toan (khong tinh trung neu da co bien lai UNPAID co hu hai) */
+                /*
+                 * Tinh toan so ngay qua han chua thanh toan (khong tinh trung neu da co bien
+                 * lai UNPAID co hu hai)
+                 */
                 boolean isTicketCancelled = ticket.getStatus() == ReturnTicketStatus.CANCELLED;
-                boolean coveredByUnpaidFine = accountSnapshot.getCoveredBorrowDetailIds().contains(borrowDetail.getId());
+                boolean coveredByUnpaidFine = accountSnapshot.getCoveredBorrowDetailIds()
+                        .contains(borrowDetail.getId());
                 long overdueDays = (isTicketCancelled || coveredByUnpaidFine)
                         ? 0
                         : borrowDetail.calculateUnpaidOverdueDaysForDate(evalDate, now);
-                if (!isTicketCancelled && !coveredByUnpaidFine && borrowDetail.getDueDate() == null && ticket.getScheduledReturnDate() != null
+                if (!isTicketCancelled && !coveredByUnpaidFine && borrowDetail.getDueDate() == null
+                        && ticket.getScheduledReturnDate() != null
                         && today.isAfter(ticket.getScheduledReturnDate())) {
                     overdueDays = ChronoUnit.DAYS.between(ticket.getScheduledReturnDate(), today);
                 }
@@ -383,8 +396,10 @@ public class OperationController {
     }
 
     /**
-     * API nhận diện thông minh khi máy quét QR tại quầy quét mã bất kỳ (OD-... hoặc RT-...)
-     * và đẩy thông tin thời gian thực lên màn hình máy tính của Thủ thư qua WebSocket
+     * API nhận diện thông minh khi máy quét QR tại quầy quét mã bất kỳ (OD-... hoặc
+     * RT-...)
+     * và đẩy thông tin thời gian thực lên màn hình máy tính của Thủ thư qua
+     * WebSocket
      */
     @GetMapping("/scan-lookup")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
@@ -412,7 +427,8 @@ public class OperationController {
             return ResponseEntity.ok(ApiResponse.success("Đã nhận diện mã QR Phiếu hẹn trả sách", payload));
         }
 
-        throw new ResourceNotFoundException("Không tìm thấy Đơn mượn hoặc Phiếu trả nào khớp với mã QR: " + trimmedCode);
+        throw new ResourceNotFoundException(
+                "Không tìm thấy Đơn mượn hoặc Phiếu trả nào khớp với mã QR: " + trimmedCode);
     }
 
     /**
@@ -425,8 +441,7 @@ public class OperationController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) FineStatus status,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "15") int size
-    ) {
+            @RequestParam(defaultValue = "15") int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
         Page<Fine> fines = fineRepository.searchFines(keyword, status, pageable);
         return ResponseEntity.ok(ApiResponse.success("Danh sách biên lai tiền phạt", fines));
@@ -447,15 +462,15 @@ public class OperationController {
     }
 
     /**
-     * Thủ thư xác nhận thu tiền phạt tại quầy (CASH hoặc TRANSFER) -> mở khóa quyền mượn sách cho sinh viên
+     * Thủ thư xác nhận thu tiền phạt tại quầy (CASH hoặc TRANSFER) -> mở khóa quyền
+     * mượn sách cho sinh viên
      */
     @PostMapping("/fines/{fineId}/pay")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     @Transactional
     public ResponseEntity<ApiResponse<Fine>> payFine(
             @PathVariable Long fineId,
-            @RequestParam(defaultValue = "CASH") PaymentMethod paymentMethod
-    ) {
+            @RequestParam(defaultValue = "CASH") PaymentMethod paymentMethod) {
         Fine fine = fineRepository.findById(fineId)
                 .orElseThrow(() -> new ResourceNotFoundException("Biên lai phạt", "id", fineId));
 
@@ -581,4 +596,3 @@ public class OperationController {
         private List<BorrowService.BorrowConditionItem> items;
     }
 }
-
