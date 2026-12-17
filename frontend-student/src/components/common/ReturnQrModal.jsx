@@ -105,7 +105,10 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
 
   const current = isPickup ? pickupData : returnData;
   const currentCode = current.code;
-  const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
+  const apiBase =
+    import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_URL ||
+    'http://localhost:8080/api';
   const useProvidedBase64 = activeTab === defaultTab && Boolean(order.qrCodeBase64);
   const providedQrSrc = useProvidedBase64
     ? order.qrCodeBase64.startsWith('data:')
