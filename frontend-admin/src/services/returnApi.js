@@ -208,6 +208,17 @@ const returnApi = {
       }
       const res = await axiosClient.get(`/returns/code/${encodeURIComponent(cleanCode)}`)
       const data = res?.data || res
+      if (data?.campusMismatch) {
+        return {
+          campusMismatch: true,
+          ticketCode: data.ticketCode || cleanCode.toUpperCase(),
+          returnCampus: data.returnCampus,
+          returnCampusLabel: data.returnCampusLabel,
+          librarianCampus: data.librarianCampus,
+          librarianCampusLabel: data.librarianCampusLabel,
+          message: data.message
+        }
+      }
       return mapReturnTicketToCard(data)
     } catch (error) {
       throw new Error(error?.response?.data?.message || error.message || 'Không tìm thấy phiếu hẹn trả')

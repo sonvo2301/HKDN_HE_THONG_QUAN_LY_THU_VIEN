@@ -334,12 +334,17 @@ public class DashboardService {
             throw new BadRequestException("Chức năng này dùng để tạo tài khoản Thủ thư (LIBRARIAN) hoặc Quản trị viên (ADMIN)");
         }
 
+        String resolvedCampus = (assignedRole == Role.LIBRARIAN)
+                ? CampusCode.resolveOrDefault(request.getCampus(), null)
+                : null;
+
         User librarian = User.builder()
                 .username(cleanUsername)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .fullName(request.getFullName().trim())
                 .email(cleanEmail)
                 .phone(request.getPhone() != null ? request.getPhone().trim() : null)
+                .campus(resolvedCampus)
                 .role(assignedRole)
                 .status(UserStatus.ACTIVE)
                 .build();
@@ -379,6 +384,14 @@ public class DashboardService {
 
         if (request.getStatus() != null) {
             librarian.setStatus(request.getStatus());
+        }
+
+        if (request.getCampus() != null && !request.getCampus().isBlank()) {
+            librarian.setCampus(
+                    librarian.getRole() == Role.LIBRARIAN
+                            ? CampusCode.resolveOrDefault(request.getCampus(), null)
+                            : null
+            );
         }
 
         if (request.getPassword() != null && !request.getPassword().isBlank()) {
@@ -532,6 +545,8 @@ public class DashboardService {
 
         private String phone;
 
+        private String campus;
+
         // Mặc định LIBRARIAN; ADMIN có thể chỉ định Role.ADMIN nếu cần tạo thêm Quản trị viên
         private Role role = Role.LIBRARIAN;
     }
@@ -544,6 +559,7 @@ public class DashboardService {
         private String email;
 
         private String phone;
+        private String campus;
         private UserStatus status;
         private String password;
     }

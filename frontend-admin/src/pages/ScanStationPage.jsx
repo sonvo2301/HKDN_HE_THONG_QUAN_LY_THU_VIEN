@@ -33,9 +33,12 @@ import {
   appendScanStationHistory,
   clearScanStationHistory,
   clearStoredScannerSession,
+  getCampusDisplayName,
+  getLockedLibrarianCampus,
   getScanStationHistory,
   getStoredScannerSession,
   getStoredStationCampus,
+  isAdminUser,
   parseAdminQrScan,
   saveStoredScannerSession
 } from '../utils/qrScanParser'
@@ -59,7 +62,9 @@ const STATION_CAMPUSES = [
 */
 export default function ScanStationPage() {
   const navigate = useNavigate()
-  const [stationCampus, setStationCampus] = useState(() => getStoredStationCampus())
+  const lockedCampus = getLockedLibrarianCampus()
+  const isAdmin = isAdminUser()
+  const [stationCampus, setStationCampus] = useState(() => lockedCampus || getStoredStationCampus())
   const [activeTab, setActiveTab] = useState('ALL') /* ALL, BORROW, RETURN */
   const [cameraActive, setCameraActive] = useState(true)
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
@@ -326,31 +331,52 @@ export default function ScanStationPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {/* Bo chon quay co so thu thu dang truc */}
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#334155', fontWeight: 600 }}>
-            <MapPin size={14} color="#0f766e" />
-            <span>Quầy trực:</span>
-            <select
-              className="date-input"
-              style={{ padding: '5px 8px', fontSize: '12px', fontWeight: 600 }}
-              value={stationCampus}
-              onChange={(e) => {
-                const next = e.target.value
-                setStationCampus(next)
-                try {
-                  localStorage.setItem('uth_admin_station_campus', next)
-                } catch {
-                  /* Bỏ qua */
-                }
+          {/* Bo chon quay co so thu thu dang truc (khoa cung theo co so doi voi Thu thu, Admin xem/quet tat ca) */}
+          {lockedCampus ? (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 11px',
+                borderRadius: '8px',
+                background: '#f0fdfa',
+                border: '1px solid #99f6e4',
+                color: '#0f766e',
+                fontSize: '12px',
+                fontWeight: 700
               }}
+              title="Tài khoản Thủ thư chỉ quét và tiếp nhận đơn của cơ sở được phân công"
             >
-              {STATION_CAMPUSES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              <MapPin size={14} color="#0f766e" />
+              <span>Quầy trực: {getCampusDisplayName(lockedCampus)}</span>
+            </div>
+          ) : (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#334155', fontWeight: 600 }}>
+              <MapPin size={14} color="#0f766e" />
+              <span>{isAdmin ? 'Admin (Tất cả cơ sở) · Quầy:' : 'Quầy trực:'}</span>
+              <select
+                className="date-input"
+                style={{ padding: '5px 8px', fontSize: '12px', fontWeight: 600 }}
+                value={stationCampus}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setStationCampus(next)
+                  try {
+                    localStorage.setItem('uth_admin_station_campus', next)
+                  } catch {
+                    /* Bỏ qua */
+                  }
+                }}
+              >
+                {STATION_CAMPUSES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           {/* Nut ghep doi dien thoai lam tay quet */}
           <button

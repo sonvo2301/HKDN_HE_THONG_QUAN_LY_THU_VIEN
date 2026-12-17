@@ -45,6 +45,9 @@ export default function LoginPage() {
 
       localStorage.setItem('admin_token', data.token)
       localStorage.setItem('user', JSON.stringify(data.user))
+      if (role === 'LIBRARIAN' && data?.user?.campus) {
+        localStorage.setItem('uth_admin_station_campus', data.user.campus)
+      }
       navigate('/scan-station', { replace: true })
     } catch (err) {
       const msg = err?.response?.data?.message || 'Tên đăng nhập hoặc mật khẩu không chính xác.'
@@ -54,8 +57,8 @@ export default function LoginPage() {
     }
   }
 
-  function handleFillDemo() {
-    setUsername('admin')
+  function handleFillDemo(demoUsername = 'admin') {
+    setUsername(demoUsername)
     setPassword('123456')
     setErrorMessage('')
   }
@@ -225,15 +228,43 @@ export default function LoginPage() {
         </form>
 
         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e2e8f0', textAlign: 'center' }}>
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={handleFillDemo}
-            style={{ width: '100%', justifyContent: 'center', fontSize: '12px' }}
-          >
-            <KeyRound size={14} />
-            Điền nhanh tài khoản mẫu (admin / 123456)
-          </button>
+          <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>
+            Điền nhanh tài khoản mẫu (mật khẩu: 123456):
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => handleFillDemo('admin')}
+              style={{ justifyContent: 'center', fontSize: '11.5px', padding: '7px 8px' }}
+            >
+              <KeyRound size={13} /> Admin (Tất cả)
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => handleFillDemo('librarian1')}
+              style={{ justifyContent: 'center', fontSize: '11.5px', padding: '7px 8px' }}
+            >
+              <KeyRound size={13} /> Thủ thư CS1
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => handleFillDemo('librarian2')}
+              style={{ justifyContent: 'center', fontSize: '11.5px', padding: '7px 8px' }}
+            >
+              <KeyRound size={13} /> Thủ thư CS2
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => handleFillDemo('librarian3')}
+              style={{ justifyContent: 'center', fontSize: '11.5px', padding: '7px 8px' }}
+            >
+              <KeyRound size={13} /> Thủ thư CS3
+            </button>
+          </div>
         </div>
       </div>
     </div>

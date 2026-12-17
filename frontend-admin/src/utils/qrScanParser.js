@@ -12,7 +12,30 @@ const CAMPUS_DISPLAY_NAMES = {
 }
 const MAX_SCAN_HISTORY_ITEMS = 25
 
+export function getCurrentStaffUser() {
+  if (typeof window === 'undefined' || !window.localStorage) return null
+  try {
+    const raw = window.localStorage.getItem('user')
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+export function isAdminUser() {
+  return getCurrentStaffUser()?.role === 'ADMIN'
+}
+
+export function getLockedLibrarianCampus() {
+  const user = getCurrentStaffUser()
+  if (!user || user.role !== 'LIBRARIAN') return null
+  const raw = String(user.campus || '').trim().toUpperCase()
+  return VALID_CAMPUSES.includes(raw) ? raw : 'CS1'
+}
+
 export function getStoredStationCampus() {
+  const locked = getLockedLibrarianCampus()
+  if (locked) return locked
   if (typeof window === 'undefined' || !window.localStorage) return 'CS1'
   try {
     const saved = window.localStorage.getItem(STATION_CAMPUS_STORAGE_KEY)

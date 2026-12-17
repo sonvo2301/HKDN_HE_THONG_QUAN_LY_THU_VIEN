@@ -782,9 +782,25 @@ public class ReturnService {
      */
     @Transactional
     public Page<ReturnTicket> getAllReturnTickets(String keyword, ReturnTicketStatus status, int page, int size) {
+        return getAllReturnTickets(keyword, status, null, page, size);
+    }
+
+    /**
+     * Tìm kiếm và lọc danh sách phiếu hẹn trả (có lọc theo cơ sở đối với Thủ thư cơ sở)
+     */
+    @Transactional
+    public Page<ReturnTicket> getAllReturnTickets(
+            String keyword,
+            ReturnTicketStatus status,
+            String campus,
+            int page,
+            int size) {
         autoCancelExpiredReturnTickets();
+        String normalizedCampus = (campus != null && !campus.isBlank() && !"ALL".equalsIgnoreCase(campus.trim()))
+                ? CampusCode.resolveOrDefault(campus, null)
+                : null;
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        Page<ReturnTicket> tickets = returnTicketRepository.searchReturnTickets(keyword, status, pageable);
+        Page<ReturnTicket> tickets = returnTicketRepository.searchReturnTickets(keyword, status, normalizedCampus, pageable);
         tickets.getContent().forEach(this::initializeTicketAssociations);
         return tickets;
     }

@@ -586,8 +586,24 @@ public class BorrowService {
      */
     @Transactional(readOnly = true)
     public Page<BorrowOrder> getAllBorrowOrders(String keyword, BorrowOrderStatus status, int page, int size) {
+        return getAllBorrowOrders(keyword, status, null, page, size);
+    }
+
+    /**
+     * Tìm kiếm và lọc danh sách đơn mượn (có lọc theo cơ sở đối với Thủ thư cơ sở)
+     */
+    @Transactional(readOnly = true)
+    public Page<BorrowOrder> getAllBorrowOrders(
+            String keyword,
+            BorrowOrderStatus status,
+            String campus,
+            int page,
+            int size) {
+        String normalizedCampus = (campus != null && !campus.isBlank() && !"ALL".equalsIgnoreCase(campus.trim()))
+                ? CampusCode.resolveOrDefault(campus, null)
+                : null;
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, pageable);
+        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, normalizedCampus, pageable);
         orders.getContent().forEach(order -> {
             if (order.getUser() != null) {
                 order.getUser().getFullName();
@@ -601,6 +617,51 @@ public class BorrowService {
             }
         });
         return orders;
+    }
+
+    /**
+     * Tra cứu đơn mượn theo mã đơn hoặc ID khi quét QR.
+     * Nếu tài khoản là LIBRARIAN và đơn thuộc cơ sở khác -> chỉ trả về thông báo sai cơ sở,
+     * KHÔNG trả về danh sách sách trong đơn.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> lookupOrderForStaff(String codeOrId, User currentUser) {
+        if (codeOrId == null || codeOrId.isBlank()) {
+            throw new BadRequestException("Mã đơn mượn không được để trống");
+        }
+        String clean = codeOrId.trim();
+        Optional<BorrowOrder> foundOpt = borrowOrderRepository.findByOrderCode(clean.toUpperCase());
+        if (foundOpt.isEmpty() && clean.matches("\\d+")) {
+            foundOpt = borrowOrderRepository.findById(Long.parseLong(clean));
+        }
+        BorrowOrder order = foundOpt
+                .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "orderCode", clean));
+
+        String orderCampus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
+        if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+            String librarianCampus = CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+            if (!librarianCampus.equalsIgnoreCase(orderCampus)) {
+                Map<String, Object> mismatch = new LinkedHashMap<>();
+                mismatch.put("campusMismatch", true);
+                mismatch.put("orderCode", order.getOrderCode());
+                mismatch.put("orderCampus", orderCampus);
+                mismatch.put("orderCampusLabel", CampusCode.getFullAddress(orderCampus));
+                mismatch.put("librarianCampus", librarianCampus);
+                mismatch.put("librarianCampusLabel", CampusCode.getFullAddress(librarianCampus));
+                mismatch.put("message", String.format(
+                        "Sai cơ sở! Tài khoản của bạn thuộc %s, nhưng đơn mượn %s thuộc %s.",
+                        CampusCode.getFullAddress(librarianCampus),
+                        order.getOrderCode(),
+                        CampusCode.getFullAddress(orderCampus)));
+                return mismatch;
+            }
+        }
+
+        initializeOrderAssociations(order);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("campusMismatch", false);
+        result.put("order", order);
+        return result;
     }
 
     /**
