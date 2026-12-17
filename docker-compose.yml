@@ -58,7 +58,7 @@ services:
       DB_USER: "${DB_USER:-sa}"
       DB_PASSWORD: "${DB_PASSWORD:-Library@2026!}"
       JWT_SECRET: "${JWT_SECRET:-c21hcnQtbGlicmFyeS1tYW5hZ2VtZW50LXN5c3RlbS1zZWNyZXQta2V5LTIwMjY=}"
-      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://*.vercel.app,https://*.onrender.com,https://*.up.railway.app,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok.io,http://192.168.*:*}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://*.vercel.app,https://*.onrender.com,https://*.up.railway.app,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok-free.dev,https://*.ngrok.io,http://192.168.*:*}"
       SEPAY_API_KEY: "${SEPAY_API_KEY:-}"
     ports:
       - "${BACKEND_PORT:-8080}:8080"
