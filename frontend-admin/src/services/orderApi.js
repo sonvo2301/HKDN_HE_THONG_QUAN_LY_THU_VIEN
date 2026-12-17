@@ -28,6 +28,12 @@ function mapBorrowOrderToCard(order) {
     shelfLocation: d.book?.shelfLocation || 'A1',
     quantity: 1,
     borrowCondition: d.borrowCondition || 'NORMAL',
+    borrowConditions:
+      Array.isArray(d.borrowConditionList) && d.borrowConditionList.length > 0
+        ? d.borrowConditionList
+        : typeof d.borrowConditions === 'string' && d.borrowConditions.trim()
+          ? d.borrowConditions.split(',').map((s) => s.trim()).filter(Boolean)
+          : [d.borrowCondition || 'NORMAL'],
     borrowConditionNote: d.borrowConditionNote || ''
   }))
 

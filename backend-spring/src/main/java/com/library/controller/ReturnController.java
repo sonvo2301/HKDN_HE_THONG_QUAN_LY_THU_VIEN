@@ -100,8 +100,20 @@ public class ReturnController {
         String librarianNote = (request != null) ? request.getLibrarianNote() : null;
         String paymentMethod = (request != null) ? request.getPaymentMethod() : null;
         String stationCampus = (request != null) ? request.getStationCampus() : null;
+        Boolean includeAccountFines = (request != null) ? request.getIncludeAccountFines() : null;
+        List<Long> settledFineIds = (request != null) ? request.getSettledFineIds() : null;
+        List<Long> settledBorrowDetailIds = (request != null) ? request.getSettledBorrowDetailIds() : null;
 
-        Map<String, Object> responseData = returnService.completeReturnTicket(ticketId, items, librarianNote, paymentMethod, stationCampus);
+        Map<String, Object> responseData = returnService.completeReturnTicket(
+                ticketId,
+                items,
+                librarianNote,
+                paymentMethod,
+                stationCampus,
+                includeAccountFines,
+                settledFineIds,
+                settledBorrowDetailIds
+        );
         return ResponseEntity.ok(ApiResponse.success("Hoàn tất nhận trả sách và đối soát thành công", responseData));
     }
 
@@ -136,5 +148,8 @@ public class ReturnController {
         private String librarianNote;
         private String paymentMethod;
         private String stationCampus;
+        private Boolean includeAccountFines;
+        private List<Long> settledFineIds;
+        private List<Long> settledBorrowDetailIds;
     }
 }

@@ -113,6 +113,7 @@ CREATE TABLE dbo.borrow_details (
         CONSTRAINT chk_borrow_detail_status CHECK (status IN ('BORROWING', 'RETURNED', 'OVERDUE', 'LOST')),
     borrow_condition VARCHAR(30) NOT NULL CONSTRAINT df_borrow_detail_condition DEFAULT 'NORMAL'
         CONSTRAINT chk_borrow_detail_condition CHECK (borrow_condition IN ('NORMAL', 'TORN_COVER', 'DIRTY_PAGE', 'WATER_DAMAGED')),
+    borrow_conditions VARCHAR(120) NULL,
     borrow_condition_note NVARCHAR(500) NULL,
     overdue_fine_paid_at DATETIME NULL,
     overdue_grace_until DATETIME NULL,
@@ -159,6 +160,7 @@ CREATE TABLE dbo.return_details (
     borrow_detail_id BIGINT NOT NULL,
     book_condition VARCHAR(30) NOT NULL CONSTRAINT df_return_detail_condition DEFAULT 'NORMAL'
         CONSTRAINT chk_return_detail_condition CHECK (book_condition IN ('NORMAL', 'TORN_COVER', 'DIRTY_PAGE', 'WATER_DAMAGED', 'LOST')),
+    book_conditions VARCHAR(120) NULL,
     damage_fee DECIMAL(12,2) NOT NULL CONSTRAINT df_return_detail_damage_fee DEFAULT 0.00,
     note NVARCHAR(500) NULL,
     created_at DATETIME NOT NULL CONSTRAINT df_return_detail_created_at DEFAULT GETDATE(),

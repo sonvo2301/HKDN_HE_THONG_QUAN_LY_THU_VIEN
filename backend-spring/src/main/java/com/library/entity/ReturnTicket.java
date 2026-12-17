@@ -7,10 +7,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Thực thể ReturnTicket - Đại diện cho bảng 'return_tickets' trong CSDL SQL Server (SSMS)
@@ -69,6 +71,18 @@ public class ReturnTicket {
 
     @Transient
     private String qrCodeBase64;
+
+    @Transient
+    private BigDecimal ticketLateFee;
+
+    @Transient
+    private BigDecimal accountFineAmount;
+
+    @Transient
+    private List<Map<String, Object>> accountFineItems;
+
+    @Transient
+    private BigDecimal totalPayableAmount;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

@@ -25,7 +25,13 @@ import {
   XCircle
 } from 'lucide-react'
 import orderApi from '../services/orderApi'
-import { BORROW_CONDITION_OPTIONS, getBookConditionMeta } from '../utils/bookCondition'
+import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
+import {
+  getBookConditionMeta,
+  getHighestSeverityCondition,
+  normalizeBorrowConditions
+} from '../utils/bookCondition'
+import { parseAdminQrScan } from '../utils/qrScanParser'
 
 /*
   Dinh nghia 4 cot quy trinh Kanban theo tien trinh don muon sach.
@@ -101,6 +107,7 @@ export default function OrderWorkflowPage() {
   const [highlightedStage, setHighlightedStage] = useState(null)
   const stageSectionRefs = useRef({})
   const highlightTimerRef = useRef(null)
+  const lastScanTriggerRef = useRef(null)
 
   function scrollToStage(stageId) {
     const el = stageSectionRefs.current[stageId]
@@ -210,25 +217,66 @@ export default function OrderWorkflowPage() {
     setSelectedOrder(order)
     const items = order?.items || order?.books || []
     setBorrowConditions(
-      items.map((item) => ({
-        borrowDetailId: item.borrowDetailId,
-        title: item.title,
-        author: item.author,
-        code: item.code,
-        shelfLocation: item.shelfLocation,
-        quantity: item.quantity || 1,
-        borrowCondition: item.borrowCondition || 'NORMAL',
-        borrowConditionNote: item.borrowConditionNote || ''
-      }))
+      items.map((item) => {
+        const conds = normalizeBorrowConditions(
+          Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
+            ? item.borrowConditions
+            : [item.borrowCondition || 'NORMAL']
+        )
+        return {
+          borrowDetailId: item.borrowDetailId,
+          title: item.title,
+          author: item.author,
+          code: item.code,
+          shelfLocation: item.shelfLocation,
+          quantity: item.quantity || 1,
+          borrowConditions: conds,
+          borrowCondition: getHighestSeverityCondition(conds),
+          borrowConditionNote: item.borrowConditionNote || ''
+        }
+      })
     )
   }
 
   function updateBorrowConditionItem(borrowDetailId, field, value) {
     setBorrowConditions((prev) =>
-      prev.map((item) =>
-        item.borrowDetailId === borrowDetailId ? { ...item, [field]: value } : item
-      )
+      prev.map((item) => {
+        if (item.borrowDetailId !== borrowDetailId) return item
+        if (field === 'borrowConditions') {
+          const normalized = normalizeBorrowConditions(value)
+          return {
+            ...item,
+            borrowConditions: normalized,
+            borrowCondition: getHighestSeverityCondition(normalized)
+          }
+        }
+        return { ...item, [field]: value }
+      })
     )
+  }
+
+  function mergeOrderConditions(orderObj, savedList = []) {
+    if (!orderObj || !Array.isArray(savedList) || savedList.length === 0) return orderObj
+    const byId = new Map(savedList.map((entry) => [entry.borrowDetailId, entry]))
+    const applyPatch = (arr) =>
+      Array.isArray(arr)
+        ? arr.map((it) => {
+            const matched = byId.get(it.borrowDetailId)
+            return matched
+              ? {
+                  ...it,
+                  borrowCondition: matched.borrowCondition,
+                  borrowConditions: matched.borrowConditions,
+                  borrowConditionNote: matched.borrowConditionNote
+                }
+              : it
+          })
+        : arr
+    return {
+      ...orderObj,
+      items: applyPatch(orderObj.items),
+      books: applyPatch(orderObj.books)
+    }
   }
 
   async function handleSaveBorrowConditions() {
@@ -237,12 +285,17 @@ export default function OrderWorkflowPage() {
     try {
       const payload = borrowConditions
         .filter((item) => item.borrowDetailId)
-        .map((item) => ({
-          borrowDetailId: item.borrowDetailId,
-          borrowCondition: item.borrowCondition || 'NORMAL',
-          borrowConditionNote: item.borrowConditionNote || ''
-        }))
+        .map((item) => {
+          const normalized = normalizeBorrowConditions(item.borrowConditions || [item.borrowCondition])
+          return {
+            borrowDetailId: item.borrowDetailId,
+            borrowCondition: getHighestSeverityCondition(normalized),
+            borrowConditions: normalized,
+            borrowConditionNote: item.borrowConditionNote || ''
+          }
+        })
       await orderApi.saveBorrowConditions(selectedOrder.id, payload)
+      setSelectedOrder((prev) => (prev && prev.id === selectedOrder.id ? mergeOrderConditions(prev, payload) : prev))
       showToast(`Đã lưu tình trạng sách ban đầu cho đơn #${selectedOrder.orderCode}`)
       fetchOrders()
     } catch (err) {
@@ -258,14 +311,18 @@ export default function OrderWorkflowPage() {
       const payloadConditions = Array.isArray(conditionItems)
         ? conditionItems
           .filter((item) => item.borrowDetailId)
-          .map((item) => ({
-            borrowDetailId: item.borrowDetailId,
-            borrowCondition: item.borrowCondition || 'NORMAL',
-            borrowConditionNote: item.borrowConditionNote || ''
-          }))
+          .map((item) => {
+            const normalized = normalizeBorrowConditions(item.borrowConditions || [item.borrowCondition])
+            return {
+              borrowDetailId: item.borrowDetailId,
+              borrowCondition: getHighestSeverityCondition(normalized),
+              borrowConditions: normalized,
+              borrowConditionNote: item.borrowConditionNote || ''
+            }
+          })
         : null
 
-      await orderApi.updateStatus(order.id, newStatus, '', payloadConditions)
+      const updatedOrder = await orderApi.updateStatus(order.id, newStatus, '', payloadConditions)
       showToast(`Đã chuyển đơn #${order.orderCode} sang trạng thái ${actionName}`)
       fetchOrders()
       if (selectedOrder && selectedOrder.id === order.id) {
@@ -299,6 +356,7 @@ export default function OrderWorkflowPage() {
 
     try {
       const raw = qrInputCode.trim()
+      const parsed = parseAdminQrScan(raw)
       const orderCodeMatch = raw.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
       const legacyIdMatch = raw.match(/orderId:(\d+)/i)
       let targetKey = raw
@@ -1314,20 +1372,13 @@ export default function OrderWorkflowPage() {
                               </span>
                             </td>
                             <td style={{ padding: '8px 8px' }}>
-                              <select
-                                className="date-input"
-                                style={{ width: '100%', padding: '6px 8px', fontSize: '11px' }}
-                                value={item.borrowCondition}
-                                onChange={(e) =>
-                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowCondition', e.target.value)
+                              <ReturnConditionMultiSelect
+                                mode="borrow"
+                                selectedConditions={item.borrowConditions}
+                                onChange={(nextConds) =>
+                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowConditions', nextConds)
                                 }
-                              >
-                                {BORROW_CONDITION_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </select>
+                              />
                             </td>
                             <td style={{ padding: '8px 10px' }}>
                               <input
@@ -1397,7 +1448,11 @@ export default function OrderWorkflowPage() {
                     </thead>
                     <tbody>
                       {(selectedOrder.items || selectedOrder.books)?.map((item, idx) => {
-                        const condMeta = getBookConditionMeta(item.borrowCondition)
+                        const condList = normalizeBorrowConditions(
+                          Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
+                            ? item.borrowConditions
+                            : [item.borrowCondition || 'NORMAL']
+                        )
                         return (
                           <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
                             <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
@@ -1420,20 +1475,35 @@ export default function OrderWorkflowPage() {
                               </span>
                             </td>
                             <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                              <span
+                              <div
                                 style={{
-                                  display: 'inline-block',
-                                  padding: '2px 8px',
-                                  borderRadius: '4px',
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  background: condMeta.bg,
-                                  color: condMeta.color,
-                                  border: `1px solid ${condMeta.border}`
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  justifyContent: 'center',
+                                  gap: '4px'
                                 }}
                               >
-                                {condMeta.label}
-                              </span>
+                                {condList.map((condCode, cIdx) => {
+                                  const condMeta = getBookConditionMeta(condCode)
+                                  return (
+                                    <span
+                                      key={cIdx}
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '2px 8px',
+                                        borderRadius: '4px',
+                                        fontSize: '10.5px',
+                                        fontWeight: 600,
+                                        background: condMeta.bg,
+                                        color: condMeta.color,
+                                        border: `1px solid ${condMeta.border}`
+                                      }}
+                                    >
+                                      {condMeta.label}
+                                    </span>
+                                  )
+                                })}
+                              </div>
                               {item.borrowConditionNote && (
                                 <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>
                                   {item.borrowConditionNote}
