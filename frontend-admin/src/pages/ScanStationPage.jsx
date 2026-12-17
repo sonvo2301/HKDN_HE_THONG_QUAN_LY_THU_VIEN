@@ -175,18 +175,29 @@ export default function ScanStationPage() {
       return
     }
 
-    /* Neu la ma phieu tra sach -> Goi doi soat phieu tra */
+    /* Neu la ma phieu tra sach -> Dieu huong thang sang Luong don tra de mo chi tiet tuc thi */
     if (detectedType === 'RETURN_TICKET') {
-      try {
-        const verifyResult = await scanApi.verifyReturnQr(code)
-        setVerificationData(verifyResult)
-        setPendingHandoverOrder(null)
-        setHandoverSuccess(null)
-        showToast(`Đã nhận diện phiếu trả: ${code}`, 'success')
-        recordLog(code, 'RETURN_TICKET', 'Đối soát nhận trả sách')
-      } catch (err) {
-        showToast(`Lỗi đối soát: ${err.message}`, 'error')
-      }
+      const targetCode = parsedQr?.code || (returnMatch ? returnMatch[0].toUpperCase() : code.toUpperCase())
+      setVerificationData(null)
+      setPendingHandoverOrder(null)
+      setHandoverSuccess(null)
+      showToast(`Đã quét phiếu trả ${targetCode}, đang mở chi tiết tại Luồng đơn trả...`, 'success')
+      recordLog(targetCode, 'RETURN_TICKET', 'Quét phiếu trả -> Mở Luồng đơn trả')
+      navigate('/returns', {
+        state: {
+          openTicketCode: targetCode,
+          scannedQr:
+            parsedQr || {
+              type: 'RETURN_TICKET',
+              code: targetCode,
+              orderId: null,
+              raw: rawCode
+            },
+          fromScanStation: true,
+          scanNonce: Date.now() + Math.random(),
+          scannedAt: Date.now()
+        }
+      })
       return
     }
 

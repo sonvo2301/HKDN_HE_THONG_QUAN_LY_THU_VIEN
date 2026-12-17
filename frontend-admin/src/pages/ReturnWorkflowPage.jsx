@@ -160,17 +160,22 @@ export default function ReturnWorkflowPage() {
   useEffect(() => {
     const queryCode = new URLSearchParams(location.search || '').get('openCode')
     const scannedFromState = location.state?.scannedQr
+    const openTicketCode = location.state?.openTicketCode
     const scanNonce = location.state?.scanNonce
     const triggerKey = scanNonce
       ? `nonce:${scanNonce}`
-      : queryCode
-        ? `open:${queryCode}`
-        : null
+      : openTicketCode
+        ? `open:${openTicketCode}`
+        : queryCode
+          ? `open:${queryCode}`
+          : null
 
     if (!triggerKey || lastScanTriggerRef.current === triggerKey) return
 
-    const parsed = scannedFromState || parseAdminQrScan(queryCode || '')
-    const lookupCode = parsed?.code ? String(parsed.code).toUpperCase() : null
+    const parsed = scannedFromState || parseAdminQrScan(openTicketCode || queryCode || '')
+    const lookupCode = (openTicketCode || parsed?.code)
+      ? String(openTicketCode || parsed.code).trim().toUpperCase()
+      : null
     if (!lookupCode) return
 
     lastScanTriggerRef.current = triggerKey
@@ -203,7 +208,7 @@ export default function ReturnWorkflowPage() {
     return () => {
       cancelled = true
     }
-  }, [location.state?.scanNonce, location.state?.scannedQr, location.search])
+  }, [location.state?.scanNonce, location.state?.scannedQr, location.state?.openTicketCode, location.search])
 
   useEffect(() => {
     const refreshEvents = new Set([
