@@ -5,7 +5,10 @@ import axios from 'axios'
  * Tự động gắn token xác thực vào header và chuẩn hóa kết quả phản hồi từ API.
  */
 const axiosClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || (import.meta.env?.VITEST ? 'http://localhost:8080/api' : '/api'),
+  baseURL:
+    import.meta.env.VITE_API_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    (import.meta.env?.VITEST ? 'http://localhost:8080/api' : '/api'),
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
