@@ -175,17 +175,7 @@ export function useGlobalQrScanner({ onQrDetected }) {
       return undefined
     }
 
-    const storedSeq = getStoredScanSequence(token)
-    const fallbackSeq =
-      pairedDevice?.totalScannedCount !== undefined && pairedDevice?.totalScannedCount !== null
-        ? Number(pairedDevice.totalScannedCount)
-        : null
-    const initialKnownSeq =
-      storedSeq !== null
-        ? storedSeq
-        : fallbackSeq !== null && Number.isFinite(fallbackSeq) && fallbackSeq >= 0
-          ? fallbackSeq
-          : null
+    const initialKnownSeq = getStoredScanSequence(token)
     lastSyncedScanCountRef.current = initialKnownSeq !== null ? initialKnownSeq : 0
     let cancelled = false
     const controller = new AbortController()
