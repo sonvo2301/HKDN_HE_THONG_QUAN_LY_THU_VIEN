@@ -164,6 +164,16 @@ export default function OrderWorkflowPage() {
     fetchOrders()
   }, [])
 
+  /* Tu dong cuon va nhan manh muc trang thai khi dieu huong tu trang Tong quan (VD: Don moi cho soan) */
+  useEffect(() => {
+    const focusStage = location.state?.focusStage
+    if (!focusStage || loading) return
+    const timer = setTimeout(() => {
+      scrollToStage(focusStage)
+    }, 180)
+    return () => clearTimeout(timer)
+  }, [location.state?.focusStage, loading])
+
   /* Tu dong mo modal Chi tiet don muon sach khi dieu huong tu Tram quet QR hoac may quet toan cuc */
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search || '')
