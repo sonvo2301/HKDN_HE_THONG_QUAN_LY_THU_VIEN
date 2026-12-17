@@ -2,6 +2,7 @@ package com.library.controller;
 
 import com.library.common.response.ApiResponse;
 import com.library.entity.User;
+import com.library.enums.CampusCode;
 import com.library.enums.Role;
 import com.library.enums.UserStatus;
 import com.library.service.DashboardService;
@@ -40,8 +41,13 @@ public class AdminDashboardController {
      * Lấy toàn bộ chỉ số KPI tổng quan, thống kê đơn mượn, tiền phạt và dữ liệu biểu đồ cho Dashboard
      */
     @GetMapping({"", "/overview", "/stats"})
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getDashboardOverview() {
-        Map<String, Object> stats = dashboardService.getDashboardOverview();
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getDashboardOverview(
+            @AuthenticationPrincipal User currentUser
+    ) {
+        String campus = (currentUser != null && currentUser.getRole() == Role.LIBRARIAN)
+                ? CampusCode.resolveOrDefault(currentUser.getCampus(), null)
+                : null;
+        Map<String, Object> stats = dashboardService.getDashboardOverview(campus);
         return ResponseEntity.ok(ApiResponse.success("Lấy dữ liệu tổng quan Dashboard thành công", stats));
     }
 

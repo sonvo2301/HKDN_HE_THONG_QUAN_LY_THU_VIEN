@@ -71,5 +71,9 @@ public interface BorrowOrderRepository extends JpaRepository<BorrowOrder, Long> 
     );
 
     long countByStatus(BorrowOrderStatus status);
+
+    @Query("SELECT COUNT(bo) FROM BorrowOrder bo WHERE bo.status = :status " +
+           "AND (:campus IS NULL OR :campus = '' OR UPPER(COALESCE(bo.pickupCampus, 'CS1')) = UPPER(:campus))")
+    long countByStatusAndCampus(@Param("status") BorrowOrderStatus status, @Param("campus") String campus);
 }
 
