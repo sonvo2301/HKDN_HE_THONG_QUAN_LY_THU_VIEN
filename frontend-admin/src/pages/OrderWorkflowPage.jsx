@@ -31,7 +31,7 @@ import {
   getHighestSeverityCondition,
   normalizeBorrowConditions
 } from '../utils/bookCondition'
-import { parseAdminQrScan } from '../utils/qrScanParser'
+import { parseAdminQrScan, updateScanStationHistory } from '../utils/qrScanParser'
 
 /*
   Dinh nghia 4 cot quy trinh Kanban theo tien trinh don muon sach.
@@ -203,6 +203,11 @@ export default function OrderWorkflowPage() {
         setSelectedSlot('ALL')
         orderApi.getAll({}).then(setOrders).catch(() => {})
         openOrderDetail(matched)
+        updateScanStationHistory(matched.orderCode || targetOrderCode || `#${matched.id}`, {
+          student: matched.studentName
+            ? `${matched.studentName}${matched.studentId ? ` (${matched.studentId})` : ''}`
+            : undefined
+        })
         const stageId =
           matched.status === 'NEW' || matched.status === 'PENDING' || matched.status === 'PROCESSING'
             ? 'PENDING'

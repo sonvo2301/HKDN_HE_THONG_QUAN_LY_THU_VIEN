@@ -10,7 +10,11 @@ import {
 } from 'lucide-react'
 import Sidebar from './Sidebar'
 import { useGlobalQrScanner } from '../hooks/useGlobalQrScanner'
-import { parseAdminQrScan } from '../utils/qrScanParser'
+import {
+  appendScanStationHistory,
+  getStoredStationCampus,
+  parseAdminQrScan,
+} from '../utils/qrScanParser'
 
 const pageTitles = {
   '/dashboard': 'Tổng quan thư viện',
@@ -76,10 +80,19 @@ export default function AdminLayout() {
     }
   }, [])
 
-  function handleGlobalQrScan(parsed) {
+  function formatScanSourceLabel(source) {
+    if (source === 'REMOTE_SCANNER') return 'Tay quét điện thoại'
+    if (source === 'CAMERA') return 'Camera tại quầy'
+    if (source === 'BLUETOOTH_HID') return 'Máy quét Bluetooth'
+    if (source === 'TOPBAR_INPUT') return 'Thanh tìm kiếm'
+    return 'Trạm quét QR'
+  }
+
+  function handleGlobalQrScan(parsed, source) {
     if (!parsed) return
     playGlobalScanBeep()
     const displayCode = parsed.code || (parsed.orderId ? `#${parsed.orderId}` : '')
+    const stationCampus = getStoredStationCampus()
     const scanState = {
       scannedQr: parsed,
       openOrderCode: parsed.type === 'BORROW_ORDER' ? (parsed.code || null) : null,
@@ -89,12 +102,30 @@ export default function AdminLayout() {
     }
 
     if (parsed.type === 'RETURN_TICKET') {
+      appendScanStationHistory({
+        code: displayCode,
+        type: 'RETURN_TICKET',
+        label: 'Quét phiếu trả sách',
+        student: formatScanSourceLabel(source),
+        source: formatScanSourceLabel(source),
+        campus: stationCampus,
+        status: 'SUCCESS',
+      })
       showGlobalScanToast(`Đã quét QR phiếu trả ${displayCode} — Đang mở chi tiết...`)
       navigate('/returns', { state: scanState })
       return
     }
 
     if (parsed.type === 'BORROW_ORDER') {
+      appendScanStationHistory({
+        code: displayCode,
+        type: 'BORROW_ORDER',
+        label: 'Quét đơn mượn sách',
+        student: formatScanSourceLabel(source),
+        source: formatScanSourceLabel(source),
+        campus: stationCampus,
+        status: 'SUCCESS',
+      })
       showGlobalScanToast(`Đã quét QR đơn mượn ${displayCode} — Đang mở chi tiết...`)
       navigate('/orders', { state: scanState })
     }

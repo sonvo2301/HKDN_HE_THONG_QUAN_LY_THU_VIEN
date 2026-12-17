@@ -27,7 +27,12 @@ import paymentApi from '../services/paymentApi'
 import socketClient from '../services/socketClient'
 import VietQrPaymentBox from '../components/VietQrPaymentBox'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
-import { parseAdminQrScan } from '../utils/qrScanParser'
+import {
+  getCampusDisplayName,
+  getStoredStationCampus,
+  parseAdminQrScan,
+  updateScanStationHistory
+} from '../utils/qrScanParser'
 import {
   calculateSetDiffDamageFee,
   getBookConditionMeta,
@@ -113,11 +118,12 @@ export default function ReturnWorkflowPage() {
   const lastScanTriggerRef = useRef(null)
 
   const [toastMessage, setToastMessage] = useState(null)
+  const toastTimerRef = useRef(null)
 
   /* Modal chi tiet va doi soat nhan tra */
   const [selectedTicket, setSelectedTicket] = useState(null)
   const [inspectionItems, setInspectionItems] = useState([])
-  const [stationCampus, setStationCampus] = useState('CS1')
+  const [stationCampus, setStationCampus] = useState(() => getStoredStationCampus())
   const [paymentMethod, setPaymentMethod] = useState('CASH')
   const [librarianNote, setLibrarianNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -130,9 +136,11 @@ export default function ReturnWorkflowPage() {
   const [qrInputCode, setQrInputCode] = useState('')
   const [qrSearching, setQrSearching] = useState(false)
 
-  function showToast(text, type = 'success') {
+  function showToast(text, type = 'success', durationMs) {
     setToastMessage({ text, type })
-    setTimeout(() => setToastMessage(null), 3500)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    const timeout = durationMs ?? (type === 'error' ? 6000 : 3500)
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), timeout)
   }
 
   async function fetchTickets() {
@@ -195,8 +203,34 @@ export default function ReturnWorkflowPage() {
           scrollToStage(stageId)
         }, 160)
 
-        openDetailModal(found)
-        showToast(`Đã quét QR & mở chi tiết phiếu trả #${found.ticketCode}`)
+        const activeStationCampus = getStoredStationCampus()
+        const isCampusMismatch =
+          found.status === 'PENDING_RETURN' &&
+          Boolean(found.returnCampus) &&
+          activeStationCampus !== found.returnCampus
+
+        openDetailModal(found, { useStationCampus: true })
+
+        updateScanStationHistory(found.ticketCode, {
+          student: found.studentName
+            ? `${found.studentName}${found.studentId ? ` (${found.studentId})` : ''}`
+            : undefined,
+          campus: activeStationCampus,
+          status: isCampusMismatch ? 'WARNING' : 'SUCCESS',
+          warning: isCampusMismatch
+            ? `Khác cơ sở: Quầy đang trực ${activeStationCampus}, phiếu bắt buộc trả tại ${found.returnCampus}`
+            : null
+        })
+
+        if (isCampusMismatch) {
+          showToast(
+            `Cảnh báo sai cơ sở! Trạm đang quét ở ${getCampusDisplayName(activeStationCampus)}, nhưng phiếu #${found.ticketCode} bắt buộc trả tại ${found.campusLabel || getCampusDisplayName(found.returnCampus)}.`,
+            'error',
+            7000
+          )
+        } else {
+          showToast(`Đã quét QR & mở chi tiết phiếu trả #${found.ticketCode}`)
+        }
       } catch (err) {
         if (!cancelled) {
           showToast(err?.message || `Không tìm thấy phiếu trả khớp với mã ${lookupCode}`, 'error')
@@ -230,9 +264,11 @@ export default function ReturnWorkflowPage() {
     }
   }, [searchKeyword, selectedDate, selectedCampus])
 
-  function openDetailModal(ticket) {
+  function openDetailModal(ticket, options = {}) {
     setSelectedTicket(ticket)
-    setStationCampus(ticket.returnCampus || 'CS1')
+    setStationCampus(
+      options.useStationCampus ? getStoredStationCampus() : (ticket.returnCampus || getStoredStationCampus())
+    )
     setPaymentMethod('CASH')
     setLibrarianNote(ticket.librarianNote || '')
     setQrPaymentSession(null)
@@ -1476,6 +1512,38 @@ export default function ReturnWorkflowPage() {
                 <X size={18} />
               </button>
             </div>
+
+            {/* Canh bao sai co so noi bat ngay dau modal khi quay dang truc khac co so voi phieu tra */}
+            {selectedTicket.status === 'PENDING_RETURN' && isWrongStation && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  padding: '12px 14px',
+                  marginBottom: '14px',
+                  borderRadius: '10px',
+                  background: '#fef2f2',
+                  border: '1.5px solid #fca5a5',
+                  color: '#991b1b',
+                  fontSize: '12.5px',
+                  lineHeight: 1.5
+                }}
+              >
+                <AlertTriangle size={18} color="#dc2626" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <strong style={{ display: 'block', color: '#b91c1c', marginBottom: '2px' }}>
+                    Cảnh báo sai cơ sở tiếp nhận!
+                  </strong>
+                  <span>
+                    Trạm quét hiện tại đang chọn <strong>{getCampusDisplayName(stationCampus)}</strong>, trong khi phiếu{' '}
+                    <strong>{selectedTicket.ticketCode}</strong> bắt buộc trả về đúng{' '}
+                    <strong>{selectedTicket.campusLabel || getCampusDisplayName(selectedTicket.returnCampus)}</strong>.
+                    Không thể hoàn tất nhận trả khi sai cơ sở.
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Thong tin sinh vien & lich hen */}
             <div
