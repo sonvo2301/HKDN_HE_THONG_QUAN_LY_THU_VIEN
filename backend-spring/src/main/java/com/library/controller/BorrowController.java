@@ -4,6 +4,8 @@ import com.library.common.response.ApiResponse;
 import com.library.entity.BorrowOrder;
 import com.library.entity.User;
 import com.library.enums.BorrowOrderStatus;
+import com.library.enums.CampusCode;
+import com.library.enums.Role;
 import com.library.service.BorrowService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
@@ -99,18 +101,40 @@ public class BorrowController {
     }
 
     /**
-     * Danh sách tất cả đơn mượn cho Thủ thư (có tìm kiếm theo mã đơn / tên SV và lọc trạng thái)
+     * Danh sách đơn mượn cho Thủ thư / Admin:
+     * - ADMIN: xem tất cả 3 cơ sở (hoặc lọc theo tham số campus)
+     * - LIBRARIAN: tự động chỉ trả về đơn mượn của đúng cơ sở mình phụ trách
      */
     @GetMapping
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Page<BorrowOrder>>> getAllBorrowOrders(
+            @AuthenticationPrincipal User currentUser,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) BorrowOrderStatus status,
+            @RequestParam(required = false) String campus,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "15") int size
     ) {
-        Page<BorrowOrder> orders = borrowService.getAllBorrowOrders(keyword, status, page, size);
-        return ResponseEntity.ok(ApiResponse.success("Danh sách đơn mượn toàn hệ thống", orders));
+        String effectiveCampus = campus;
+        if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+            effectiveCampus = CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+        }
+        Page<BorrowOrder> orders = borrowService.getAllBorrowOrders(keyword, status, effectiveCampus, page, size);
+        return ResponseEntity.ok(ApiResponse.success("Danh sách đơn mượn", orders));
+    }
+
+    /**
+     * Tra cứu đơn mượn theo mã đơn / ID khi quét QR.
+     * Nếu Thủ thư quét đơn khác cơ sở -> chỉ trả về thông báo sai cơ sở (không trả danh sách sách).
+     */
+    @GetMapping("/lookup/{codeOrId}")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> lookupOrderForStaff(
+            @PathVariable String codeOrId,
+            @AuthenticationPrincipal User currentUser
+    ) {
+        Map<String, Object> result = borrowService.lookupOrderForStaff(codeOrId, currentUser);
+        return ResponseEntity.ok(ApiResponse.success("Kết quả tra cứu đơn mượn", result));
     }
 
     /**

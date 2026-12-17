@@ -47,10 +47,12 @@ public interface ReturnTicketRepository extends JpaRepository<ReturnTicket, Long
            "LOWER(rt.ticketCode) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "LOWER(rt.user.username) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "LOWER(rt.user.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
-           "AND (:status IS NULL OR rt.status = :status)")
+           "AND (:status IS NULL OR rt.status = :status) " +
+           "AND (:campus IS NULL OR :campus = '' OR UPPER(COALESCE(rt.returnCampus, 'CS1')) = UPPER(:campus))")
     Page<ReturnTicket> searchReturnTickets(
             @Param("keyword") String keyword,
             @Param("status") ReturnTicketStatus status,
+            @Param("campus") String campus,
             Pageable pageable
     );
 

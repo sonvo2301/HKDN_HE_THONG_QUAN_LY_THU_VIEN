@@ -81,9 +81,10 @@ public class AdminDashboardController {
         return ResponseEntity.ok(ApiResponse.success("Đã xóa đầu sách thành công", null));
     }
 
-    // ==================== 3. QUẢN LÝ NGƯỜI DÙNG (/api/admin/users) ====================
+    // ==================== 3. QUẢN LÝ NGƯỜI DÙNG (/api/admin/users - CHỈ ADMIN) ====================
 
     @GetMapping("/users")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Page<User>>> getUsers(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Role role,
@@ -96,6 +97,7 @@ public class AdminDashboardController {
     }
 
     @PatchMapping("/users/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<User>> updateUserStatus(
             @PathVariable Long id,
             @RequestParam UserStatus status,

@@ -29,7 +29,9 @@ import VietQrPaymentBox from '../components/VietQrPaymentBox'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
 import {
   getCampusDisplayName,
+  getLockedLibrarianCampus,
   getStoredStationCampus,
+  isAdminUser,
   parseAdminQrScan,
   updateScanStationHistory
 } from '../utils/qrScanParser'
@@ -106,11 +108,14 @@ function getAccountFineItemKey(item, idx = 0) {
 export default function ReturnWorkflowPage() {
   const navigate = useNavigate()
   const location = useLocation()
+  const lockedCampus = getLockedLibrarianCampus()
+  const isAdmin = isAdminUser()
   const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [selectedDate, setSelectedDate] = useState('')
-  const [selectedCampus, setSelectedCampus] = useState('ALL')
+  const [selectedCampus, setSelectedCampus] = useState(() => lockedCampus || 'ALL')
+  const [campusMismatchAlert, setCampusMismatchAlert] = useState(null)
   const [viewMode, setViewMode] = useState('list')
   const [highlightedStage, setHighlightedStage] = useState(null)
   const stageSectionRefs = useRef({})
@@ -194,8 +199,39 @@ export default function ReturnWorkflowPage() {
         const found = await returnApi.getByCode(lookupCode)
         if (cancelled) return
 
+        const activeStationCampus = lockedCampus || getStoredStationCampus()
+        const isCampusMismatch =
+          Boolean(found?.campusMismatch) ||
+          (!isAdmin &&
+            Boolean(lockedCampus) &&
+            Boolean(found?.returnCampus) &&
+            found.returnCampus !== lockedCampus)
+
+        if (isCampusMismatch) {
+          const expectedCode = found?.returnCampus || ''
+          const expectedLabel =
+            found?.returnCampusLabel || found?.campusLabel || getCampusDisplayName(expectedCode)
+          const currentLabel =
+            found?.librarianCampusLabel || getCampusDisplayName(activeStationCampus)
+          setSelectedTicket(null)
+          setCampusMismatchAlert({
+            code: found?.ticketCode || lookupCode,
+            currentCampusLabel: currentLabel,
+            expectedCampusLabel: expectedLabel,
+            message:
+              found?.message ||
+              `Tài khoản Thủ thư của bạn thuộc ${currentLabel}, nhưng phiếu trả ${found?.ticketCode || lookupCode} thuộc ${expectedLabel}.`
+          })
+          updateScanStationHistory(found?.ticketCode || lookupCode, {
+            campus: activeStationCampus,
+            status: 'WARNING',
+            warning: `Sai cơ sở: Trạm ${activeStationCampus} ≠ Phiếu ${expectedCode || expectedLabel}`
+          })
+          return
+        }
+
         handleClearFilters()
-        returnApi.getAll({}).then(setTickets).catch(() => {})
+        returnApi.getAll({ campus: lockedCampus || undefined }).then(setTickets).catch(() => {})
 
         const stageId = found.isExpiredReturn ? 'EXPIRED_RETURN' : found.status || 'PENDING_RETURN'
 
@@ -203,34 +239,18 @@ export default function ReturnWorkflowPage() {
           scrollToStage(stageId)
         }, 160)
 
-        const activeStationCampus = getStoredStationCampus()
-        const isCampusMismatch =
-          found.status === 'PENDING_RETURN' &&
-          Boolean(found.returnCampus) &&
-          activeStationCampus !== found.returnCampus
-
-        openDetailModal(found, { useStationCampus: true })
+        setCampusMismatchAlert(null)
+        openDetailModal(found, { useStationCampus: Boolean(lockedCampus) })
 
         updateScanStationHistory(found.ticketCode, {
           student: found.studentName
             ? `${found.studentName}${found.studentId ? ` (${found.studentId})` : ''}`
             : undefined,
           campus: activeStationCampus,
-          status: isCampusMismatch ? 'WARNING' : 'SUCCESS',
-          warning: isCampusMismatch
-            ? `Khác cơ sở: Quầy đang trực ${activeStationCampus}, phiếu bắt buộc trả tại ${found.returnCampus}`
-            : null
+          status: 'SUCCESS',
+          warning: null
         })
-
-        if (isCampusMismatch) {
-          showToast(
-            `Cảnh báo sai cơ sở! Trạm đang quét ở ${getCampusDisplayName(activeStationCampus)}, nhưng phiếu #${found.ticketCode} bắt buộc trả tại ${found.campusLabel || getCampusDisplayName(found.returnCampus)}.`,
-            'error',
-            7000
-          )
-        } else {
-          showToast(`Đã quét QR & mở chi tiết phiếu trả #${found.ticketCode}`)
-        }
+        showToast(`Đã quét QR & mở chi tiết phiếu trả #${found.ticketCode}`)
       } catch (err) {
         if (!cancelled) {
           showToast(err?.message || `Không tìm thấy phiếu trả khớp với mã ${lookupCode}`, 'error')
@@ -514,7 +534,26 @@ export default function ReturnWorkflowPage() {
       const found = await returnApi.getByCode(lookupCode)
       setIsQrModalOpen(false)
       setQrInputCode('')
-      openDetailModal(found)
+      if (
+        found?.campusMismatch ||
+        (!isAdmin && lockedCampus && found?.returnCampus && found.returnCampus !== lockedCampus)
+      ) {
+        const expectedLabel =
+          found?.returnCampusLabel || found?.campusLabel || getCampusDisplayName(found?.returnCampus)
+        const currentLabel =
+          found?.librarianCampusLabel || getCampusDisplayName(lockedCampus || getStoredStationCampus())
+        setSelectedTicket(null)
+        setCampusMismatchAlert({
+          code: found?.ticketCode || lookupCode,
+          currentCampusLabel: currentLabel,
+          expectedCampusLabel: expectedLabel,
+          message:
+            found?.message ||
+            `Tài khoản Thủ thư của bạn thuộc ${currentLabel}, nhưng phiếu trả ${found?.ticketCode || lookupCode} thuộc ${expectedLabel}.`
+        })
+        return
+      }
+      openDetailModal(found, { useStationCampus: Boolean(lockedCampus) })
     } catch (err) {
       showToast(err.message || 'Không tìm thấy phiếu hẹn trả phù hợp', 'error')
     } finally {
@@ -525,7 +564,7 @@ export default function ReturnWorkflowPage() {
   function handleClearFilters() {
     setSearchKeyword('')
     setSelectedDate('')
-    setSelectedCampus('ALL')
+    setSelectedCampus(lockedCampus || 'ALL')
   }
 
   function scrollToStage(stageId) {
@@ -1070,17 +1109,36 @@ export default function ReturnWorkflowPage() {
             title="Lọc theo ngày hẹn trả"
           />
 
-          <select
-            className="date-input"
-            value={selectedCampus}
-            onChange={(e) => setSelectedCampus(e.target.value)}
-            title="Lọc theo cơ sở trả sách"
-          >
-            <option value="ALL">Tất cả cơ sở</option>
-            <option value="CS1">Cơ sở 1 (CS1)</option>
-            <option value="CS2">Cơ sở 2 (CS2)</option>
-            <option value="CS3">Cơ sở 3 (CS3)</option>
-          </select>
+          {lockedCampus ? (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                background: '#f0fdfa',
+                border: '1px solid #99f6e4',
+                color: '#0f766e',
+                fontSize: '12px',
+                fontWeight: 700
+              }}
+            >
+              <MapPin size={13} /> Cơ sở trực: {getCampusDisplayName(lockedCampus)}
+            </span>
+          ) : (
+            <select
+              className="date-input"
+              value={selectedCampus}
+              onChange={(e) => setSelectedCampus(e.target.value)}
+              title="Lọc theo cơ sở trả sách"
+            >
+              <option value="ALL">Tất cả cơ sở</option>
+              <option value="CS1">Cơ sở 1 (CS1)</option>
+              <option value="CS2">Cơ sở 2 (CS2)</option>
+              <option value="CS3">Cơ sở 3 (CS3)</option>
+            </select>
+          )}
 
           {hasActiveFilter && (
             <button
@@ -1445,6 +1503,93 @@ export default function ReturnWorkflowPage() {
               </div>
             )
           })}
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL THONG BAO SAI CO SO (KHONG HIEN THI SACH TRONG PHIEU)               */}
+      {/* ========================================================================= */}
+      {campusMismatchAlert && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 80,
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '460px',
+              width: '100%',
+              padding: '24px',
+              textAlign: 'center',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)',
+              border: '1.5px solid #fecaca'
+            }}
+          >
+            <div
+              style={{
+                width: '54px',
+                height: '54px',
+                borderRadius: '50%',
+                background: '#fee2e2',
+                color: '#dc2626',
+                display: 'grid',
+                placeItems: 'center',
+                margin: '0 auto 14px'
+              }}
+            >
+              <AlertTriangle size={28} />
+            </div>
+            <h3 style={{ margin: '0 0 8px', fontSize: '17px', fontWeight: 700, color: '#991b1b' }}>
+              Sai cơ sở tiếp nhận!
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#334155', lineHeight: 1.6 }}>
+              {campusMismatchAlert.message}
+            </p>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '8px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                fontSize: '12px',
+                color: '#7f1d1d',
+                marginBottom: '18px',
+                textAlign: 'left',
+                lineHeight: 1.55
+              }}
+            >
+              <div>
+                <strong>Mã phiếu:</strong> {campusMismatchAlert.code}
+              </div>
+              <div>
+                <strong>Cơ sở của bạn:</strong> {campusMismatchAlert.currentCampusLabel}
+              </div>
+              <div>
+                <strong>Cơ sở của phiếu trả:</strong> {campusMismatchAlert.expectedCampusLabel}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="button button--primary"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                background: '#dc2626',
+                borderColor: '#dc2626'
+              }}
+              onClick={() => setCampusMismatchAlert(null)}
+            >
+              Đóng thông báo
+            </button>
+          </div>
         </div>
       )}
 
