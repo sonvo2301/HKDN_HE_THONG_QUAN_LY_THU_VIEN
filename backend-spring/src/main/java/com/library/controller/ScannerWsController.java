@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.async.DeferredResult;
 
 import java.util.Map;
 
@@ -67,6 +68,18 @@ public class ScannerWsController {
     public ResponseEntity<ApiResponse<ScannerSession>> getSession(@PathVariable String sessionToken) {
         ScannerSession session = scannerSessionService.getSession(sessionToken);
         return ResponseEntity.ok(ApiResponse.success("Thông tin phiên quét", session));
+    }
+
+    /*
+      Long-polling: doi tuc thi khi phien quet co ma moi hoac thay doi trang thai ket noi.
+    */
+    @GetMapping("/session/{sessionToken}/wait")
+    public DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>> waitForSessionUpdate(
+            @PathVariable String sessionToken,
+            @RequestParam(defaultValue = "0") int afterCount,
+            @RequestParam(required = false) String lastStatus,
+            @RequestParam(defaultValue = "25000") long timeoutMs) {
+        return scannerSessionService.waitForUpdate(sessionToken, afterCount, lastStatus, timeoutMs);
     }
 
     /*

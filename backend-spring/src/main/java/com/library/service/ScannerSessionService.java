@@ -2,18 +2,22 @@ package com.library.service;
 
 import com.library.common.exception.BadRequestException;
 import com.library.common.exception.ResourceNotFoundException;
+import com.library.common.response.ApiResponse;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.async.DeferredResult;
 
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /*
   Dich vu quan ly phien ghep doi giua may tinh tram quet tai quay va dien thoai thong minh.
@@ -26,6 +30,17 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ScannerSessionService {
 
     private final SimpMessagingTemplate messagingTemplate;
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ScanEvent {
+        private int sequence;
+        private String code;
+        private String scanType;
+        private LocalDateTime timestamp;
+    }
 
     /*
       Cau truc luu tru thong tin mot phien ghep doi may quet.
@@ -49,14 +64,19 @@ public class ScannerSessionService {
         private String lastScanType;
         private LocalDateTime lastScannedAt;
         private int totalScannedCount;
+        @Builder.Default
+        private List<ScanEvent> recentScans = new CopyOnWriteArrayList<>();
     }
 
     /*
       Bang anh xa luu tru cac phien quet dang hoat dong trong bo nho may chu.
     */
     private final Map<String, ScannerSession> activeSessions = new ConcurrentHashMap<>();
+    private final Map<String, CopyOnWriteArrayList<DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>>>> sessionWaiters =
+            new ConcurrentHashMap<>();
 
-    private static final int DEFAULT_EXPIRY_MINUTES = 30;
+    private static final int DEFAULT_EXPIRY_MINUTES = 120;
+    private static final int MAX_RECENT_SCANS = 30;
 
     /*
       Tao moi mot phien quet cho tram quay tren laptop hoac may tinh ban.
@@ -120,6 +140,7 @@ public class ScannerSessionService {
         session.setStatus("CONNECTED");
         session.setPairedAt(now);
         session.setLastActivityAt(now);
+        session.setExpiresAt(now.plusMinutes(DEFAULT_EXPIRY_MINUTES));
 
         /* Ban su kien ghep doi thanh cong qua WebSocket STOMP */
         Map<String, Object> event = new LinkedHashMap<>();
@@ -131,6 +152,7 @@ public class ScannerSessionService {
         event.put("pairedAt", now.toString());
 
         broadcastSessionEvent(session.getSessionToken(), event);
+        notifyWaiters(session);
 
         log.info("Ghép đôi thành công: token={}, device={}", sessionToken, session.getDeviceName());
         return session;
@@ -154,11 +176,26 @@ public class ScannerSessionService {
         String trimmedCode = scanCode.trim();
         String detectedType = detectScanType(trimmedCode, scanType);
 
+        int nextSequence = session.getTotalScannedCount() + 1;
         session.setLastScannedCode(trimmedCode);
         session.setLastScanType(detectedType);
         session.setLastScannedAt(now);
         session.setLastActivityAt(now);
-        session.setTotalScannedCount(session.getTotalScannedCount() + 1);
+        session.setExpiresAt(now.plusMinutes(DEFAULT_EXPIRY_MINUTES));
+        session.setTotalScannedCount(nextSequence);
+
+        if (session.getRecentScans() == null) {
+            session.setRecentScans(new CopyOnWriteArrayList<>());
+        }
+        session.getRecentScans().add(ScanEvent.builder()
+                .sequence(nextSequence)
+                .code(trimmedCode)
+                .scanType(detectedType)
+                .timestamp(now)
+                .build());
+        while (session.getRecentScans().size() > MAX_RECENT_SCANS) {
+            session.getRecentScans().remove(0);
+        }
 
         /* Dong goi su kien du lieu quet truyen qua WebSocket */
         Map<String, Object> scanEvent = new LinkedHashMap<>();
@@ -171,6 +208,7 @@ public class ScannerSessionService {
         scanEvent.put("sequence", session.getTotalScannedCount());
 
         broadcastSessionEvent(session.getSessionToken(), scanEvent);
+        notifyWaiters(session);
 
         log.info("Nhận mã quét từ điện thoại: token={}, code={}, type={}", sessionToken, trimmedCode, detectedType);
         return scanEvent;
@@ -191,6 +229,7 @@ public class ScannerSessionService {
             event.put("status", "DISCONNECTED");
 
             broadcastSessionEvent(sessionToken, event);
+            notifyWaiters(session);
             log.info("Đã ngắt kết nối thiết bị khỏi phiên: {}", sessionToken);
         }
     }
@@ -201,11 +240,87 @@ public class ScannerSessionService {
     public void closeSession(String sessionToken) {
         ScannerSession session = activeSessions.remove(sessionToken);
         if (session != null) {
+            session.setStatus("DISCONNECTED");
             Map<String, Object> event = new LinkedHashMap<>();
             event.put("event", "SESSION_CLOSED");
             event.put("sessionToken", sessionToken);
             broadcastSessionEvent(sessionToken, event);
+            notifyWaiters(session);
+            sessionWaiters.remove(sessionToken);
             log.info("Đã đóng phiên quét: {}", sessionToken);
+        }
+    }
+
+    /*
+      Long-polling: giu ket noi cho toi da timeoutMs va tra ve ngay lap tuc khi co ma quet moi hoac doi trang thai.
+    */
+    public DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>> waitForUpdate(
+            String sessionToken,
+            int afterCount,
+            String lastStatus,
+            long timeoutMs) {
+        long clampedTimeout = Math.max(1000L, Math.min(25000L, timeoutMs));
+        ScannerSession session = getSession(sessionToken);
+
+        DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>> result = new DeferredResult<>(clampedTimeout);
+        if (hasSessionUpdate(session, afterCount, lastStatus)) {
+            result.setResult(ResponseEntity.ok(ApiResponse.success("Thông tin phiên quét", session)));
+            return result;
+        }
+
+        String key = session.getSessionToken();
+        CopyOnWriteArrayList<DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>>> waiters =
+                sessionWaiters.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>());
+
+        Runnable cleanup = () -> {
+            CopyOnWriteArrayList<DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>>> list =
+                    sessionWaiters.get(key);
+            if (list != null) {
+                list.remove(result);
+            }
+        };
+
+        result.onCompletion(cleanup);
+        result.onError(ex -> cleanup.run());
+        result.onTimeout(() -> {
+            cleanup.run();
+            if (!result.isSetOrExpired()) {
+                result.setResult(ResponseEntity.ok(ApiResponse.success("Thông tin phiên quét", session)));
+            }
+        });
+
+        waiters.add(result);
+        if (hasSessionUpdate(session, afterCount, lastStatus) && !result.isSetOrExpired()) {
+            cleanup.run();
+            result.setResult(ResponseEntity.ok(ApiResponse.success("Thông tin phiên quét", session)));
+        }
+        return result;
+    }
+
+    private boolean hasSessionUpdate(ScannerSession session, int afterCount, String lastStatus) {
+        if (session.getTotalScannedCount() > afterCount) {
+            return true;
+        }
+        return lastStatus != null
+                && !lastStatus.isBlank()
+                && !lastStatus.equalsIgnoreCase(session.getStatus());
+    }
+
+    private void notifyWaiters(ScannerSession session) {
+        if (session == null || session.getSessionToken() == null) {
+            return;
+        }
+        CopyOnWriteArrayList<DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>>> waiters =
+                sessionWaiters.remove(session.getSessionToken());
+        if (waiters == null || waiters.isEmpty()) {
+            return;
+        }
+        ResponseEntity<ApiResponse<ScannerSession>> response =
+                ResponseEntity.ok(ApiResponse.success("Cập nhật phiên quét", session));
+        for (DeferredResult<ResponseEntity<ApiResponse<ScannerSession>>> waiter : waiters) {
+            if (!waiter.isSetOrExpired()) {
+                waiter.setResult(response);
+            }
         }
     }
 

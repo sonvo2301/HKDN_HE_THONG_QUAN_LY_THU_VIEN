@@ -142,8 +142,14 @@ const orderApi = {
     Lay thong tin chi tiet mot don muon theo id hoac ma don.
   */
   async getById(id) {
-    const list = await this.getAll({ search: String(id) })
-    const found = list.find((item) => String(item.id) === String(id) || item.orderCode === id)
+    const rawKey = String(id || '').trim()
+    const upperKey = rawKey.toUpperCase()
+    const list = await this.getAll({ search: rawKey })
+    const found = list.find(
+      (item) =>
+        String(item.id) === rawKey ||
+        item.orderCode?.toUpperCase() === upperKey
+    )
     if (!found) {
       throw new Error('Không tìm thấy đơn mượn')
     }
