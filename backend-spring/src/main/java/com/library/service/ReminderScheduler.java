@@ -41,6 +41,7 @@ public class ReminderScheduler {
     private final BorrowOrderRepository borrowOrderRepository;
     private final BorrowDetailRepository borrowDetailRepository;
     private final BookService bookService;
+    private final ReturnService returnService;
 
     @Value("${library.schedule.days-before:1}")
     private int daysBeforeDue;
@@ -52,11 +53,13 @@ public class ReminderScheduler {
             EmailService emailService,
             BorrowOrderRepository borrowOrderRepository,
             BorrowDetailRepository borrowDetailRepository,
-            BookService bookService) {
+            BookService bookService,
+            ReturnService returnService) {
         this.emailService = emailService;
         this.borrowOrderRepository = borrowOrderRepository;
         this.borrowDetailRepository = borrowDetailRepository;
         this.bookService = bookService;
+        this.returnService = returnService;
     }
 
     /*
@@ -88,9 +91,10 @@ public class ReminderScheduler {
 
         int overdueCount = processOverdueBooks(today);
         int cancelledOrdersCount = cancelExpiredReadyOrders(today);
+        int cancelledReturnsCount = returnService.autoCancelExpiredReturnTickets();
 
-        log.info("Hoan tat quet qua han: {} cuon sach qua han da xu ly, {} don qua 48h da tu dong huy.",
-                overdueCount, cancelledOrdersCount);
+        log.info("Hoan tat quet qua han: {} cuon sach qua han da xu ly, {} don qua 48h da tu dong huy, {} phieu hen tra het han da tu dong huy.",
+                overdueCount, cancelledOrdersCount, cancelledReturnsCount);
     }
 
     /*
@@ -264,13 +268,30 @@ public class ReminderScheduler {
     }
 
     /*
+      Cron job tu dong huy cac phieu hen tra sach da qua ngay hen nhung chua hoan tat tra vao 00:01 moi ngay.
+    */
+    @Scheduled(cron = "${library.schedule.return-expiry-cron:0 1 0 * * ?}")
+    @Transactional
+    public void scheduleDailyExpiredReturnCancellation() {
+        try {
+            int cancelledReturns = returnService.autoCancelExpiredReturnTickets();
+            if (cancelledReturns > 0) {
+                log.info("Da tu dong huy {} phieu hen tra qua ngay hen ma chua tra sach.", cancelledReturns);
+            }
+        } catch (Exception ex) {
+            log.error("Loi khi tu dong huy phieu hen tra qua han: {}", ex.getMessage());
+        }
+    }
+
+    /*
       Kiem tra dinh ky moi 5 phut cac sach da dong phat nhung het 24h an han ma chua gia han / tra sach
-      de chuyen ngay sang OVERDUE va tiep tuc khoa muon/gia han.
+      de chuyen ngay sang OVERDUE va tiep tuc khoa muon/gia han, dong thoi huy cac phieu hen tra da qua ngay hen.
     */
     @Scheduled(fixedDelayString = "${library.schedule.grace-check-ms:300000}")
     @Transactional
     public void checkExpiredOverdueGraceWindows() {
         try {
+            returnService.autoCancelExpiredReturnTickets();
             LocalDateTime now = LocalDateTime.now();
             LocalDate today = now.toLocalDate();
             List<BorrowDetail> expiredGrace = borrowDetailRepository.findExpiredOverdueGraceDetails(

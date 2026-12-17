@@ -9,6 +9,7 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Thực thể ReturnDetail - Đại diện cho bảng 'return_details' trong CSDL SQL Server (SSMS)
@@ -47,12 +48,26 @@ public class ReturnDetail {
     @Builder.Default
     private BookCondition bookCondition = BookCondition.NORMAL;
 
+    @Column(name = "book_conditions", length = 120)
+    private String bookConditions;
+
     @Column(name = "damage_fee", precision = 12, scale = 2)
     @Builder.Default
     private BigDecimal damageFee = BigDecimal.ZERO;
 
     @Column(name = "note", columnDefinition = "NVARCHAR(500)")
     private String note;
+
+    @Transient
+    private Integer overdueDays;
+
+    @Transient
+    private BigDecimal lateFee;
+
+    @Transient
+    public List<BookCondition> getBookConditionList() {
+        return BookCondition.parseStorageString(this.bookConditions, this.bookCondition);
+    }
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

@@ -27,6 +27,12 @@ import scanApi from '../services/scanApi'
 import orderApi from '../services/orderApi'
 import socketClient from '../services/socketClient'
 import { BORROW_CONDITION_OPTIONS } from '../utils/bookCondition'
+import {
+  clearStoredScannerSession,
+  getStoredScannerSession,
+  parseAdminQrScan,
+  saveStoredScannerSession
+} from '../utils/qrScanParser'
 import Html5QrScanner from '../components/scanner/Html5QrScanner'
 import ManualSearchModal from '../components/scanner/ManualSearchModal'
 import PairingQrModal from '../components/scanner/PairingQrModal'
@@ -59,7 +65,7 @@ export default function ScanStationPage() {
   const [cameraActive, setCameraActive] = useState(true)
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
   const [isManualModalOpen, setIsManualModalOpen] = useState(false)
-  const [pairedDevice, setPairedDevice] = useState(null)
+  const [pairedDevice, setPairedDevice] = useState(() => getStoredScannerSession())
   const [toastMessage, setToastMessage] = useState(null)
   const lastSyncedScanCountRef = useRef(0)
   const processCodeRef = useRef(null)
@@ -103,11 +109,13 @@ export default function ScanStationPage() {
   useEffect(() => {
     const unsubscribe = socketClient.subscribe('/topic/scan-station', (event) => {
       if (event?.event === 'DEVICE_PAIRED') {
+        saveStoredScannerSession(event)
         setPairedDevice(event)
         showToast(`Đã ghép đôi với điện thoại: ${event.deviceName}`, 'success')
       } else if (event?.event === 'SCAN_DATA_RECEIVED' && event?.code) {
         handleProcessScannedCode(event.code, event.scanType)
       } else if (event?.event === 'DEVICE_DISCONNECTED') {
+        clearStoredScannerSession()
         setPairedDevice(null)
         showToast('Điện thoại đã ngắt kết nối', 'info')
       }
@@ -142,6 +150,7 @@ export default function ScanStationPage() {
       try {
         const session = await scanApi.getSession(token)
         if (session?.status === 'DISCONNECTED' || session?.status === 'EXPIRED') {
+          clearStoredScannerSession()
           setPairedDevice(null)
           return
         }
@@ -166,13 +175,20 @@ export default function ScanStationPage() {
     const rawCode = scannedCode.trim()
 
     /* Trich xuat ma don / ma phieu tu chuoi QR co cau truc (VD: RETURN|returnTicketId:RT-20261130-3049|...) */
+    const parsedQr = parseAdminQrScan(rawCode)
     let code = rawCode
     let detectedType = suggestedType || 'UNKNOWN'
     const returnMatch = rawCode.match(/(?:RT|RET|TK)-[A-Z0-9-]+/i)
     const borrowMatch = rawCode.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
     const legacyBorrowMatch = rawCode.match(/BORROW\|orderId:(\d+)/i)
 
-    if (returnMatch) {
+    if (parsedQr?.type === 'RETURN_TICKET') {
+      code = parsedQr.code
+      detectedType = 'RETURN_TICKET'
+    } else if (parsedQr?.type === 'BORROW_ORDER') {
+      code = parsedQr.code || rawCode
+      detectedType = 'BORROW_ORDER'
+    } else if (returnMatch) {
       code = returnMatch[0].toUpperCase()
       detectedType = 'RETURN_TICKET'
     } else if (borrowMatch) {
@@ -211,11 +227,11 @@ export default function ScanStationPage() {
     if (detectedType === 'BORROW_ORDER') {
       let matchedOrder = null
       try {
-        if (legacyBorrowMatch && !borrowMatch) {
-          const targetId = legacyBorrowMatch[1]
+        const legacyId = parsedQr?.orderId || (legacyBorrowMatch ? legacyBorrowMatch[1] : null)
+        if (legacyId && !parsedQr?.code && !borrowMatch) {
           const list = await orderApi.getAll()
           if (Array.isArray(list) && list.length > 0) {
-            matchedOrder = list.find((o) => String(o.id) === String(targetId)) || null
+            matchedOrder = list.find((o) => String(o.id) === String(legacyId)) || null
           }
         } else {
           const list = await orderApi.getAll({ search: code })
@@ -595,7 +611,18 @@ export default function ScanStationPage() {
 
           {cameraActive ? (
             <Html5QrScanner
-              onScanSuccess={(decodedText) => handleProcessScannedCode(decodedText)}
+              onScanSuccess={(decodedText) => {
+                const parsed = parseAdminQrScan(decodedText)
+                if (parsed) {
+                  socketClient.publishLocal('/topic/admin-qr-navigate', {
+                    event: 'NAVIGATE_QR_SCAN',
+                    code: decodedText,
+                    source: 'CAMERA'
+                  })
+                  return
+                }
+                handleProcessScannedCode(decodedText)
+              }}
             />
           ) : (
             <div className="empty-state" style={{ minHeight: '260px' }}>
