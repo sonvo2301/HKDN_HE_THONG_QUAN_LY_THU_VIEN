@@ -53,39 +53,41 @@ const statsApi = {
       }
 
       const totalPhysical = res.totalPhysicalBooks ?? res.totalCopies ?? res.totalBookTitles ?? 0
+      const totalTitles = res.totalBookTitles ?? 0
       const pendingCount = (res.newOrdersCount ?? 0) + (res.processingOrdersCount ?? 0)
-      const activeBorrows = res.activeBorrowedOrdersCount ?? res.borrowingItemsCount ?? 0
-      const overdueCount = res.overdueItemsCount ?? 0
+      const activeBorrowedBooks = res.borrowingItemsCount ?? 0
+      const overdueBooks = res.overdueItemsCount ?? 0
+      const scopeLabel = res.scopeCampus ? `Cơ sở ${res.scopeCampus}` : 'Toàn hệ thống'
 
       return {
         totalBooks: {
           value: Number(totalPhysical).toLocaleString('vi-VN'),
-          change: '+4,8%',
-          changeLabel: 'so với tháng trước'
+          change: `${Number(totalTitles).toLocaleString('vi-VN')} đầu sách`,
+          changeLabel: '· Nhấn để mở kho sách'
         },
         pendingOrders: {
           value: `${pendingCount} đơn`,
-          change: '+5 đơn',
-          changeLabel: 'cần gom sách gấp'
+          change: scopeLabel,
+          changeLabel: '· Nhấn để soạn sách'
         },
         activeBorrows: {
-          value: Number(activeBorrows).toLocaleString('vi-VN'),
-          change: '+12%',
-          changeLabel: 'tăng trưởng mượn'
+          value: `${Number(activeBorrowedBooks).toLocaleString('vi-VN')} cuốn`,
+          change: scopeLabel,
+          changeLabel: '· tổng sách đang mượn'
         },
         overdueOrders: {
-          value: `${overdueCount} đơn`,
-          change: '-2 đơn',
-          changeLabel: 'so với tuần trước'
+          value: `${Number(overdueBooks).toLocaleString('vi-VN')} cuốn`,
+          change: scopeLabel,
+          changeLabel: '· sách đang quá hạn'
         }
       }
     } catch (error) {
       console.error('Lỗi tải chỉ số tổng quan Dashboard:', error.message)
       return {
         totalBooks: { value: '0', change: '0 đầu sách', changeLabel: 'không có dữ liệu' },
-        pendingOrders: { value: '0 đơn', change: '0 mới', changeLabel: 'trong hệ thống' },
-        activeBorrows: { value: '0', change: '0 cuốn', changeLabel: 'đang lưu thông' },
-        overdueOrders: { value: '0 đơn', change: '0 biên lai', changeLabel: 'chưa thanh toán' }
+        pendingOrders: { value: '0 đơn', change: 'Chưa có dữ liệu', changeLabel: '' },
+        activeBorrows: { value: '0 cuốn', change: 'Chưa có dữ liệu', changeLabel: '' },
+        overdueOrders: { value: '0 cuốn', change: 'Chưa có dữ liệu', changeLabel: '' }
       }
     }
   },

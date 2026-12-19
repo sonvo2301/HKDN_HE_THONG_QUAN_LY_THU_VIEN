@@ -129,6 +129,23 @@ export default function UserManagementPage() {
     }
   }
 
+  /* Cap nhat co so truc cho tai khoan Thu thu */
+  async function handleUpdateLibrarianCampus(user, nextCampus) {
+    if (!user || user.role !== 'LIBRARIAN') return
+    setUpdatingUserId(user.id)
+    try {
+      await adminApi.updateLibrarian(user.id, { campus: nextCampus })
+      showToast(`Đã phân công "${user.fullName}" sang ${nextCampus}`)
+      setSelectedUser((prev) => (prev && prev.id === user.id ? { ...prev, campus: nextCampus } : prev))
+      fetchUsers()
+    } catch (err) {
+      const msg = err?.response?.data?.message || err.message || 'Lỗi cập nhật cơ sở thủ thư'
+      showToast(`Không thể cập nhật cơ sở: ${msg}`, 'error')
+    } finally {
+      setUpdatingUserId(null)
+    }
+  }
+
   function formatDate(dateStr) {
     if (!dateStr) return '—'
     return String(dateStr).slice(0, 10)
@@ -349,6 +366,7 @@ export default function UserManagementPage() {
                           }}
                         >
                           {roleLabel}
+                          {user.role === 'LIBRARIAN' ? ` · ${user.campus || 'CS1'}` : ''}
                         </span>
                       </td>
                       <td>
@@ -518,6 +536,22 @@ export default function UserManagementPage() {
                 <span style={{ color: '#64748b' }}>Vai trò:</span>
                 <strong>{ROLE_LABELS[selectedUser.role] || selectedUser.role}</strong>
               </div>
+              {selectedUser.role === 'LIBRARIAN' && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+                  <span style={{ color: '#64748b' }}>Cơ sở phụ trách:</span>
+                  <select
+                    className="date-input"
+                    style={{ padding: '4px 8px', fontSize: '12px', fontWeight: 600 }}
+                    disabled={updatingUserId === selectedUser.id}
+                    value={selectedUser.campus || 'CS1'}
+                    onChange={(e) => handleUpdateLibrarianCampus(selectedUser, e.target.value)}
+                  >
+                    <option value="CS1">Cơ sở 1 · Bình Thạnh (CS1)</option>
+                    <option value="CS2">Cơ sở 2 · Thủ Đức (CS2)</option>
+                    <option value="CS3">Cơ sở 3 · Quận 12 (CS3)</option>
+                  </select>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0' }}>
                 <span style={{ color: '#64748b' }}>Trạng thái:</span>
                 <strong style={{ color: selectedUser.status === 'LOCKED' ? '#dc2626' : '#15803d' }}>

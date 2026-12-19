@@ -19,6 +19,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +48,19 @@ public class DashboardService {
      */
     @Transactional(readOnly = true)
     public Map<String, Object> getDashboardOverview() {
+        return getDashboardOverview(null);
+    }
+
+    /**
+     * Tổng hợp toàn bộ chỉ số KPI theo cơ sở (nếu campus != null) hoặc toàn hệ thống (ADMIN).
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getDashboardOverview(String campus) {
+        String effectiveCampus = (campus != null && !campus.isBlank() && !"ALL".equalsIgnoreCase(campus.trim()))
+                ? CampusCode.resolveOrDefault(campus, null)
+                : null;
         Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("scopeCampus", effectiveCampus);
 
         // 1. Thống kê Kho sách
         long totalTitles = bookRepository.count();
@@ -69,13 +82,13 @@ public class DashboardService {
         stats.put("totalAdmins", userRepository.countByRole(Role.ADMIN));
         stats.put("lockedUsersCount", userRepository.countByStatus(UserStatus.LOCKED));
 
-        // 3. Thống kê Đơn mượn & Phiếu trả theo trạng thái
-        long newOrders = borrowOrderRepository.countByStatus(BorrowOrderStatus.NEW);
-        long processingOrders = borrowOrderRepository.countByStatus(BorrowOrderStatus.PROCESSING);
-        long readyOrders = borrowOrderRepository.countByStatus(BorrowOrderStatus.READY_FOR_PICKUP);
-        long borrowedOrders = borrowOrderRepository.countByStatus(BorrowOrderStatus.BORROWED);
-        long returnedOrders = borrowOrderRepository.countByStatus(BorrowOrderStatus.RETURNED);
-        long cancelledOrders = borrowOrderRepository.countByStatus(BorrowOrderStatus.CANCELLED);
+        // 3. Thống kê Đơn mượn & Phiếu trả theo trạng thái (lọc đúng theo cơ sở với Thủ thư)
+        long newOrders = borrowOrderRepository.countByStatusAndCampus(BorrowOrderStatus.NEW, effectiveCampus);
+        long processingOrders = borrowOrderRepository.countByStatusAndCampus(BorrowOrderStatus.PROCESSING, effectiveCampus);
+        long readyOrders = borrowOrderRepository.countByStatusAndCampus(BorrowOrderStatus.READY_FOR_PICKUP, effectiveCampus);
+        long borrowedOrders = borrowOrderRepository.countByStatusAndCampus(BorrowOrderStatus.BORROWED, effectiveCampus);
+        long returnedOrders = borrowOrderRepository.countByStatusAndCampus(BorrowOrderStatus.RETURNED, effectiveCampus);
+        long cancelledOrders = borrowOrderRepository.countByStatusAndCampus(BorrowOrderStatus.CANCELLED, effectiveCampus);
 
         stats.put("newOrdersCount", newOrders);
         stats.put("processingOrdersCount", processingOrders);
@@ -84,8 +97,19 @@ public class DashboardService {
         stats.put("returnedOrdersCount", returnedOrders);
         stats.put("cancelledOrdersCount", cancelledOrders);
 
-        stats.put("borrowingItemsCount", borrowDetailRepository.countByStatus(BorrowDetailStatus.BORROWING));
-        stats.put("overdueItemsCount", borrowDetailRepository.countByStatus(BorrowDetailStatus.OVERDUE));
+        long borrowingBooksCount = borrowDetailRepository.countActiveBorrowedBooksByCampus(
+                BorrowOrderStatus.BORROWED,
+                List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
+                effectiveCampus);
+        long overdueBooksCount = borrowDetailRepository.countOverdueBooksByCampus(
+                BorrowOrderStatus.BORROWED,
+                BorrowDetailStatus.OVERDUE,
+                BorrowDetailStatus.BORROWING,
+                LocalDate.now(),
+                effectiveCampus);
+
+        stats.put("borrowingItemsCount", borrowingBooksCount);
+        stats.put("overdueItemsCount", overdueBooksCount);
         stats.put("pendingReturnTicketsCount", returnTicketRepository.countByStatus(ReturnTicketStatus.PENDING_RETURN));
 
         // 4. Thống kê Tài chính Tiền phạt
@@ -334,12 +358,17 @@ public class DashboardService {
             throw new BadRequestException("Chức năng này dùng để tạo tài khoản Thủ thư (LIBRARIAN) hoặc Quản trị viên (ADMIN)");
         }
 
+        String resolvedCampus = (assignedRole == Role.LIBRARIAN)
+                ? CampusCode.resolveOrDefault(request.getCampus(), null)
+                : null;
+
         User librarian = User.builder()
                 .username(cleanUsername)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .fullName(request.getFullName().trim())
                 .email(cleanEmail)
                 .phone(request.getPhone() != null ? request.getPhone().trim() : null)
+                .campus(resolvedCampus)
                 .role(assignedRole)
                 .status(UserStatus.ACTIVE)
                 .build();
@@ -379,6 +408,14 @@ public class DashboardService {
 
         if (request.getStatus() != null) {
             librarian.setStatus(request.getStatus());
+        }
+
+        if (request.getCampus() != null && !request.getCampus().isBlank()) {
+            librarian.setCampus(
+                    librarian.getRole() == Role.LIBRARIAN
+                            ? CampusCode.resolveOrDefault(request.getCampus(), null)
+                            : null
+            );
         }
 
         if (request.getPassword() != null && !request.getPassword().isBlank()) {
@@ -532,6 +569,8 @@ public class DashboardService {
 
         private String phone;
 
+        private String campus;
+
         // Mặc định LIBRARIAN; ADMIN có thể chỉ định Role.ADMIN nếu cần tạo thêm Quản trị viên
         private Role role = Role.LIBRARIAN;
     }
@@ -544,6 +583,7 @@ public class DashboardService {
         private String email;
 
         private String phone;
+        private String campus;
         private UserStatus status;
         private String password;
     }

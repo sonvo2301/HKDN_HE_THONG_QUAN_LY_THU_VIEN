@@ -20,7 +20,7 @@ const navItems = [
   { to: '/returns', label: 'Luồng đơn trả', icon: RotateCcw },
   { to: '/scan-station', label: 'Trạm quét QR', icon: QrCode },
   { to: '/fines', label: 'Tiền phạt', icon: ReceiptText },
-  { to: '/users', label: 'Người dùng', icon: Users },
+  { to: '/users', label: 'Người dùng', icon: Users, adminOnly: true },
   { to: '/audit-logs', label: 'Nhật ký', icon: FileClock },
 ]
 
@@ -31,21 +31,27 @@ const navItems = [
 export default function Sidebar({ isOpen, onClose }) {
   const navigate = useNavigate()
 
-  let userInfo = { fullName: 'Linh Hoàng', role: 'Thủ thư' }
+  let userInfo = { fullName: 'Linh Hoàng', role: 'Thủ thư', rawRole: 'LIBRARIAN', campus: null }
   try {
     const raw = typeof window !== 'undefined' ? localStorage.getItem('user') : null
     if (raw) {
       const parsed = JSON.parse(raw)
       if (parsed?.fullName) {
+        const isAdmin = parsed.role === 'ADMIN'
+        const campus = !isAdmin ? (parsed.campus || 'CS1') : null
         userInfo = {
           fullName: parsed.fullName,
-          role: parsed.role === 'ADMIN' ? 'Quản trị viên' : 'Thủ thư'
+          role: isAdmin ? 'Quản trị viên (Toàn hệ thống)' : `Thủ thư · ${campus}`,
+          rawRole: parsed.role || 'LIBRARIAN',
+          campus
         }
       }
     }
   } catch {
     /* Su dung thong tin mac dinh */
   }
+
+  const visibleNavItems = navItems.filter((item) => !item.adminOnly || userInfo.rawRole === 'ADMIN')
 
   const initials = userInfo.fullName
     .split(' ')
@@ -71,7 +77,7 @@ export default function Sidebar({ isOpen, onClose }) {
 
       <nav className="sidebar__nav" aria-label="Điều hướng quản trị">
         <span className="sidebar__label">QUẢN LÝ</span>
-        {navItems.map(({ to, label, icon: Icon }) => (
+        {visibleNavItems.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} onClick={onClose} className={({ isActive }) => `nav-item ${isActive ? 'nav-item--active' : ''}`}>
             <Icon size={19} />
             <span>{label}</span>
