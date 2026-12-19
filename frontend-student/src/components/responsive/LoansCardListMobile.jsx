@@ -49,6 +49,24 @@ function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   return `${hours}g ${String(mins).padStart(2, '0')}p`;
 }
 
+function buildPendingReturnTicketMap(returnTickets) {
+  const map = new Map();
+  if (!Array.isArray(returnTickets)) return map;
+  for (const ticket of returnTickets) {
+    if (!ticket || !['PENDING_RETURN', 'PENDING_VERIFICATION'].includes(ticket.status)) {
+      continue;
+    }
+    const ids = Array.isArray(ticket.borrowDetailIds) ? ticket.borrowDetailIds : [];
+    for (const rawId of ids) {
+      const key = Number(rawId);
+      if (Number.isFinite(key) && !map.has(key)) {
+        map.set(key, ticket);
+      }
+    }
+  }
+  return map;
+}
+
 const MOBILE_RETURN_TIME_SLOTS = [
   { id: 'morning', value: '07:30 - 11:30', label: '07:30 - 11:30', startMinutes: 7 * 60 + 30, cs1Only: false },
   { id: 'afternoon', value: '14:00 - 16:30', label: '14:00 - 16:30', startMinutes: 14 * 60, cs1Only: false },
@@ -329,16 +347,12 @@ export default function LoansCardListMobile({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBookIds, setSelectedBookIds] = useState([]);
   const [returnModalBookIds, setReturnModalBookIds] = useState([]);
-  const [selectedDetailLoan, setSelectedDetailLoan] = useState(null);
+  const [selectedDetailLoanState, setSelectedDetailLoan] = useState(null);
+  const selectedDetailLoan = useMemo(() => {
+    if (!selectedDetailLoanState) return null;
+    return loans.find((item) => item.id === selectedDetailLoanState.id) || selectedDetailLoanState;
+  }, [loans, selectedDetailLoanState]);
   const [copiedBarcode, setCopiedBarcode] = useState(false);
-
-  useEffect(() => {
-    if (!selectedDetailLoan) return;
-    const latest = loans.find((item) => item.id === selectedDetailLoan.id);
-    if (latest && latest !== selectedDetailLoan) {
-      setSelectedDetailLoan(latest);
-    }
-  }, [loans, selectedDetailLoan]);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [confirmDeleteLoanId, setConfirmDeleteLoanId] = useState(null);
@@ -1110,22 +1124,7 @@ export default function LoansCardListMobile({
     });
   };
 
-  const pendingReturnTicketByDetailId = useMemo(() => {
-    const map = new Map();
-    (Array.isArray(returnTickets) ? returnTickets : []).forEach((ticket) => {
-      if (!ticket || !['PENDING_RETURN', 'PENDING_VERIFICATION'].includes(ticket.status)) {
-        return;
-      }
-      const ids = Array.isArray(ticket.borrowDetailIds) ? ticket.borrowDetailIds : [];
-      ids.forEach((rawId) => {
-        const key = Number(rawId);
-        if (Number.isFinite(key) && !map.has(key)) {
-          map.set(key, ticket);
-        }
-      });
-    });
-    return map;
-  }, [returnTickets]);
+  const pendingReturnTicketByDetailId = buildPendingReturnTicketMap(returnTickets);
 
   const allActiveBorrowedLoans = useMemo(() => {
     return loans
