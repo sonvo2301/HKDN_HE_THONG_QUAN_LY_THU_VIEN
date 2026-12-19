@@ -13,11 +13,12 @@ import com.library.enums.BorrowOrderStatus;
 import com.library.enums.CampusCode;
 import com.library.enums.FineStatus;
 import com.library.enums.PaymentMethod;
+import com.library.enums.ReturnTicketStatus;
 import com.library.enums.Role;
 import com.library.repository.BorrowDetailRepository;
 import com.library.repository.BorrowOrderRepository;
 import com.library.repository.FineRepository;
-import com.library.util.EmailTemplateHelper;
+import com.library.repository.ReturnDetailRepository;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -56,6 +57,7 @@ public class BorrowService {
     private final BorrowOrderRepository borrowOrderRepository;
     private final BorrowDetailRepository borrowDetailRepository;
     private final FineRepository fineRepository;
+    private final ReturnDetailRepository returnDetailRepository;
     private final BookService bookService;
     private final QrService qrService;
     private final EmailService emailService;
@@ -378,6 +380,12 @@ public class BorrowService {
             throw new BadRequestException("Chỉ có thể gia hạn sách thuộc đơn đã bàn giao (Đang mượn)");
         }
 
+        if (returnDetailRepository.existsByBorrowDetailIdAndReturnTicketStatus(
+                detail.getId(), ReturnTicketStatus.PENDING_RETURN)) {
+            throw new BadRequestException(
+                    "Cuốn sách này đang nằm trong một phiếu hẹn trả chờ quét. Vui lòng hủy phiếu hẹn trả trước nếu muốn gia hạn");
+        }
+
         if (fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID)) {
             throw new BadRequestException(
                     "Bạn đang có khoản phạt chưa thanh toán. Toàn bộ tính năng gia hạn bị khóa cho tới khi hoàn tất đóng phạt");
@@ -466,8 +474,11 @@ public class BorrowService {
                     boolean graceActive = isBorrowedOrder && bd.isOverdueByDate(today) && bd.isOverdueGraceActive(now);
                     boolean graceExpired = isBorrowedOrder && bd.isOverdueByDate(today) && bd.isOverdueGraceExpired(now);
                     boolean activelyOverdue = unpaidOverdueDays > 0;
+                    boolean hasPendingReturnTicket = returnDetailRepository.existsByBorrowDetailIdAndReturnTicketStatus(
+                            bd.getId(), ReturnTicketStatus.PENDING_RETURN);
                     boolean canRenew = isBorrowedOrder
                             && !isBlockedByOverdue
+                            && !hasPendingReturnTicket
                             && bd.getRenewalCount() < MAX_RENEWAL_COUNT
                             && ((bd.getStatus() == BorrowDetailStatus.BORROWING && !bd.isOverdueByDate(today))
                                     || graceActive);
@@ -488,9 +499,11 @@ public class BorrowService {
                     item.put("canRenew", canRenew);
                     item.put("status", bd.getStatus().name());
                     item.put("borrowCondition", bd.getBorrowCondition().name());
+                    item.put("borrowConditions", bd.getBorrowConditionList().stream().map(Enum::name).toList());
                     item.put("borrowConditionNote", bd.getBorrowConditionNote());
                     item.put("unpaidOverdueDays", unpaidOverdueDays);
                     item.put("fineAmount", unpaidFine);
+                    item.put("finePaidUntilDate", bd.getFinePaidUntilDate());
                     item.put("overdueFinePaidAt", bd.getOverdueFinePaidAt());
                     item.put("overdueGraceUntil", bd.getOverdueGraceUntil());
                     item.put("overdueGraceActive", graceActive);
@@ -514,9 +527,8 @@ public class BorrowService {
         for (BorrowOrder order : orders) {
             initializeOrderAssociations(order);
             BorrowOrderStatus status = order.getStatus();
-            if (status == BorrowOrderStatus.NEW
-                    || status == BorrowOrderStatus.PROCESSING
-                    || status == BorrowOrderStatus.READY_FOR_PICKUP) {
+            if (status != BorrowOrderStatus.RETURNED
+                    && status != BorrowOrderStatus.CANCELLED) {
                 try {
                     List<String> titles = order.getBorrowDetails() != null
                             ? order.getBorrowDetails().stream()
@@ -575,8 +587,24 @@ public class BorrowService {
      */
     @Transactional(readOnly = true)
     public Page<BorrowOrder> getAllBorrowOrders(String keyword, BorrowOrderStatus status, int page, int size) {
+        return getAllBorrowOrders(keyword, status, null, page, size);
+    }
+
+    /**
+     * Tìm kiếm và lọc danh sách đơn mượn (có lọc theo cơ sở đối với Thủ thư cơ sở)
+     */
+    @Transactional(readOnly = true)
+    public Page<BorrowOrder> getAllBorrowOrders(
+            String keyword,
+            BorrowOrderStatus status,
+            String campus,
+            int page,
+            int size) {
+        String normalizedCampus = (campus != null && !campus.isBlank() && !"ALL".equalsIgnoreCase(campus.trim()))
+                ? CampusCode.resolveOrDefault(campus, null)
+                : null;
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, pageable);
+        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, normalizedCampus, pageable);
         orders.getContent().forEach(order -> {
             if (order.getUser() != null) {
                 order.getUser().getFullName();
@@ -590,6 +618,51 @@ public class BorrowService {
             }
         });
         return orders;
+    }
+
+    /**
+     * Tra cứu đơn mượn theo mã đơn hoặc ID khi quét QR.
+     * Nếu tài khoản là LIBRARIAN và đơn thuộc cơ sở khác -> chỉ trả về thông báo sai cơ sở,
+     * KHÔNG trả về danh sách sách trong đơn.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> lookupOrderForStaff(String codeOrId, User currentUser) {
+        if (codeOrId == null || codeOrId.isBlank()) {
+            throw new BadRequestException("Mã đơn mượn không được để trống");
+        }
+        String clean = codeOrId.trim();
+        Optional<BorrowOrder> foundOpt = borrowOrderRepository.findByOrderCode(clean.toUpperCase());
+        if (foundOpt.isEmpty() && clean.matches("\\d+")) {
+            foundOpt = borrowOrderRepository.findById(Long.parseLong(clean));
+        }
+        BorrowOrder order = foundOpt
+                .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "orderCode", clean));
+
+        String orderCampus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
+        if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+            String librarianCampus = CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+            if (!librarianCampus.equalsIgnoreCase(orderCampus)) {
+                Map<String, Object> mismatch = new LinkedHashMap<>();
+                mismatch.put("campusMismatch", true);
+                mismatch.put("orderCode", order.getOrderCode());
+                mismatch.put("orderCampus", orderCampus);
+                mismatch.put("orderCampusLabel", CampusCode.getFullAddress(orderCampus));
+                mismatch.put("librarianCampus", librarianCampus);
+                mismatch.put("librarianCampusLabel", CampusCode.getFullAddress(librarianCampus));
+                mismatch.put("message", String.format(
+                        "Sai cơ sở! Tài khoản của bạn thuộc %s, nhưng đơn mượn %s thuộc %s.",
+                        CampusCode.getFullAddress(librarianCampus),
+                        order.getOrderCode(),
+                        CampusCode.getFullAddress(orderCampus)));
+                return mismatch;
+            }
+        }
+
+        initializeOrderAssociations(order);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("campusMismatch", false);
+        result.put("order", order);
+        return result;
     }
 
     /**
@@ -797,11 +870,33 @@ public class BorrowService {
         for (BorrowDetail detail : order.getBorrowDetails()) {
             BorrowConditionItem req = itemMap.get(detail.getId());
             if (req != null) {
-                BookCondition cond = (req.getBorrowCondition() != null) ? req.getBorrowCondition() : BookCondition.NORMAL;
-                if (cond == BookCondition.LOST) {
+                List<BookCondition> rawList;
+                if (req.getBorrowConditions() != null && !req.getBorrowConditions().isEmpty()) {
+                    rawList = req.getBorrowConditions();
+                } else if (req.getBorrowCondition() != null) {
+                    rawList = List.of(req.getBorrowCondition());
+                } else {
+                    rawList = List.of(BookCondition.NORMAL);
+                }
+
+                List<BookCondition> selected = rawList.stream()
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .sorted(Comparator.comparingInt(BookCondition::getSeverityRank))
+                        .toList();
+                if (selected.isEmpty()) {
+                    selected = List.of(BookCondition.NORMAL);
+                }
+                if (selected.contains(BookCondition.LOST)) {
                     throw new BadRequestException("Không thể xác nhận tình trạng 'Mất sách' lúc cho mượn");
                 }
-                detail.setBorrowCondition(cond);
+                if (selected.contains(BookCondition.NORMAL) && selected.size() > 1) {
+                    throw new BadRequestException(
+                            "Không thể chọn đồng thời 'Nguyên vẹn, tốt' và các lỗi hư hại lúc cho mượn");
+                }
+
+                detail.setBorrowCondition(BookCondition.getHighestSeverity(selected));
+                detail.setBorrowConditions(BookCondition.toStorageString(selected));
                 String trimmedNote = req.getBorrowConditionNote() != null ? req.getBorrowConditionNote().trim() : null;
                 detail.setBorrowConditionNote(trimmedNote != null && trimmedNote.isEmpty() ? null : trimmedNote);
             }
@@ -818,6 +913,7 @@ public class BorrowService {
     public static class BorrowConditionItem {
         private Long borrowDetailId;
         private BookCondition borrowCondition;
+        private List<BookCondition> borrowConditions;
         private String borrowConditionNote;
     }
 }

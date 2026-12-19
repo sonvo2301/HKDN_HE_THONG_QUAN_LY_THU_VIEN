@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
@@ -87,6 +88,10 @@ public class ReturnService {
         if (scheduledReturnDate.isBefore(today)) {
             throw new BadRequestException("Ngày hẹn trả sách không được nhỏ hơn ngày hiện tại");
         }
+
+        autoCancelExpiredReturnTickets();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate effectiveEvalDate = resolveReturnEvalDate(scheduledReturnDate, today);
 
         String ticketCode = generateTicketCode();
         ReturnTicket ticket = ReturnTicket.builder()
@@ -170,6 +175,8 @@ public class ReturnService {
                     .build();
             ticket.addDetail(returnDetail);
 
+            int unpaidDays = borrowDetail.calculateUnpaidOverdueDaysForDate(effectiveEvalDate, now);
+            BigDecimal lateFee = LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(unpaidDays));
             bookTitles.add(borrowDetail.getBook().getTitle());
             Map<String, Object> bookInfo = new LinkedHashMap<>();
             bookInfo.put("borrowDetailId", borrowDetail.getId());
@@ -177,6 +184,8 @@ public class ReturnService {
             bookInfo.put("title", borrowDetail.getBook().getTitle());
             bookInfo.put("pickupCampus", originCampus);
             bookInfo.put("dueDate", borrowDetail.getDueDate() != null ? borrowDetail.getDueDate().toString() : "");
+            bookInfo.put("overdueDays", unpaidDays);
+            bookInfo.put("lateFee", lateFee);
             booksInfo.add(bookInfo);
         }
 
@@ -193,6 +202,7 @@ public class ReturnService {
         ticket.setReturnCampus(enforcedCampus);
 
         ReturnTicket savedTicket = returnTicketRepository.save(ticket);
+        populateTicketFineSummary(savedTicket);
 
         // 7. Sinh mã QR Base64 cho phiếu hẹn trả (fallback sang ticketCode ngắn gọn nếu
         // lỗi)
@@ -218,6 +228,10 @@ public class ReturnService {
         responseData.put("status", savedTicket.getStatus().name());
         responseData.put("qrCodeBase64", qrBase64);
         responseData.put("books", booksInfo);
+        responseData.put("ticketLateFee", savedTicket.getTicketLateFee());
+        responseData.put("accountFineAmount", savedTicket.getAccountFineAmount());
+        responseData.put("accountFineItems", savedTicket.getAccountFineItems());
+        responseData.put("totalPayableAmount", savedTicket.getTotalPayableAmount());
 
         messagingTemplate.convertAndSend("/topic/orders", Map.of(
                 "event", "NEW_RETURN_TICKET",
@@ -265,10 +279,37 @@ public class ReturnService {
             String librarianNote,
             String paymentMethod,
             String stationCampus) {
+        return completeReturnTicket(ticketId, items, librarianNote, paymentMethod, stationCampus, null, null, null);
+    }
+
+    /**
+     * Thủ thư đối soát tình trạng sách vật lý tại quầy (kiểm tra đúng cơ sở trả),
+     * hoàn tất nhận trả & cộng kho đúng cơ sở, hỗ trợ chọn lọc các khoản nợ phạt
+     * tài khoản cần thu gộp
+     */
+    @Transactional
+    public Map<String, Object> completeReturnTicket(
+            Long ticketId,
+            List<ReturnItemInspection> items,
+            String librarianNote,
+            String paymentMethod,
+            String stationCampus,
+            Boolean includeAccountFines,
+            List<Long> settledFineIds,
+            List<Long> settledBorrowDetailIds) {
+        autoCancelExpiredReturnTickets();
+
         ReturnTicket ticket = returnTicketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu hẹn trả", "id", ticketId));
 
         if (ticket.getStatus() != ReturnTicketStatus.PENDING_RETURN) {
+            if (ticket.getStatus() == ReturnTicketStatus.CANCELLED
+                    && ticket.getScheduledReturnDate() != null
+                    && ticket.getScheduledReturnDate().isBefore(LocalDate.now())) {
+                throw new BadRequestException("Phiếu hẹn trả " + ticket.getTicketCode()
+                        + " đã quá ngày hẹn (" + ticket.getScheduledReturnDate()
+                        + ") và đã tự động hủy. Vui lòng tạo phiếu hẹn trả mới");
+            }
             throw new BadRequestException("Phiếu trả này đã được hoàn tất hoặc đã hủy trước đó");
         }
 
@@ -315,6 +356,20 @@ public class ReturnService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        LocalDate evalDate = resolveReturnEvalDate(ticket.getScheduledReturnDate(), now.toLocalDate());
+        Set<Long> ticketDetailIds = ticket.getReturnDetails() != null
+                ? ticket.getReturnDetails().stream()
+                        .map(ReturnDetail::getBorrowDetail)
+                        .filter(Objects::nonNull)
+                        .map(BorrowDetail::getId)
+                        .collect(java.util.stream.Collectors.toSet())
+                : Set.of();
+        AccountFineSnapshot rawAccountSnapshot = ticket.getUser() != null
+                ? computeAccountPendingFines(ticket.getUser().getId(), ticketDetailIds, now, evalDate)
+                : AccountFineSnapshot.empty();
+        AccountFineSnapshot accountSnapshot = filterAccountSnapshot(
+                rawAccountSnapshot, includeAccountFines, settledFineIds, settledBorrowDetailIds);
+
         int totalOverdueDays = 0;
         BigDecimal totalLateFee = BigDecimal.ZERO;
         BigDecimal totalDamageFee = BigDecimal.ZERO;
@@ -330,30 +385,27 @@ public class ReturnService {
                     bd.getBorrowOrder() != null ? bd.getBorrowOrder().getNote() : null);
 
             ReturnItemInspection inspection = inspectionMap.get(bd.getId());
-            BookCondition borrowCondition = bd.getBorrowCondition();
-            BookCondition condition = (inspection != null && inspection.getBookCondition() != null)
-                    ? inspection.getBookCondition()
-                    : borrowCondition;
-            if (condition.getSeverityRank() < borrowCondition.getSeverityRank()) {
-                throw new BadRequestException(String.format(
-                        "Tình trạng sách '%s' lúc trả không thể tốt hơn tình trạng ban đầu lúc mượn",
-                        book.getTitle()));
-            }
+            List<BookCondition> borrowConditions = bd.getBorrowConditionList();
+            List<BookCondition> selectedConditions = resolveAndValidateReturnConditions(
+                    borrowConditions, inspection, book.getTitle());
+            BookCondition condition = BookCondition.getHighestSeverity(selectedConditions);
             BigDecimal damageFee = (inspection != null && inspection.getDamageFee() != null)
                     ? inspection.getDamageFee()
-                    : BookCondition.calculateDefaultDamageFee(borrowCondition, condition);
+                    : BookCondition.calculateSetDiffDamageFee(borrowConditions, selectedConditions);
             if (damageFee.compareTo(BigDecimal.ZERO) < 0) {
                 throw new BadRequestException("Phụ thu hư hại không được âm");
             }
             String note = (inspection != null) ? inspection.getNote() : null;
 
             rd.setBookCondition(condition);
+            rd.setBookConditions(BookCondition.toStorageString(selectedConditions));
             rd.setDamageFee(damageFee);
             rd.setNote(note);
 
             // Tính số ngày quá hạn và tiền phạt trễ hạn (5.000đ/ngày), tự động trừ phần đã
-            // đóng phạt online trong hạn 24h
-            int overdueDays = bd.calculateUnpaidOverdueDays(now);
+            // đóng phạt online trong hạn 24h hoặc đã nằm trong biên lai UNPAID (có hư hại)
+            boolean coveredByExistingUnpaidFine = rawAccountSnapshot.getCoveredBorrowDetailIds().contains(bd.getId());
+            int overdueDays = coveredByExistingUnpaidFine ? 0 : bd.calculateUnpaidOverdueDaysForDate(evalDate, now);
             BigDecimal lateFee = LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(overdueDays));
 
             totalOverdueDays += overdueDays;
@@ -361,7 +413,7 @@ public class ReturnService {
             totalDamageFee = totalDamageFee.add(damageFee);
 
             // Cập nhật trạng thái chi tiết mượn & hoàn trả sách vào đúng kho cơ sở đã mượn
-            boolean isLost = (condition == BookCondition.LOST);
+            boolean isLost = selectedConditions.contains(BookCondition.LOST);
             bd.setStatus(isLost ? BorrowDetailStatus.LOST : BorrowDetailStatus.RETURNED);
             bd.setActualReturnDate(now);
             bd.setOverdueGraceUntil(null);
@@ -391,9 +443,11 @@ public class ReturnService {
             }
         }
 
-        // 4. Tự động phát hành biên lai phạt (Fine) nếu phát sinh phí trễ hạn hoặc hư
-        // hại/mất sách
-        BigDecimal grandTotalFine = totalLateFee.add(totalDamageFee);
+        // 4. Thu gộp toàn bộ phí phạt (phí phát sinh trên phiếu trả + công nợ phạt tài
+        // khoản)
+        BigDecimal ticketFineAmount = totalLateFee.add(totalDamageFee);
+        BigDecimal accountFineSettledAmount = accountSnapshot.getTotalAmount();
+        BigDecimal grandTotalFine = ticketFineAmount.add(accountFineSettledAmount);
         Fine createdFine = null;
         if (grandTotalFine.compareTo(BigDecimal.ZERO) > 0) {
             if (paymentMethod == null || paymentMethod.isBlank()
@@ -403,21 +457,129 @@ public class ReturnService {
                         "Vui lòng chọn hình thức thanh toán phí phạt: Tiền mặt (CASH) hoặc Chuyển khoản (TRANSFER)");
             }
             PaymentMethod resolvedMethod = PaymentMethod.valueOf(paymentMethod.trim().toUpperCase());
+            Set<String> reservedCodes = new HashSet<>();
 
-            Fine fine = Fine.builder()
-                    .fineCode(generateFineCode())
-                    .user(ticket.getUser())
-                    .returnTicket(ticket)
-                    .overdueDays(totalOverdueDays)
-                    .lateFee(totalLateFee)
-                    .damageFee(totalDamageFee)
-                    .totalAmount(grandTotalFine)
-                    .status(FineStatus.PAID)
-                    .paymentMethod(resolvedMethod)
-                    .paymentDate(now)
-                    .note("Phát sinh khi đối soát phiếu trả " + ticket.getTicketCode())
-                    .build();
-            createdFine = fineRepository.save(fine);
+            BigDecimal settledMergedLateTotal = BigDecimal.ZERO;
+            int settledMergedDaysTotal = 0;
+            for (Fine mergedFine : rawAccountSnapshot.getMergedInTicketUnpaidFines()) {
+                BorrowDetail mBd = mergedFine.getBorrowDetail();
+                int mDays = (mBd != null)
+                        ? mBd.calculateUnpaidOverdueDaysForDate(evalDate, now)
+                        : Objects.requireNonNullElse(mergedFine.getOverdueDays(), 0);
+                BigDecimal mLate = LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(Math.max(0, mDays)));
+                mergedFine.setOverdueDays(Math.max(0, mDays));
+                mergedFine.setLateFee(mLate);
+                mergedFine.setDamageFee(BigDecimal.ZERO);
+                mergedFine.setTotalAmount(mLate);
+                mergedFine.setStatus(FineStatus.PAID);
+                mergedFine.setPaymentMethod(resolvedMethod);
+                mergedFine.setPaymentDate(now);
+                mergedFine.setReturnTicket(ticket);
+                mergedFine.setNote("Phát sinh khi đối soát phiếu trả " + ticket.getTicketCode());
+                Fine savedMerged = fineRepository.save(mergedFine);
+                if (createdFine == null) {
+                    createdFine = savedMerged;
+                }
+                settledMergedLateTotal = settledMergedLateTotal.add(mLate);
+                settledMergedDaysTotal += Math.max(0, mDays);
+            }
+
+            BigDecimal remainingLateToCreate = totalLateFee.subtract(settledMergedLateTotal).max(BigDecimal.ZERO);
+            BigDecimal remainingTicketAmountToCreate = remainingLateToCreate.add(totalDamageFee);
+            int remainingDaysToCreate = Math.max(0, totalOverdueDays - settledMergedDaysTotal);
+
+            if (remainingTicketAmountToCreate.compareTo(BigDecimal.ZERO) > 0) {
+                Fine fine = Fine.builder()
+                        .fineCode(generateUniqueFineCode(reservedCodes))
+                        .user(ticket.getUser())
+                        .returnTicket(ticket)
+                        .overdueDays(remainingDaysToCreate)
+                        .lateFee(remainingLateToCreate)
+                        .damageFee(totalDamageFee)
+                        .totalAmount(remainingTicketAmountToCreate)
+                        .status(FineStatus.PAID)
+                        .paymentMethod(resolvedMethod)
+                        .paymentDate(now)
+                        .note("Phát sinh khi đối soát phiếu trả " + ticket.getTicketCode())
+                        .build();
+                createdFine = fineRepository.save(fine);
+            }
+
+            // 4a. Gạch nợ các biên lai Fine đang UNPAID của sinh viên
+            for (Fine unpaidFine : accountSnapshot.getUnpaidFines()) {
+                Integer resolvedDays = accountSnapshot.getUnpaidFineResolvedDays() != null
+                        ? accountSnapshot.getUnpaidFineResolvedDays().get(unpaidFine.getId())
+                        : null;
+                BigDecimal resolvedLate = accountSnapshot.getUnpaidFineResolvedLateFees() != null
+                        ? accountSnapshot.getUnpaidFineResolvedLateFees().get(unpaidFine.getId())
+                        : null;
+                if (resolvedDays != null && resolvedLate != null) {
+                    BigDecimal dmg = Objects.requireNonNullElse(unpaidFine.getDamageFee(), BigDecimal.ZERO);
+                    unpaidFine.setOverdueDays(resolvedDays);
+                    unpaidFine.setLateFee(resolvedLate);
+                    unpaidFine.setTotalAmount(resolvedLate.add(dmg));
+                }
+                unpaidFine.setStatus(FineStatus.PAID);
+                unpaidFine.setPaymentMethod(resolvedMethod);
+                unpaidFine.setPaymentDate(now);
+                if (unpaidFine.getReturnTicket() == null) {
+                    unpaidFine.setReturnTicket(ticket);
+                }
+                String oldNote = unpaidFine.getNote() != null ? unpaidFine.getNote().trim() : "";
+                String suffix = "Thu gộp cùng phiếu trả " + ticket.getTicketCode();
+                unpaidFine.setNote(oldNote.isEmpty() ? suffix : oldNote + " | " + suffix);
+                fineRepository.save(unpaidFine);
+
+                BorrowDetail linkedBd = unpaidFine.getBorrowDetail();
+                if (linkedBd != null
+                        && !ticketDetailIds.contains(linkedBd.getId())
+                        && (linkedBd.getStatus() == BorrowDetailStatus.BORROWING
+                                || linkedBd.getStatus() == BorrowDetailStatus.OVERDUE)
+                        && linkedBd.getDueDate() != null
+                        && linkedBd.getDueDate().isBefore(evalDate)) {
+                    linkedBd.setOverdueFinePaidAt(now);
+                    linkedBd.setOverdueGraceUntil(now.plusHours(24));
+                    linkedBd.setFinePaidUntilDate(evalDate);
+                    if (linkedBd.getStatus() == BorrowDetailStatus.BORROWING) {
+                        linkedBd.setStatus(BorrowDetailStatus.OVERDUE);
+                    }
+                    borrowDetailRepository.save(linkedBd);
+                }
+            }
+
+            // 4b. Gạch nợ phí quá hạn của các sách khác đang giữ và cấp ân hạn 24h để tránh
+            // thu trùng
+            for (OtherOverdueEntry entry : accountSnapshot.getOverdueDetails()) {
+                BorrowDetail otherBd = entry.getBorrowDetail();
+                otherBd.setOverdueFinePaidAt(now);
+                otherBd.setOverdueGraceUntil(now.plusHours(24));
+                otherBd.setFinePaidUntilDate(evalDate);
+                if (otherBd.getStatus() == BorrowDetailStatus.BORROWING) {
+                    otherBd.setStatus(BorrowDetailStatus.OVERDUE);
+                }
+                borrowDetailRepository.save(otherBd);
+
+                String bookTitle = otherBd.getBook() != null ? otherBd.getBook().getTitle() : "Sách đang mượn";
+                Fine settledOtherFine = Fine.builder()
+                        .fineCode(generateUniqueFineCode(reservedCodes))
+                        .user(ticket.getUser())
+                        .returnTicket(ticket)
+                        .borrowDetail(otherBd)
+                        .overdueDays(entry.getOverdueDays())
+                        .lateFee(entry.getAmount())
+                        .damageFee(BigDecimal.ZERO)
+                        .totalAmount(entry.getAmount())
+                        .status(FineStatus.PAID)
+                        .paymentMethod(resolvedMethod)
+                        .paymentDate(now)
+                        .note("Thu gộp phí quá hạn tài khoản (ân hạn 24h) - " + bookTitle + " cùng phiếu trả "
+                                + ticket.getTicketCode())
+                        .build();
+                Fine savedOtherFine = fineRepository.save(settledOtherFine);
+                if (createdFine == null) {
+                    createdFine = savedOtherFine;
+                }
+            }
         }
 
         Map<String, Object> responseData = new LinkedHashMap<>();
@@ -430,6 +592,9 @@ public class ReturnService {
         responseData.put("overdueDays", totalOverdueDays);
         responseData.put("lateFee", totalLateFee);
         responseData.put("damageFee", totalDamageFee);
+        responseData.put("ticketFineAmount", ticketFineAmount);
+        responseData.put("accountFineAmount", accountFineSettledAmount);
+        responseData.put("accountFineSettledCount", accountSnapshot.getItems().size());
         responseData.put("totalFineAmount", grandTotalFine);
         if (createdFine != null) {
             responseData.put("fineId", createdFine.getId());
@@ -494,11 +659,130 @@ public class ReturnService {
     }
 
     /**
+     * Ngày chuẩn để tính số ngày quá hạn cho phiếu trả:
+     * lấy ngày lớn hơn giữa hôm nay và ngày hẹn trả dự kiến (scheduledReturnDate).
+     */
+    public LocalDate resolveReturnEvalDate(LocalDate scheduledReturnDate, LocalDate today) {
+        LocalDate baseToday = (today != null) ? today : LocalDate.now();
+        return (scheduledReturnDate != null && scheduledReturnDate.isAfter(baseToday))
+                ? scheduledReturnDate
+                : baseToday;
+    }
+
+    /**
+     * Tự động hủy các phiếu hẹn trả đã hết ngày hẹn nhưng sinh viên chưa lên quầy
+     * trả sách,
+     * đồng thời cập nhật trạng thái quá hạn của các cuốn sách trong phiếu.
+     */
+    @Transactional
+    public int autoCancelExpiredReturnTickets() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+        List<ReturnTicket> expiredTickets = returnTicketRepository
+                .findByStatusAndScheduledReturnDateBefore(ReturnTicketStatus.PENDING_RETURN, today);
+        if (expiredTickets == null || expiredTickets.isEmpty()) {
+            return 0;
+        }
+
+        DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        int cancelledCount = 0;
+        for (ReturnTicket ticket : expiredTickets) {
+            String scheduledStr = ticket.getScheduledReturnDate() != null
+                    ? ticket.getScheduledReturnDate().format(dateFmt)
+                    : "";
+            String autoNote = "Tự động hủy do quá ngày hẹn trả (" + scheduledStr + ") nhưng chưa trả sách";
+            String existingNote = ticket.getLibrarianNote() != null ? ticket.getLibrarianNote().trim() : "";
+
+            ticket.setStatus(ReturnTicketStatus.CANCELLED);
+            if (existingNote.isEmpty()) {
+                ticket.setLibrarianNote(autoNote);
+            } else if (!existingNote.contains("Tự động hủy")) {
+                ticket.setLibrarianNote(existingNote + " | " + autoNote);
+            }
+            returnTicketRepository.save(ticket);
+
+            if (ticket.getReturnDetails() != null) {
+                for (ReturnDetail rd : ticket.getReturnDetails()) {
+                    BorrowDetail bd = rd.getBorrowDetail();
+                    if (bd != null
+                            && bd.getBorrowOrder() != null
+                            && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                            && bd.getStatus() == BorrowDetailStatus.BORROWING
+                            && bd.getDueDate() != null
+                            && bd.getDueDate().isBefore(today)
+                            && !bd.isOverdueGraceActive(now)) {
+                        bd.setStatus(BorrowDetailStatus.OVERDUE);
+                        borrowDetailRepository.save(bd);
+                    }
+                }
+            }
+
+            messagingTemplate.convertAndSend("/topic/orders", Map.of(
+                    "event", "RETURN_CANCELLED",
+                    "ticketCode", ticket.getTicketCode(),
+                    "autoCancelled", true));
+            cancelledCount++;
+        }
+        return cancelledCount;
+    }
+
+    /**
+     * Đồng bộ trạng thái quá hạn và số ngày trễ / số tiền phạt hiện hành cho sinh
+     * viên
+     * (đảm bảo dữ liệu hiển thị luôn khớp ngày thực tế dù cron chưa chạy).
+     */
+    @Transactional
+    public void syncStudentOverdueState(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+
+        List<BorrowDetail> userDetails = borrowDetailRepository.findByBorrowOrderUserIdOrderByCreatedAtDesc(userId);
+        for (BorrowDetail bd : userDetails) {
+            if (bd.getBorrowOrder() != null
+                    && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                    && bd.getStatus() == BorrowDetailStatus.BORROWING
+                    && bd.getDueDate() != null
+                    && bd.getDueDate().isBefore(today)
+                    && !bd.isOverdueGraceActive(now)) {
+                bd.setStatus(BorrowDetailStatus.OVERDUE);
+                borrowDetailRepository.save(bd);
+            }
+        }
+
+        List<Fine> unpaidFines = fineRepository.findByUserIdAndStatus(userId, FineStatus.UNPAID);
+        for (Fine fine : unpaidFines) {
+            BorrowDetail bd = fine.getBorrowDetail();
+            if (bd != null
+                    && bd.getBorrowOrder() != null
+                    && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                    && (bd.getStatus() == BorrowDetailStatus.BORROWING
+                            || bd.getStatus() == BorrowDetailStatus.OVERDUE)) {
+                int liveDays = bd.calculateUnpaidOverdueDays(now);
+                if (liveDays > 0 && (fine.getOverdueDays() == null || fine.getOverdueDays() != liveDays)) {
+                    BigDecimal liveLate = LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(liveDays));
+                    BigDecimal dmg = Objects.requireNonNullElse(fine.getDamageFee(), BigDecimal.ZERO);
+                    fine.setOverdueDays(liveDays);
+                    fine.setLateFee(liveLate);
+                    fine.setTotalAmount(liveLate.add(dmg));
+                    fineRepository.save(fine);
+                }
+            }
+        }
+    }
+
+    /**
      * Lấy danh sách phiếu hẹn trả của sinh viên đang đăng nhập kèm mã QR riêng cho
      * từng phiếu chờ trả
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<ReturnTicket> getMyReturnTickets(User currentUser) {
+        autoCancelExpiredReturnTickets();
+        if (currentUser != null && currentUser.getId() != null) {
+            syncStudentOverdueState(currentUser.getId());
+        }
         List<ReturnTicket> tickets = returnTicketRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
         for (ReturnTicket ticket : tickets) {
             initializeTicketAssociations(ticket);
@@ -528,8 +812,9 @@ public class ReturnService {
     /**
      * Tra cứu phiếu hẹn trả theo mã phiếu (ticketCode) khi quét QR tại quầy
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public ReturnTicket getReturnTicketByCode(String ticketCode) {
+        autoCancelExpiredReturnTickets();
         ReturnTicket ticket = returnTicketRepository.findByTicketCode(ticketCode.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu hẹn trả", "ticketCode", ticketCode));
         initializeTicketAssociations(ticket);
@@ -539,10 +824,27 @@ public class ReturnService {
     /**
      * Tìm kiếm và lọc danh sách phiếu hẹn trả toàn hệ thống cho Thủ thư
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public Page<ReturnTicket> getAllReturnTickets(String keyword, ReturnTicketStatus status, int page, int size) {
+        return getAllReturnTickets(keyword, status, null, page, size);
+    }
+
+    /**
+     * Tìm kiếm và lọc danh sách phiếu hẹn trả (có lọc theo cơ sở đối với Thủ thư cơ sở)
+     */
+    @Transactional
+    public Page<ReturnTicket> getAllReturnTickets(
+            String keyword,
+            ReturnTicketStatus status,
+            String campus,
+            int page,
+            int size) {
+        autoCancelExpiredReturnTickets();
+        String normalizedCampus = (campus != null && !campus.isBlank() && !"ALL".equalsIgnoreCase(campus.trim()))
+                ? CampusCode.resolveOrDefault(campus, null)
+                : null;
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        Page<ReturnTicket> tickets = returnTicketRepository.searchReturnTickets(keyword, status, pageable);
+        Page<ReturnTicket> tickets = returnTicketRepository.searchReturnTickets(keyword, status, normalizedCampus, pageable);
         tickets.getContent().forEach(this::initializeTicketAssociations);
         return tickets;
     }
@@ -598,6 +900,400 @@ public class ReturnService {
         if ((ticket.getReturnCampus() == null || ticket.getReturnCampus().isBlank()) && inferredCampus != null) {
             ticket.setReturnCampus(inferredCampus);
         }
+        populateTicketFineSummary(ticket);
+    }
+
+    /**
+     * Tính toán và gắn thông tin tổng hợp phí phạt trực tiếp lên phiếu trả
+     * (bao gồm phí quá hạn của sách trong phiếu + công nợ phạt tài khoản của sinh
+     * viên để thu 1 lần)
+     */
+    public void populateTicketFineSummary(ReturnTicket ticket) {
+        if (ticket == null) {
+            return;
+        }
+        if (ticket.getStatus() == ReturnTicketStatus.CANCELLED) {
+            if (ticket.getReturnDetails() != null) {
+                for (ReturnDetail rd : ticket.getReturnDetails()) {
+                    rd.setOverdueDays(0);
+                    rd.setLateFee(BigDecimal.ZERO);
+                }
+            }
+            ticket.setTicketLateFee(BigDecimal.ZERO);
+            ticket.setAccountFineAmount(BigDecimal.ZERO);
+            ticket.setAccountFineItems(List.of());
+            ticket.setTotalPayableAmount(BigDecimal.ZERO);
+            return;
+        }
+
+        Set<Long> ticketDetailIds = ticket.getReturnDetails() != null
+                ? ticket.getReturnDetails().stream()
+                        .map(ReturnDetail::getBorrowDetail)
+                        .filter(Objects::nonNull)
+                        .map(BorrowDetail::getId)
+                        .collect(java.util.stream.Collectors.toSet())
+                : Set.of();
+
+        if (ticket.getStatus() == ReturnTicketStatus.COMPLETED) {
+            LocalDate refDate = ticket.getActualReturnDate() != null
+                    ? ticket.getActualReturnDate().toLocalDate()
+                    : LocalDate.now();
+            if (ticket.getReturnDetails() != null) {
+                for (ReturnDetail rd : ticket.getReturnDetails()) {
+                    BorrowDetail bd = rd.getBorrowDetail();
+                    if (bd == null || bd.getDueDate() == null) {
+                        rd.setOverdueDays(0);
+                        rd.setLateFee(BigDecimal.ZERO);
+                        continue;
+                    }
+                    LocalDate startDate = bd.getFinePaidUntilDate() != null ? bd.getFinePaidUntilDate()
+                            : bd.getDueDate();
+                    int days = startDate.isBefore(refDate) ? (int) ChronoUnit.DAYS.between(startDate, refDate) : 0;
+                    rd.setOverdueDays(days);
+                    rd.setLateFee(LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(days)));
+                }
+            }
+
+            List<Fine> linkedFines = ticket.getId() != null
+                    ? fineRepository.findByReturnTicketId(ticket.getId())
+                    : List.of();
+            BigDecimal ticketLate = BigDecimal.ZERO;
+            BigDecimal accountFine = BigDecimal.ZERO;
+            BigDecimal totalPaid = BigDecimal.ZERO;
+            List<Map<String, Object>> settledItems = new ArrayList<>();
+
+            for (Fine f : linkedFines) {
+                BigDecimal amount = Objects.requireNonNullElse(f.getTotalAmount(), BigDecimal.ZERO);
+                totalPaid = totalPaid.add(amount);
+                boolean isTicketBookFine = f.getBorrowDetail() != null
+                        && ticketDetailIds.contains(f.getBorrowDetail().getId());
+                boolean isAccountItem = !isTicketBookFine
+                        && (f.getBorrowDetail() != null
+                                || (f.getNote() != null && f.getNote().contains("Thu gộp")));
+                if (isAccountItem) {
+                    accountFine = accountFine.add(amount);
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("sourceType", "SETTLED_FINE");
+                    item.put("fineId", f.getId());
+                    item.put("fineCode", f.getFineCode());
+                    item.put("borrowDetailId", f.getBorrowDetail() != null ? f.getBorrowDetail().getId() : null);
+                    item.put("bookTitle", (f.getBorrowDetail() != null && f.getBorrowDetail().getBook() != null)
+                            ? f.getBorrowDetail().getBook().getTitle()
+                            : "Khoản phạt tài khoản");
+                    item.put("overdueDays", f.getOverdueDays() != null ? f.getOverdueDays() : 0);
+                    item.put("amount", amount);
+                    item.put("status", f.getStatus() != null ? f.getStatus().name() : "PAID");
+                    item.put("note", f.getNote());
+                    settledItems.add(item);
+                } else {
+                    ticketLate = ticketLate.add(Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO));
+                }
+            }
+
+            ticket.setTicketLateFee(ticketLate);
+            ticket.setAccountFineAmount(accountFine);
+            ticket.setAccountFineItems(settledItems);
+            ticket.setTotalPayableAmount(totalPaid);
+            return;
+        }
+
+        // PENDING_RETURN
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate evalDate = resolveReturnEvalDate(ticket.getScheduledReturnDate(), now.toLocalDate());
+
+        AccountFineSnapshot snapshot = ticket.getUser() != null
+                ? computeAccountPendingFines(ticket.getUser().getId(), ticketDetailIds, now, evalDate)
+                : AccountFineSnapshot.empty();
+
+        BigDecimal ticketLate = BigDecimal.ZERO;
+        if (ticket.getReturnDetails() != null) {
+            for (ReturnDetail rd : ticket.getReturnDetails()) {
+                BorrowDetail bd = rd.getBorrowDetail();
+                if (bd == null || snapshot.getCoveredBorrowDetailIds().contains(bd.getId())) {
+                    rd.setOverdueDays(0);
+                    rd.setLateFee(BigDecimal.ZERO);
+                    continue;
+                }
+                int unpaidDays = bd.calculateUnpaidOverdueDaysForDate(evalDate, now);
+                BigDecimal itemLate = unpaidDays > 0
+                        ? LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(unpaidDays))
+                        : BigDecimal.ZERO;
+                rd.setOverdueDays(unpaidDays);
+                rd.setLateFee(itemLate);
+                if (unpaidDays > 0) {
+                    ticketLate = ticketLate.add(itemLate);
+                }
+            }
+        }
+
+        ticket.setTicketLateFee(ticketLate);
+        ticket.setAccountFineAmount(snapshot.getTotalAmount());
+        ticket.setAccountFineItems(snapshot.getItems());
+        ticket.setTotalPayableAmount(ticketLate.add(snapshot.getTotalAmount()));
+    }
+
+    /**
+     * Lọc snapshot công nợ phạt tài khoản theo lựa chọn tích chọn của thủ thư.
+     * Nếu cả 3 tham số chọn lọc đều null -> giữ nguyên toàn bộ (tương thích ngược).
+     */
+    public AccountFineSnapshot filterAccountSnapshot(
+            AccountFineSnapshot snapshot,
+            Boolean includeAccountFines,
+            List<Long> settledFineIds,
+            List<Long> settledBorrowDetailIds) {
+        if (snapshot == null) {
+            return AccountFineSnapshot.empty();
+        }
+        List<Fine> preservedMergedInTicket = snapshot.getMergedInTicketUnpaidFines() != null
+                ? snapshot.getMergedInTicketUnpaidFines()
+                : List.of();
+        Map<Long, Integer> resolvedDaysMap = snapshot.getUnpaidFineResolvedDays() != null
+                ? snapshot.getUnpaidFineResolvedDays()
+                : Map.of();
+        Map<Long, BigDecimal> resolvedLateMap = snapshot.getUnpaidFineResolvedLateFees() != null
+                ? snapshot.getUnpaidFineResolvedLateFees()
+                : Map.of();
+
+        if (includeAccountFines == null && settledFineIds == null && settledBorrowDetailIds == null) {
+            return snapshot;
+        }
+        if (Boolean.FALSE.equals(includeAccountFines)) {
+            return new AccountFineSnapshot(
+                    List.of(),
+                    preservedMergedInTicket,
+                    resolvedDaysMap,
+                    resolvedLateMap,
+                    List.of(),
+                    Set.of(),
+                    List.of(),
+                    BigDecimal.ZERO);
+        }
+        if (Boolean.TRUE.equals(includeAccountFines) && settledFineIds == null && settledBorrowDetailIds == null) {
+            return snapshot;
+        }
+
+        Set<Long> fineIdFilter = settledFineIds != null ? new HashSet<>(settledFineIds) : Set.of();
+        Set<Long> bdIdFilter = settledBorrowDetailIds != null ? new HashSet<>(settledBorrowDetailIds) : Set.of();
+
+        List<Fine> selectedUnpaidFines = new ArrayList<>();
+        List<OtherOverdueEntry> selectedOverdueDetails = new ArrayList<>();
+        Set<Long> coveredIds = new HashSet<>();
+        List<Map<String, Object>> selectedItems = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+
+        for (Fine fine : snapshot.getUnpaidFines()) {
+            if (fine.getId() != null && fineIdFilter.contains(fine.getId())) {
+                selectedUnpaidFines.add(fine);
+                BigDecimal resolvedLate = resolvedLateMap.get(fine.getId());
+                BigDecimal amt = resolvedLate != null
+                        ? resolvedLate.add(Objects.requireNonNullElse(fine.getDamageFee(), BigDecimal.ZERO))
+                        : Objects.requireNonNullElse(fine.getTotalAmount(), BigDecimal.ZERO);
+                total = total.add(amt);
+                if (fine.getBorrowDetail() != null && fine.getBorrowDetail().getId() != null) {
+                    coveredIds.add(fine.getBorrowDetail().getId());
+                }
+            }
+        }
+
+        for (OtherOverdueEntry entry : snapshot.getOverdueDetails()) {
+            BorrowDetail bd = entry.getBorrowDetail();
+            if (bd != null && bd.getId() != null && bdIdFilter.contains(bd.getId())) {
+                selectedOverdueDetails.add(entry);
+                total = total.add(Objects.requireNonNullElse(entry.getAmount(), BigDecimal.ZERO));
+            }
+        }
+
+        for (Map<String, Object> item : snapshot.getItems()) {
+            String src = item.get("sourceType") != null ? String.valueOf(item.get("sourceType")) : "";
+            Object fIdObj = item.get("fineId");
+            Object bdIdObj = item.get("borrowDetailId");
+            Long fId = fIdObj instanceof Number ? ((Number) fIdObj).longValue() : null;
+            Long bdId = bdIdObj instanceof Number ? ((Number) bdIdObj).longValue() : null;
+            boolean matched = ("UNPAID_FINE".equals(src) && fId != null && fineIdFilter.contains(fId))
+                    || ("OVERDUE_BORROW_DETAIL".equals(src) && bdId != null && bdIdFilter.contains(bdId));
+            if (matched) {
+                selectedItems.add(item);
+            }
+        }
+
+        return new AccountFineSnapshot(
+                selectedUnpaidFines,
+                preservedMergedInTicket,
+                resolvedDaysMap,
+                resolvedLateMap,
+                selectedOverdueDetails,
+                coveredIds,
+                selectedItems,
+                total);
+    }
+
+    /**
+     * Tổng hợp công nợ phạt hiện hành của tài khoản sinh viên tại ngày hôm nay.
+     */
+    public AccountFineSnapshot computeAccountPendingFines(
+            Long userId,
+            Collection<Long> excludedBorrowDetailIds,
+            LocalDateTime now) {
+        return computeAccountPendingFines(userId, excludedBorrowDetailIds, now, null);
+    }
+
+    /**
+     * Tổng hợp công nợ phạt hiện hành của tài khoản sinh viên tính theo ngày đánh
+     * giá
+     * (gồm biên lai Fine UNPAID và phí quá hạn chưa đóng của các cuốn sách còn lại
+     * ngoài phiếu).
+     */
+    public AccountFineSnapshot computeAccountPendingFines(
+            Long userId,
+            Collection<Long> excludedBorrowDetailIds,
+            LocalDateTime now,
+            LocalDate evalDate) {
+        if (userId == null) {
+            return AccountFineSnapshot.empty();
+        }
+        LocalDateTime evalTime = now != null ? now : LocalDateTime.now();
+        LocalDate effectiveEvalDate = resolveReturnEvalDate(evalDate, evalTime.toLocalDate());
+        Set<Long> ticketDetailIds = excludedBorrowDetailIds != null
+                ? new HashSet<>(excludedBorrowDetailIds)
+                : Set.of();
+
+        List<Fine> unpaidFines = fineRepository.findByUserIdAndStatus(userId, FineStatus.UNPAID);
+        List<BorrowDetail> userDetails = borrowDetailRepository.findByBorrowOrderUserIdOrderByCreatedAtDesc(userId);
+
+        List<Fine> externalUnpaidFines = new ArrayList<>();
+        List<Fine> mergedInTicketUnpaidFines = new ArrayList<>();
+        Map<Long, Integer> unpaidFineResolvedDays = new HashMap<>();
+        Map<Long, BigDecimal> unpaidFineResolvedLateFees = new HashMap<>();
+        Set<Long> coveredBorrowDetailIds = new HashSet<>();
+        List<OtherOverdueEntry> otherOverdueEntries = new ArrayList<>();
+        List<Map<String, Object>> items = new ArrayList<>();
+        BigDecimal totalAmount = BigDecimal.ZERO;
+
+        for (Fine fine : unpaidFines) {
+            BorrowDetail bd = fine.getBorrowDetail();
+            BigDecimal damageAmt = Objects.requireNonNullElse(fine.getDamageFee(), BigDecimal.ZERO);
+            boolean isActiveLinked = bd != null
+                    && bd.getBorrowOrder() != null
+                    && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                    && (bd.getStatus() == BorrowDetailStatus.BORROWING
+                            || bd.getStatus() == BorrowDetailStatus.OVERDUE);
+
+            int liveDays = isActiveLinked ? bd.calculateUnpaidOverdueDaysForDate(effectiveEvalDate, evalTime) : 0;
+            int effectiveDays = liveDays > 0 ? liveDays : Objects.requireNonNullElse(fine.getOverdueDays(), 0);
+            BigDecimal effectiveLate = liveDays > 0
+                    ? LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(effectiveDays))
+                    : Objects.requireNonNullElse(fine.getLateFee(), BigDecimal.ZERO);
+            BigDecimal effectiveTotal = effectiveLate.add(damageAmt);
+
+            if (effectiveTotal.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+
+            if (isActiveLinked
+                    && bd.getId() != null
+                    && ticketDetailIds.contains(bd.getId())
+                    && damageAmt.compareTo(BigDecimal.ZERO) == 0) {
+                mergedInTicketUnpaidFines.add(fine);
+                continue;
+            }
+
+            externalUnpaidFines.add(fine);
+            if (fine.getId() != null) {
+                unpaidFineResolvedDays.put(fine.getId(), effectiveDays);
+                unpaidFineResolvedLateFees.put(fine.getId(), effectiveLate);
+            }
+            totalAmount = totalAmount.add(effectiveTotal);
+            if (bd != null && bd.getId() != null) {
+                coveredBorrowDetailIds.add(bd.getId());
+            }
+
+            String bookTitle = (bd != null && bd.getBook() != null)
+                    ? bd.getBook().getTitle()
+                    : "Biên lai phạt chưa thanh toán";
+            String orderCode = (bd != null && bd.getBorrowOrder() != null)
+                    ? bd.getBorrowOrder().getOrderCode()
+                    : null;
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("sourceType", "UNPAID_FINE");
+            item.put("fineId", fine.getId());
+            item.put("fineCode", fine.getFineCode());
+            item.put("borrowDetailId", bd != null ? bd.getId() : null);
+            item.put("orderCode", orderCode);
+            item.put("bookTitle", bookTitle);
+            item.put("overdueDays", effectiveDays);
+            item.put("amount", effectiveTotal);
+            item.put("label", (effectiveDays > 0 ? "Quá hạn " + effectiveDays + " ngày - "
+                    : (fine.getFineCode() != null ? fine.getFineCode() + " - " : "")) + bookTitle);
+            item.put("note", fine.getNote());
+            items.add(item);
+        }
+
+        for (BorrowDetail bd : userDetails) {
+            if (bd.getId() == null
+                    || ticketDetailIds.contains(bd.getId())
+                    || coveredBorrowDetailIds.contains(bd.getId())) {
+                continue;
+            }
+            if (bd.getBorrowOrder() == null
+                    || bd.getBorrowOrder().getStatus() != BorrowOrderStatus.BORROWED) {
+                continue;
+            }
+            if (bd.getStatus() != BorrowDetailStatus.BORROWING
+                    && bd.getStatus() != BorrowDetailStatus.OVERDUE) {
+                continue;
+            }
+            int unpaidDays = bd.calculateUnpaidOverdueDaysForDate(effectiveEvalDate, evalTime);
+            if (unpaidDays <= 0) {
+                continue;
+            }
+
+            BigDecimal fee = LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(unpaidDays));
+            totalAmount = totalAmount.add(fee);
+            otherOverdueEntries.add(new OtherOverdueEntry(bd, unpaidDays, fee));
+
+            String bookTitle = bd.getBook() != null ? bd.getBook().getTitle() : "Sách quá hạn khác";
+            String orderCode = bd.getBorrowOrder().getOrderCode();
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("sourceType", "OVERDUE_BORROW_DETAIL");
+            item.put("fineId", null);
+            item.put("fineCode", null);
+            item.put("borrowDetailId", bd.getId());
+            item.put("orderCode", orderCode);
+            item.put("bookTitle", bookTitle);
+            item.put("overdueDays", unpaidDays);
+            item.put("dueDate", bd.getDueDate() != null ? bd.getDueDate().toString() : null);
+            item.put("amount", fee);
+            item.put("label", "Quá hạn " + unpaidDays + " ngày - " + bookTitle);
+            item.put("note", "Phí quá hạn sách đang mượn (" + orderCode + ")");
+            items.add(item);
+        }
+
+        return new AccountFineSnapshot(
+                externalUnpaidFines,
+                mergedInTicketUnpaidFines,
+                unpaidFineResolvedDays,
+                unpaidFineResolvedLateFees,
+                otherOverdueEntries,
+                coveredBorrowDetailIds,
+                items,
+                totalAmount);
+    }
+
+    private String generateUniqueFineCode(Set<String> reservedCodes) {
+        String datePart = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        for (int i = 0; i < 20; i++) {
+            int randomPart = 1000 + new Random().nextInt(9000);
+            String code = "FN-" + datePart + "-" + randomPart;
+            if (!reservedCodes.contains(code) && !fineRepository.existsByFineCode(code)) {
+                reservedCodes.add(code);
+                return code;
+            }
+        }
+        String fallback = "FN-" + datePart + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        reservedCodes.add(fallback);
+        return fallback;
     }
 
     private String generateTicketCode() {
@@ -606,17 +1302,133 @@ public class ReturnService {
         return "RT-" + datePart + "-" + randomPart;
     }
 
-    private String generateFineCode() {
-        String datePart = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        int randomPart = 1000 + new Random().nextInt(9000);
-        return "FN-" + datePart + "-" + randomPart;
+    /**
+     * Chuẩn hóa và kiểm tra hợp lệ danh sách tình trạng sách lúc trả theo tập hợp
+     * so với lúc mượn:
+     * - Mất sách (LOST) chỉ được chọn một mình.
+     * - Nếu lúc mượn nguyên vẹn: lúc trả hoặc chọn Nguyên vẹn (1 mình), hoặc chọn
+     * một/nhiều lỗi trong nhóm (2, 3, 4).
+     * - Nếu lúc mượn đã có lỗi: không được chọn Nguyên vẹn, phải giữ đủ các lỗi sẵn
+     * có và có thể tích thêm lỗi mới phát sinh (kể cả cấp nhỏ hơn chưa có lúc
+     * mượn).
+     */
+    public List<BookCondition> resolveAndValidateReturnConditions(
+            BookCondition borrowCondition,
+            ReturnItemInspection inspection,
+            String bookTitle) {
+        List<BookCondition> initialList = (borrowCondition != null)
+                ? List.of(borrowCondition)
+                : List.of(BookCondition.NORMAL);
+        return resolveAndValidateReturnConditions(initialList, inspection, bookTitle);
+    }
+
+    public List<BookCondition> resolveAndValidateReturnConditions(
+            Collection<BookCondition> borrowConditions,
+            ReturnItemInspection inspection,
+            String bookTitle) {
+        List<BookCondition> initialList = (borrowConditions == null ? List.<BookCondition>of() : borrowConditions)
+                .stream()
+                .filter(c -> c != null && c != BookCondition.LOST)
+                .distinct()
+                .sorted(Comparator.comparingInt(BookCondition::getSeverityRank))
+                .toList();
+        if (initialList.isEmpty()) {
+            initialList = List.of(BookCondition.NORMAL);
+        }
+
+        List<BookCondition> initialDamages = initialList.stream()
+                .filter(c -> c != BookCondition.NORMAL && c != BookCondition.LOST)
+                .toList();
+
+        List<BookCondition> rawList;
+        if (inspection != null && inspection.getBookConditions() != null && !inspection.getBookConditions().isEmpty()) {
+            rawList = inspection.getBookConditions();
+        } else if (inspection != null && inspection.getBookCondition() != null) {
+            rawList = List.of(inspection.getBookCondition());
+        } else {
+            rawList = initialDamages.isEmpty() ? List.of(BookCondition.NORMAL) : initialDamages;
+        }
+
+        List<BookCondition> selected = rawList.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted(Comparator.comparingInt(BookCondition::getSeverityRank))
+                .toList();
+
+        if (selected.isEmpty()) {
+            selected = initialDamages.isEmpty() ? List.of(BookCondition.NORMAL) : initialDamages;
+        }
+
+        if (selected.contains(BookCondition.LOST)) {
+            if (selected.size() > 1) {
+                throw new BadRequestException(String.format(
+                        "Tình trạng 'Mất sách' chỉ được chọn một mình cho cuốn '%s'",
+                        bookTitle));
+            }
+            return List.of(BookCondition.LOST);
+        }
+
+        if (selected.contains(BookCondition.NORMAL)) {
+            if (!initialDamages.isEmpty()) {
+                throw new BadRequestException(String.format(
+                        "Sách '%s' đã có lỗi hư hại lúc mượn nên không thể chọn 'Nguyên vẹn, tốt' lúc trả",
+                        bookTitle));
+            }
+            if (selected.size() > 1) {
+                throw new BadRequestException(String.format(
+                        "Không thể chọn đồng thời 'Nguyên vẹn, tốt' và tình trạng hư hại cho cuốn '%s'",
+                        bookTitle));
+            }
+            return List.of(BookCondition.NORMAL);
+        }
+
+        if (!initialDamages.isEmpty() && !selected.containsAll(initialDamages)) {
+            throw new BadRequestException(String.format(
+                    "Tình trạng lúc trả của sách '%s' phải giữ nguyên các lỗi hư hại đã ghi nhận lúc mượn",
+                    bookTitle));
+        }
+        return selected;
     }
 
     @Data
     public static class ReturnItemInspection {
         private Long borrowDetailId;
         private BookCondition bookCondition;
+        private List<BookCondition> bookConditions;
         private BigDecimal damageFee;
         private String note;
+    }
+
+    @Data
+    @lombok.AllArgsConstructor
+    public static class OtherOverdueEntry {
+        private BorrowDetail borrowDetail;
+        private int overdueDays;
+        private BigDecimal amount;
+    }
+
+    @Data
+    @lombok.AllArgsConstructor
+    public static class AccountFineSnapshot {
+        private List<Fine> unpaidFines;
+        private List<Fine> mergedInTicketUnpaidFines;
+        private Map<Long, Integer> unpaidFineResolvedDays;
+        private Map<Long, BigDecimal> unpaidFineResolvedLateFees;
+        private List<OtherOverdueEntry> overdueDetails;
+        private Set<Long> coveredBorrowDetailIds;
+        private List<Map<String, Object>> items;
+        private BigDecimal totalAmount;
+
+        public static AccountFineSnapshot empty() {
+            return new AccountFineSnapshot(
+                    List.of(),
+                    List.of(),
+                    Map.of(),
+                    Map.of(),
+                    List.of(),
+                    Set.of(),
+                    List.of(),
+                    BigDecimal.ZERO);
+        }
     }
 }

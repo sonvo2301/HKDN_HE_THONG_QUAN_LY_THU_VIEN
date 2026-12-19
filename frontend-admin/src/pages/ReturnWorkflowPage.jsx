@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   AlertTriangle,
@@ -26,12 +26,21 @@ import returnApi from '../services/returnApi'
 import paymentApi from '../services/paymentApi'
 import socketClient from '../services/socketClient'
 import VietQrPaymentBox from '../components/VietQrPaymentBox'
+import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
 import {
-  RETURN_CONDITION_OPTIONS,
-  calculateDefaultDamageFee,
-  formatVnd,
+  getCampusDisplayName,
+  getLockedLibrarianCampus,
+  getStoredStationCampus,
+  isAdminUser,
+  parseAdminQrScan,
+  updateScanStationHistory
+} from '../utils/qrScanParser'
+import {
+  calculateSetDiffDamageFee,
   getBookConditionMeta,
-  isReturnConditionAllowed
+  getHighestSeverityCondition,
+  normalizeBorrowConditions,
+  normalizeReturnConditions
 } from '../utils/bookCondition'
 
 const RETURN_STAGES = [
@@ -55,7 +64,7 @@ const RETURN_STAGES = [
     title: 'Phiếu trả quá hạn',
     dotClass: '',
     dotColor: '#dc2626',
-    description: 'Phiếu hẹn trả đã quá 48 giờ kể từ lúc tạo nhưng chưa hoàn tất trả sách'
+    description: 'Phiếu hẹn trả đã hết ngày hẹn nhưng chưa hoàn tất trả sách (tự động hủy)'
   },
   {
     id: 'CANCELLED',
@@ -86,42 +95,57 @@ function formatDateTime(value) {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+function getAccountFineItemKey(item, idx = 0) {
+  if (item?.fineId != null) return `fine:${item.fineId}`
+  if (item?.borrowDetailId != null) return `bd:${item.borrowDetailId}`
+  return `idx:${idx}`
+}
+
 /*
   Trang ReturnWorkflowPage
   Giao dien quan ly luong phieu hen tra sach danh cho thu thu (Danh sach ngang & Kanban).
 */
 export default function ReturnWorkflowPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const lockedCampus = getLockedLibrarianCampus()
+  const isAdmin = isAdminUser()
   const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [selectedDate, setSelectedDate] = useState('')
-  const [selectedCampus, setSelectedCampus] = useState('ALL')
+  const [selectedCampus, setSelectedCampus] = useState(() => lockedCampus || 'ALL')
+  const [campusMismatchAlert, setCampusMismatchAlert] = useState(null)
   const [viewMode, setViewMode] = useState('list')
   const [highlightedStage, setHighlightedStage] = useState(null)
   const stageSectionRefs = useRef({})
   const highlightTimerRef = useRef(null)
+  const lastScanTriggerRef = useRef(null)
 
   const [toastMessage, setToastMessage] = useState(null)
+  const toastTimerRef = useRef(null)
 
   /* Modal chi tiet va doi soat nhan tra */
   const [selectedTicket, setSelectedTicket] = useState(null)
   const [inspectionItems, setInspectionItems] = useState([])
-  const [stationCampus, setStationCampus] = useState('CS1')
+  const [stationCampus, setStationCampus] = useState(() => getStoredStationCampus())
   const [paymentMethod, setPaymentMethod] = useState('CASH')
   const [librarianNote, setLibrarianNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [qrPaymentSession, setQrPaymentSession] = useState(null)
   const [qrLoading, setQrLoading] = useState(false)
+  const [selectedAccountFineKeys, setSelectedAccountFineKeys] = useState([])
 
   /* Modal tra cuu nhanh bang ma QR */
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
   const [qrInputCode, setQrInputCode] = useState('')
   const [qrSearching, setQrSearching] = useState(false)
 
-  function showToast(text, type = 'success') {
+  function showToast(text, type = 'success', durationMs) {
     setToastMessage({ text, type })
-    setTimeout(() => setToastMessage(null), 3500)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    const timeout = durationMs ?? (type === 'error' ? 6000 : 3500)
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), timeout)
   }
 
   async function fetchTickets() {
@@ -145,6 +169,101 @@ export default function ReturnWorkflowPage() {
     fetchTickets()
   }, [])
 
+  /* Tu dong nhay den muc phieu tra tuong ung va mo modal chi tiet khi quet QR toan cuc */
+  useEffect(() => {
+    const queryCode = new URLSearchParams(location.search || '').get('openCode')
+    const scannedFromState = location.state?.scannedQr
+    const openTicketCode = location.state?.openTicketCode
+    const scanNonce = location.state?.scanNonce
+    const triggerKey = scanNonce
+      ? `nonce:${scanNonce}`
+      : openTicketCode
+        ? `open:${openTicketCode}`
+        : queryCode
+          ? `open:${queryCode}`
+          : null
+
+    if (!triggerKey || lastScanTriggerRef.current === triggerKey) return
+
+    const parsed = scannedFromState || parseAdminQrScan(openTicketCode || queryCode || '')
+    const lookupCode = (openTicketCode || parsed?.code)
+      ? String(openTicketCode || parsed.code).trim().toUpperCase()
+      : null
+    if (!lookupCode) return
+
+    lastScanTriggerRef.current = triggerKey
+
+    let cancelled = false
+    async function openScannedReturnTicket() {
+      try {
+        const found = await returnApi.getByCode(lookupCode)
+        if (cancelled) return
+
+        const activeStationCampus = lockedCampus || getStoredStationCampus()
+        const isCampusMismatch =
+          Boolean(found?.campusMismatch) ||
+          (!isAdmin &&
+            Boolean(lockedCampus) &&
+            Boolean(found?.returnCampus) &&
+            found.returnCampus !== lockedCampus)
+
+        if (isCampusMismatch) {
+          const expectedCode = found?.returnCampus || ''
+          const expectedLabel =
+            found?.returnCampusLabel || found?.campusLabel || getCampusDisplayName(expectedCode)
+          const currentLabel =
+            found?.librarianCampusLabel || getCampusDisplayName(activeStationCampus)
+          setSelectedTicket(null)
+          setCampusMismatchAlert({
+            code: found?.ticketCode || lookupCode,
+            currentCampusLabel: currentLabel,
+            expectedCampusLabel: expectedLabel,
+            message:
+              found?.message ||
+              `Tài khoản Thủ thư của bạn thuộc ${currentLabel}, nhưng phiếu trả ${found?.ticketCode || lookupCode} thuộc ${expectedLabel}.`
+          })
+          updateScanStationHistory(found?.ticketCode || lookupCode, {
+            campus: activeStationCampus,
+            status: 'WARNING',
+            warning: `Sai cơ sở: Trạm ${activeStationCampus} ≠ Phiếu ${expectedCode || expectedLabel}`
+          })
+          return
+        }
+
+        handleClearFilters()
+        returnApi.getAll({ campus: lockedCampus || undefined }).then(setTickets).catch(() => {})
+
+        const stageId = found.isExpiredReturn ? 'EXPIRED_RETURN' : found.status || 'PENDING_RETURN'
+
+        setTimeout(() => {
+          scrollToStage(stageId)
+        }, 160)
+
+        setCampusMismatchAlert(null)
+        openDetailModal(found, { useStationCampus: Boolean(lockedCampus) })
+
+        updateScanStationHistory(found.ticketCode, {
+          student: found.studentName
+            ? `${found.studentName}${found.studentId ? ` (${found.studentId})` : ''}`
+            : undefined,
+          campus: activeStationCampus,
+          status: 'SUCCESS',
+          warning: null
+        })
+        showToast(`Đã quét QR & mở chi tiết phiếu trả #${found.ticketCode}`)
+      } catch (err) {
+        if (!cancelled) {
+          showToast(err?.message || `Không tìm thấy phiếu trả khớp với mã ${lookupCode}`, 'error')
+        }
+      }
+    }
+
+    openScannedReturnTicket()
+    return () => {
+      cancelled = true
+    }
+  }, [location.state?.scanNonce, location.state?.scannedQr, location.state?.openTicketCode, location.search])
+
   useEffect(() => {
     const refreshEvents = new Set([
       'NEW_RETURN_TICKET',
@@ -165,20 +284,36 @@ export default function ReturnWorkflowPage() {
     }
   }, [searchKeyword, selectedDate, selectedCampus])
 
-  function openDetailModal(ticket) {
+  function openDetailModal(ticket, options = {}) {
     setSelectedTicket(ticket)
-    setStationCampus(ticket.returnCampus || 'CS1')
+    setStationCampus(
+      options.useStationCampus ? getStoredStationCampus() : (ticket.returnCampus || getStoredStationCampus())
+    )
     setPaymentMethod('CASH')
     setLibrarianNote(ticket.librarianNote || '')
     setQrPaymentSession(null)
+    setSelectedAccountFineKeys([])
     setInspectionItems(
       (ticket.items || []).map((item) => {
-        const borrowCond = item.borrowCondition || 'NORMAL'
-        const initialReturnCond =
-          item.bookCondition && isReturnConditionAllowed(borrowCond, item.bookCondition)
-            ? item.bookCondition
-            : borrowCond
+        const borrowConds = normalizeBorrowConditions(
+          Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
+            ? item.borrowConditions
+            : [item.borrowCondition || 'NORMAL']
+        )
+        const borrowCond = getHighestSeverityCondition(borrowConds)
+        const initialReturnConds = normalizeReturnConditions(
+          borrowConds,
+          Array.isArray(item.bookConditions) && item.bookConditions.length > 0
+            ? item.bookConditions
+            : borrowConds
+        )
+        const initialReturnCond = getHighestSeverityCondition(initialReturnConds)
         const existingDamage = Number(item.damageFee || 0)
+        const resolvedDamage =
+          existingDamage > 0
+            ? existingDamage
+            : calculateSetDiffDamageFee(borrowConds, initialReturnConds)
+        const lateFee = Number(item.estimatedLateFee || 0)
         return {
           borrowDetailId: item.borrowDetailId,
           title: item.title,
@@ -186,14 +321,14 @@ export default function ReturnWorkflowPage() {
           shelfLocation: item.shelfLocation,
           dueDate: item.dueDate,
           overdueDays: item.overdueDays || 0,
-          estimatedLateFee: item.estimatedLateFee || 0,
+          estimatedLateFee: lateFee,
           borrowCondition: borrowCond,
+          borrowConditions: borrowConds,
           borrowConditionNote: item.borrowConditionNote || '',
           bookCondition: initialReturnCond,
-          damageFee:
-            existingDamage > 0
-              ? existingDamage
-              : calculateDefaultDamageFee(borrowCond, initialReturnCond),
+          bookConditions: initialReturnConds,
+          damageFee: resolvedDamage,
+          totalSurcharge: lateFee + resolvedDamage,
           note: item.note || ''
         }
       })
@@ -201,22 +336,64 @@ export default function ReturnWorkflowPage() {
   }
 
   function updateInspectionItem(borrowDetailId, field, value) {
+    setQrPaymentSession(null)
     setInspectionItems((prev) =>
       prev.map((item) => {
         if (item.borrowDetailId !== borrowDetailId) return item
-        if (field === 'bookCondition') {
-          if (!isReturnConditionAllowed(item.borrowCondition, value)) {
-            return item
-          }
+        const lateFee = Number(item.estimatedLateFee || 0)
+        if (field === 'bookConditions') {
+          const borrowScope = item.borrowConditions || item.borrowCondition
+          const nextConds = normalizeReturnConditions(borrowScope, value)
+          const nextHighest = getHighestSeverityCondition(nextConds)
+          const nextDamage = calculateSetDiffDamageFee(borrowScope, nextConds)
           return {
             ...item,
-            bookCondition: value,
-            damageFee: calculateDefaultDamageFee(item.borrowCondition, value)
+            bookConditions: nextConds,
+            bookCondition: nextHighest,
+            damageFee: nextDamage,
+            totalSurcharge: lateFee + nextDamage
+          }
+        }
+        if (field === 'bookCondition') {
+          const borrowScope = item.borrowConditions || item.borrowCondition
+          const nextConds = normalizeReturnConditions(borrowScope, [value])
+          const nextHighest = getHighestSeverityCondition(nextConds)
+          const nextDamage = calculateSetDiffDamageFee(borrowScope, nextConds)
+          return {
+            ...item,
+            bookConditions: nextConds,
+            bookCondition: nextHighest,
+            damageFee: nextDamage,
+            totalSurcharge: lateFee + nextDamage
+          }
+        }
+        if (field === 'totalSurcharge') {
+          const parsedTotal = Math.max(lateFee, Number(value || 0))
+          return {
+            ...item,
+            totalSurcharge: parsedTotal,
+            damageFee: Math.max(0, parsedTotal - lateFee)
           }
         }
         return { ...item, [field]: value }
       })
     )
+  }
+
+  function toggleAccountFineSelection(itemKey) {
+    setQrPaymentSession(null)
+    setSelectedAccountFineKeys((prev) =>
+      prev.includes(itemKey) ? prev.filter((k) => k !== itemKey) : [...prev, itemKey]
+    )
+  }
+
+  function handleToggleAllAccountFines() {
+    const items = selectedTicket?.accountFineItems || []
+    if (items.length === 0) return
+    setQrPaymentSession(null)
+    const allKeys = items.map((fi, idx) => getAccountFineItemKey(fi, idx))
+    const allSelected = allKeys.every((k) => selectedAccountFineKeys.includes(k))
+    setSelectedAccountFineKeys(allSelected ? [] : allKeys)
   }
 
   async function handleGenerateQrPayment() {
@@ -230,15 +407,29 @@ export default function ReturnWorkflowPage() {
     }
     setQrLoading(true)
     try {
+      const settledFineIds = selectedAccountFineItems
+        .map((fi) => fi.fineId)
+        .filter((id) => id != null)
+      const settledBorrowDetailIds = selectedAccountFineItems
+        .filter((fi) => fi.sourceType === 'OVERDUE_BORROW_DETAIL' && fi.borrowDetailId != null)
+        .map((fi) => fi.borrowDetailId)
+
       const payload = {
         items: inspectionItems.map((item) => ({
           borrowDetailId: item.borrowDetailId,
           bookCondition: item.bookCondition || 'NORMAL',
+          bookConditions: normalizeReturnConditions(
+            item.borrowConditions || item.borrowCondition,
+            item.bookConditions || [item.bookCondition]
+          ),
           damageFee: Number(item.damageFee || 0),
           note: item.note?.trim() || null
         })),
         librarianNote: librarianNote.trim() || null,
-        stationCampus
+        stationCampus,
+        includeAccountFines: selectedAccountFineItems.length > 0,
+        settledFineIds,
+        settledBorrowDetailIds
       }
       const session = await paymentApi.createReturnTicketQr(selectedTicket.id, payload)
       setQrPaymentSession(session)
@@ -272,16 +463,30 @@ export default function ReturnWorkflowPage() {
     const effectiveMethod = overrideMethod || paymentMethod
     setSubmitting(true)
     try {
+      const settledFineIds = selectedAccountFineItems
+        .map((fi) => fi.fineId)
+        .filter((id) => id != null)
+      const settledBorrowDetailIds = selectedAccountFineItems
+        .filter((fi) => fi.sourceType === 'OVERDUE_BORROW_DETAIL' && fi.borrowDetailId != null)
+        .map((fi) => fi.borrowDetailId)
+
       const payload = {
         items: inspectionItems.map((item) => ({
           borrowDetailId: item.borrowDetailId,
           bookCondition: item.bookCondition || 'NORMAL',
+          bookConditions: normalizeReturnConditions(
+            item.borrowConditions || item.borrowCondition,
+            item.bookConditions || [item.bookCondition]
+          ),
           damageFee: Number(item.damageFee || 0),
           note: item.note?.trim() || null
         })),
         librarianNote: librarianNote.trim() || null,
         paymentMethod: modalGrandTotalFine > 0 ? effectiveMethod : null,
-        stationCampus
+        stationCampus,
+        includeAccountFines: selectedAccountFineItems.length > 0,
+        settledFineIds,
+        settledBorrowDetailIds
       }
       await returnApi.complete(selectedTicket.id, payload)
       showToast(`Đã hoàn tất nhận trả phiếu ${selectedTicket.ticketCode}`)
@@ -323,12 +528,32 @@ export default function ReturnWorkflowPage() {
 
     setQrSearching(true)
     try {
+      const parsed = parseAdminQrScan(raw)
       const match = raw.match(/RT-[A-Z0-9-]+/i)
-      const lookupCode = match ? match[0].toUpperCase() : raw
+      const lookupCode = parsed?.code || (match ? match[0].toUpperCase() : raw)
       const found = await returnApi.getByCode(lookupCode)
       setIsQrModalOpen(false)
       setQrInputCode('')
-      openDetailModal(found)
+      if (
+        found?.campusMismatch ||
+        (!isAdmin && lockedCampus && found?.returnCampus && found.returnCampus !== lockedCampus)
+      ) {
+        const expectedLabel =
+          found?.returnCampusLabel || found?.campusLabel || getCampusDisplayName(found?.returnCampus)
+        const currentLabel =
+          found?.librarianCampusLabel || getCampusDisplayName(lockedCampus || getStoredStationCampus())
+        setSelectedTicket(null)
+        setCampusMismatchAlert({
+          code: found?.ticketCode || lookupCode,
+          currentCampusLabel: currentLabel,
+          expectedCampusLabel: expectedLabel,
+          message:
+            found?.message ||
+            `Tài khoản Thủ thư của bạn thuộc ${currentLabel}, nhưng phiếu trả ${found?.ticketCode || lookupCode} thuộc ${expectedLabel}.`
+        })
+        return
+      }
+      openDetailModal(found, { useStationCampus: Boolean(lockedCampus) })
     } catch (err) {
       showToast(err.message || 'Không tìm thấy phiếu hẹn trả phù hợp', 'error')
     } finally {
@@ -339,7 +564,7 @@ export default function ReturnWorkflowPage() {
   function handleClearFilters() {
     setSearchKeyword('')
     setSelectedDate('')
-    setSelectedCampus('ALL')
+    setSelectedCampus(lockedCampus || 'ALL')
   }
 
   function scrollToStage(stageId) {
@@ -377,13 +602,13 @@ export default function ReturnWorkflowPage() {
   const filteredTickets = baseFilteredTickets
 
   const pendingTickets = baseFilteredTickets.filter(
-    (t) => t.status === 'PENDING_RETURN' && !t.isTicketExpired48h
+    (t) => t.status === 'PENDING_RETURN' && !t.isExpiredReturn
   )
   const completedTickets = baseFilteredTickets.filter((t) => t.status === 'COMPLETED')
-  const expiredReturnTickets = baseFilteredTickets.filter(
-    (t) => t.status === 'PENDING_RETURN' && t.isTicketExpired48h
+  const expiredReturnTickets = baseFilteredTickets.filter((t) => t.isExpiredReturn)
+  const cancelledTickets = baseFilteredTickets.filter(
+    (t) => t.status === 'CANCELLED' && !t.isAutoCancelledExpired
   )
-  const cancelledTickets = baseFilteredTickets.filter((t) => t.status === 'CANCELLED')
 
   const stageTicketsMap = {
     PENDING_RETURN: pendingTickets,
@@ -405,10 +630,12 @@ export default function ReturnWorkflowPage() {
       COMPLETED: { background: '#ecfdf5', color: '#15803d' },
       CANCELLED: { background: '#fef2f2', color: '#b91c1c' }
     }
-    const st = ticket.isTicketExpired48h
+    const st = ticket.isExpiredReturn
       ? { background: '#fef2f2', color: '#dc2626' }
       : stylesByStatus[ticket.status] || { background: '#eff6ff', color: '#1d4ed8' }
-    const mainLabel = ticket.isTicketExpired48h
+    const mainLabel = ticket.isAutoCancelledExpired
+      ? 'Hết hạn · Tự động hủy'
+      : ticket.isTicketExpired48h
       ? 'Quá hạn >48h'
       : ticket.statusLabel || ticket.status
 
@@ -589,6 +816,52 @@ export default function ReturnWorkflowPage() {
         >
           {noteParts.join(' · ')}
         </div>
+        {ticket.status === 'PENDING_RETURN' && (ticket.totalPayableAmount || 0) > 0 && (
+          <div
+            style={{
+              fontSize: '11px',
+              color: (ticket.estimatedLateFee || 0) > 0 ? '#b91c1c' : '#9a3412',
+              background: (ticket.estimatedLateFee || 0) > 0 ? '#fef2f2' : '#fff7ed',
+              border: (ticket.estimatedLateFee || 0) > 0 ? '1px solid #fecaca' : '1px solid #fed7aa',
+              borderRadius: '6px',
+              padding: '4px 8px',
+              marginTop: '6px',
+              fontWeight: 600
+            }}
+          >
+            {(ticket.estimatedLateFee || 0) > 0 ? (
+              <>
+                Phạt trễ hạn phiếu: {formatCurrency(ticket.estimatedLateFee)}
+                {(ticket.accountFineAmount || 0) > 0 && (
+                  <span style={{ color: '#9a3412', fontWeight: 500 }}>
+                    {' '}
+                    · Nợ TK khác {formatCurrency(ticket.accountFineAmount)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                Còn nợ quá hạn TK: {formatCurrency(ticket.accountFineAmount)} (tích chọn thu gộp)
+              </>
+            )}
+          </div>
+        )}
+        {ticket.status === 'COMPLETED' && (ticket.totalPayableAmount || 0) > 0 && (
+          <div
+            style={{
+              fontSize: '11px',
+              color: '#15803d',
+              background: '#f0fdf4',
+              border: '1px solid #bbf7d0',
+              borderRadius: '6px',
+              padding: '4px 8px',
+              marginTop: '6px',
+              fontWeight: 600
+            }}
+          >
+            Đã thu phạt: {formatCurrency(ticket.totalPayableAmount)}
+          </div>
+        )}
         {ticket.isTicketExpired48h && ticket.createdAt && (
           <div
             style={{
@@ -605,12 +878,22 @@ export default function ReturnWorkflowPage() {
     )
   }
 
+  const modalLateTotal = inspectionItems.reduce(
+    (sum, item) => sum + Number(item.estimatedLateFee || 0),
+    0
+  )
   const modalDamageTotal = inspectionItems.reduce(
     (sum, item) => sum + Number(item.damageFee || 0),
     0
   )
-  const modalLateTotal = selectedTicket?.estimatedLateFee || 0
-  const modalGrandTotalFine = modalLateTotal + modalDamageTotal
+  const selectedAccountFineItems = (selectedTicket?.accountFineItems || []).filter((fi, idx) =>
+    selectedAccountFineKeys.includes(getAccountFineItemKey(fi, idx))
+  )
+  const modalAccountFineTotal = selectedAccountFineItems.reduce(
+    (sum, fi) => sum + Number(fi.amount || 0),
+    0
+  )
+  const modalGrandTotalFine = modalLateTotal + modalDamageTotal + modalAccountFineTotal
   const isWrongStation =
     selectedTicket && stationCampus !== selectedTicket.returnCampus
 
@@ -743,7 +1026,7 @@ export default function ReturnWorkflowPage() {
               scrollToStage('EXPIRED_RETURN')
             }
           }}
-          title="Phiếu hẹn trả đã quá 48 giờ từ lúc tạo nhưng chưa hoàn tất trả"
+          title="Phiếu hẹn trả đã hết ngày hẹn trả hoặc quá 48 giờ nhưng chưa hoàn tất trả"
           style={{
             cursor: 'pointer',
             outline: highlightedStage === 'EXPIRED_RETURN' ? '2px solid #dc2626' : 'none'
@@ -826,17 +1109,36 @@ export default function ReturnWorkflowPage() {
             title="Lọc theo ngày hẹn trả"
           />
 
-          <select
-            className="date-input"
-            value={selectedCampus}
-            onChange={(e) => setSelectedCampus(e.target.value)}
-            title="Lọc theo cơ sở trả sách"
-          >
-            <option value="ALL">Tất cả cơ sở</option>
-            <option value="CS1">Cơ sở 1 (CS1)</option>
-            <option value="CS2">Cơ sở 2 (CS2)</option>
-            <option value="CS3">Cơ sở 3 (CS3)</option>
-          </select>
+          {lockedCampus ? (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                background: '#f0fdfa',
+                border: '1px solid #99f6e4',
+                color: '#0f766e',
+                fontSize: '12px',
+                fontWeight: 700
+              }}
+            >
+              <MapPin size={13} /> Cơ sở trực: {getCampusDisplayName(lockedCampus)}
+            </span>
+          ) : (
+            <select
+              className="date-input"
+              value={selectedCampus}
+              onChange={(e) => setSelectedCampus(e.target.value)}
+              title="Lọc theo cơ sở trả sách"
+            >
+              <option value="ALL">Tất cả cơ sở</option>
+              <option value="CS1">Cơ sở 1 (CS1)</option>
+              <option value="CS2">Cơ sở 2 (CS2)</option>
+              <option value="CS3">Cơ sở 3 (CS3)</option>
+            </select>
+          )}
 
           {hasActiveFilter && (
             <button
@@ -1205,6 +1507,93 @@ export default function ReturnWorkflowPage() {
       )}
 
       {/* ========================================================================= */}
+      {/* MODAL THONG BAO SAI CO SO (KHONG HIEN THI SACH TRONG PHIEU)               */}
+      {/* ========================================================================= */}
+      {campusMismatchAlert && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 80,
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '460px',
+              width: '100%',
+              padding: '24px',
+              textAlign: 'center',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)',
+              border: '1.5px solid #fecaca'
+            }}
+          >
+            <div
+              style={{
+                width: '54px',
+                height: '54px',
+                borderRadius: '50%',
+                background: '#fee2e2',
+                color: '#dc2626',
+                display: 'grid',
+                placeItems: 'center',
+                margin: '0 auto 14px'
+              }}
+            >
+              <AlertTriangle size={28} />
+            </div>
+            <h3 style={{ margin: '0 0 8px', fontSize: '17px', fontWeight: 700, color: '#991b1b' }}>
+              Sai cơ sở tiếp nhận!
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#334155', lineHeight: 1.6 }}>
+              {campusMismatchAlert.message}
+            </p>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '8px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                fontSize: '12px',
+                color: '#7f1d1d',
+                marginBottom: '18px',
+                textAlign: 'left',
+                lineHeight: 1.55
+              }}
+            >
+              <div>
+                <strong>Mã phiếu:</strong> {campusMismatchAlert.code}
+              </div>
+              <div>
+                <strong>Cơ sở của bạn:</strong> {campusMismatchAlert.currentCampusLabel}
+              </div>
+              <div>
+                <strong>Cơ sở của phiếu trả:</strong> {campusMismatchAlert.expectedCampusLabel}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="button button--primary"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                background: '#dc2626',
+                borderColor: '#dc2626'
+              }}
+              onClick={() => setCampusMismatchAlert(null)}
+            >
+              Đóng thông báo
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* MODAL 1: Chi tiet & Doi soat hoan tat phieu hen tra                        */}
       {/* ========================================================================= */}
       {selectedTicket && (
@@ -1268,6 +1657,38 @@ export default function ReturnWorkflowPage() {
                 <X size={18} />
               </button>
             </div>
+
+            {/* Canh bao sai co so noi bat ngay dau modal khi quay dang truc khac co so voi phieu tra */}
+            {selectedTicket.status === 'PENDING_RETURN' && isWrongStation && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  padding: '12px 14px',
+                  marginBottom: '14px',
+                  borderRadius: '10px',
+                  background: '#fef2f2',
+                  border: '1.5px solid #fca5a5',
+                  color: '#991b1b',
+                  fontSize: '12.5px',
+                  lineHeight: 1.5
+                }}
+              >
+                <AlertTriangle size={18} color="#dc2626" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <strong style={{ display: 'block', color: '#b91c1c', marginBottom: '2px' }}>
+                    Cảnh báo sai cơ sở tiếp nhận!
+                  </strong>
+                  <span>
+                    Trạm quét hiện tại đang chọn <strong>{getCampusDisplayName(stationCampus)}</strong>, trong khi phiếu{' '}
+                    <strong>{selectedTicket.ticketCode}</strong> bắt buộc trả về đúng{' '}
+                    <strong>{selectedTicket.campusLabel || getCampusDisplayName(selectedTicket.returnCampus)}</strong>.
+                    Không thể hoàn tất nhận trả khi sai cơ sở.
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Thong tin sinh vien & lich hen */}
             <div
@@ -1409,7 +1830,9 @@ export default function ReturnWorkflowPage() {
                     </thead>
                     <tbody>
                       {inspectionItems.map((item) => {
-                        const borrowMeta = getBookConditionMeta(item.borrowCondition)
+                        const borrowList = normalizeBorrowConditions(
+                          item.borrowConditions || item.borrowCondition
+                        )
                         return (
                           <tr key={item.borrowDetailId} style={{ borderTop: '1px solid #f1f5f9' }}>
                             <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
@@ -1435,69 +1858,85 @@ export default function ReturnWorkflowPage() {
                                 </span>
                               )}
                             </td>
-                            <td style={{ padding: '8px 8px' }}>
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  padding: '2px 7px',
-                                  borderRadius: '4px',
-                                  background: borrowMeta.bg,
-                                  color: borrowMeta.color,
-                                  border: `1px solid ${borrowMeta.border}`
-                                }}
-                              >
-                                {borrowMeta.label}
-                              </span>
+                            <td style={{ padding: (item.estimatedLateFee || 0) > 0 ? '12px 8px 30px' : '8px 8px', verticalAlign: 'middle' }}>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                {borrowList.map((bCode, bIdx) => {
+                                  const bMeta = getBookConditionMeta(bCode)
+                                  return (
+                                    <span
+                                      key={bIdx}
+                                      style={{
+                                        display: 'inline-block',
+                                        fontSize: '10.5px',
+                                        fontWeight: 600,
+                                        padding: '2px 7px',
+                                        borderRadius: '4px',
+                                        background: bMeta.bg,
+                                        color: bMeta.color,
+                                        border: `1px solid ${bMeta.border}`
+                                      }}
+                                    >
+                                      {bMeta.label}
+                                    </span>
+                                  )
+                                })}
+                              </div>
                               {item.borrowConditionNote && (
                                 <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
                                   {item.borrowConditionNote}
                                 </div>
                               )}
                             </td>
-                            <td style={{ padding: '8px 8px' }}>
-                              <select
-                                className="date-input"
-                                style={{ width: '100%', padding: '6px 8px', fontSize: '11px' }}
-                                value={item.bookCondition}
-                                onChange={(e) =>
-                                  updateInspectionItem(
-                                    item.borrowDetailId,
-                                    'bookCondition',
-                                    e.target.value
-                                  )
-                                }
-                              >
-                                {RETURN_CONDITION_OPTIONS.map((opt) => {
-                                  const allowed = isReturnConditionAllowed(item.borrowCondition, opt.value)
-                                  const diffFee = calculateDefaultDamageFee(item.borrowCondition, opt.value)
-                                  return (
-                                    <option key={opt.value} value={opt.value} disabled={!allowed}>
-                                      {opt.label} ({diffFee > 0 ? `+${formatVnd(diffFee)}` : '0 đ'})
-                                    </option>
-                                  )
-                                })}
-                              </select>
-                            </td>
-                            <td style={{ padding: '8px 8px' }}>
-                              <input
-                                type="number"
-                                min="0"
-                                step="1000"
-                                className="date-input"
-                                style={{ width: '100%', padding: '6px 8px', boxSizing: 'border-box' }}
-                                value={item.damageFee}
-                                onChange={(e) =>
-                                  updateInspectionItem(
-                                    item.borrowDetailId,
-                                    'damageFee',
-                                    e.target.value
-                                  )
+                            <td style={{ padding: (item.estimatedLateFee || 0) > 0 ? '12px 8px 30px' : '8px 8px', verticalAlign: 'middle' }}>
+                              <ReturnConditionMultiSelect
+                                mode="return"
+                                borrowCondition={item.borrowCondition}
+                                borrowConditions={item.borrowConditions}
+                                selectedConditions={item.bookConditions}
+                                onChange={(nextConds) =>
+                                  updateInspectionItem(item.borrowDetailId, 'bookConditions', nextConds)
                                 }
                               />
                             </td>
-                            <td style={{ padding: '8px 8px' }}>
+                            <td style={{ padding: (item.estimatedLateFee || 0) > 0 ? '12px 8px 30px' : '8px 8px', verticalAlign: 'middle' }}>
+                              <div style={{ position: 'relative' }}>
+                                <input
+                                  type="number"
+                                  min={item.estimatedLateFee || 0}
+                                  step="1000"
+                                  className="date-input"
+                                  style={{ width: '100%', padding: '6px 8px', boxSizing: 'border-box' }}
+                                  value={item.totalSurcharge ?? item.damageFee ?? 0}
+                                  onChange={(e) =>
+                                    updateInspectionItem(
+                                      item.borrowDetailId,
+                                      'totalSurcharge',
+                                      e.target.value
+                                    )
+                                  }
+                                />
+                                {(item.estimatedLateFee || 0) > 0 && (
+                                  <div
+                                    style={{
+                                      position: 'absolute',
+                                      top: 'calc(100% + 3px)',
+                                      left: '2px',
+                                      fontSize: '10px',
+                                      lineHeight: 1.35,
+                                      color: '#9a3412',
+                                      fontWeight: 600,
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    <div>Trễ {formatCurrency(item.estimatedLateFee)}</div>
+                                    {Number(item.damageFee || 0) > 0 && (
+                                      <div>Hư hại {formatCurrency(item.damageFee)}</div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ padding: (item.estimatedLateFee || 0) > 0 ? '12px 8px 30px' : '8px 8px', verticalAlign: 'middle' }}>
                               <input
                                 type="text"
                                 className="date-input"
@@ -1540,8 +1979,9 @@ export default function ReturnWorkflowPage() {
                     </thead>
                     <tbody>
                       {selectedTicket.items.map((item, idx) => {
-                        const borrowMeta = getBookConditionMeta(item.borrowCondition)
-                        const returnMeta = getBookConditionMeta(item.bookCondition)
+                        const borrowList = normalizeBorrowConditions(
+                          item.borrowConditions || item.borrowCondition
+                        )
                         return (
                           <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
                             <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
@@ -1565,20 +2005,35 @@ export default function ReturnWorkflowPage() {
                               </span>
                             </td>
                             <td style={{ padding: '8px 8px', textAlign: 'center' }}>
-                              <span
+                              <div
                                 style={{
-                                  display: 'inline-block',
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  padding: '2px 7px',
-                                  borderRadius: '4px',
-                                  background: borrowMeta.bg,
-                                  color: borrowMeta.color,
-                                  border: `1px solid ${borrowMeta.border}`
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  justifyContent: 'center',
+                                  gap: '4px'
                                 }}
                               >
-                                {borrowMeta.label}
-                              </span>
+                                {borrowList.map((bCode, bIdx) => {
+                                  const bMeta = getBookConditionMeta(bCode)
+                                  return (
+                                    <span
+                                      key={bIdx}
+                                      style={{
+                                        display: 'inline-block',
+                                        fontSize: '10.5px',
+                                        fontWeight: 600,
+                                        padding: '2px 7px',
+                                        borderRadius: '4px',
+                                        background: bMeta.bg,
+                                        color: bMeta.color,
+                                        border: `1px solid ${bMeta.border}`
+                                      }}
+                                    >
+                                      {bMeta.label}
+                                    </span>
+                                  )
+                                })}
+                              </div>
                               {item.borrowConditionNote && (
                                 <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
                                   {item.borrowConditionNote}
@@ -1586,20 +2041,38 @@ export default function ReturnWorkflowPage() {
                               )}
                             </td>
                             <td style={{ padding: '8px 8px', textAlign: 'center' }}>
-                              <span
+                              <div
                                 style={{
-                                  display: 'inline-block',
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  padding: '2px 7px',
-                                  borderRadius: '4px',
-                                  background: returnMeta.bg,
-                                  color: returnMeta.color,
-                                  border: `1px solid ${returnMeta.border}`
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  justifyContent: 'center',
+                                  gap: '4px'
                                 }}
                               >
-                                {returnMeta.label}
-                              </span>
+                                {(Array.isArray(item.bookConditions) && item.bookConditions.length > 0
+                                  ? item.bookConditions
+                                  : [item.bookCondition || 'NORMAL']
+                                ).map((condCode, cIdx) => {
+                                  const cMeta = getBookConditionMeta(condCode)
+                                  return (
+                                    <span
+                                      key={cIdx}
+                                      style={{
+                                        display: 'inline-block',
+                                        fontSize: '10.5px',
+                                        fontWeight: 600,
+                                        padding: '2px 7px',
+                                        borderRadius: '4px',
+                                        background: cMeta.bg,
+                                        color: cMeta.color,
+                                        border: `1px solid ${cMeta.border}`
+                                      }}
+                                    >
+                                      {cMeta.label}
+                                    </span>
+                                  )
+                                })}
+                              </div>
                             </td>
                             <td style={{ padding: '8px 14px 8px 6px', textAlign: 'center', fontWeight: 600 }}>
                               {formatCurrency(item.damageFee)}
@@ -1632,7 +2105,9 @@ export default function ReturnWorkflowPage() {
                     </thead>
                     <tbody>
                       {selectedTicket.items.map((item, idx) => {
-                        const borrowMeta = getBookConditionMeta(item.borrowCondition)
+                        const borrowList = normalizeBorrowConditions(
+                          item.borrowConditions || item.borrowCondition
+                        )
                         return (
                           <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
                             <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
@@ -1656,20 +2131,35 @@ export default function ReturnWorkflowPage() {
                               </span>
                             </td>
                             <td style={{ padding: '8px 8px', textAlign: 'center' }}>
-                              <span
+                              <div
                                 style={{
-                                  display: 'inline-block',
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  padding: '2px 7px',
-                                  borderRadius: '4px',
-                                  background: borrowMeta.bg,
-                                  color: borrowMeta.color,
-                                  border: `1px solid ${borrowMeta.border}`
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  justifyContent: 'center',
+                                  gap: '4px'
                                 }}
                               >
-                                {borrowMeta.label}
-                              </span>
+                                {borrowList.map((bCode, bIdx) => {
+                                  const bMeta = getBookConditionMeta(bCode)
+                                  return (
+                                    <span
+                                      key={bIdx}
+                                      style={{
+                                        display: 'inline-block',
+                                        fontSize: '10.5px',
+                                        fontWeight: 600,
+                                        padding: '2px 7px',
+                                        borderRadius: '4px',
+                                        background: bMeta.bg,
+                                        color: bMeta.color,
+                                        border: `1px solid ${bMeta.border}`
+                                      }}
+                                    >
+                                      {bMeta.label}
+                                    </span>
+                                  )
+                                })}
+                              </div>
                               {item.borrowConditionNote && (
                                 <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
                                   {item.borrowConditionNote}
@@ -1684,6 +2174,86 @@ export default function ReturnWorkflowPage() {
                 )}
               </div>
             </div>
+
+            {selectedTicket.status === 'COMPLETED' && (selectedTicket.totalPayableAmount || 0) > 0 && (
+              <div
+                style={{
+                  padding: '12px',
+                  background: '#f0fdf4',
+                  borderRadius: '8px',
+                  border: '1px solid #bbf7d0',
+                  fontSize: '12px',
+                  marginBottom: '16px'
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#166534', marginBottom: '6px' }}>
+                  Tổng kết phí phạt đã thu cùng phiếu trả (1 lần)
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                    gap: '8px'
+                  }}
+                >
+                  <div>
+                    <span style={{ color: '#15803d' }}>Phí trễ hạn phiếu:</span>
+                    <strong style={{ display: 'block', color: '#0f172a' }}>
+                      {formatCurrency(selectedTicket.estimatedLateFee || 0)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ color: '#15803d' }}>Phụ thu hư hại / mất:</span>
+                    <strong style={{ display: 'block', color: '#0f172a' }}>
+                      {formatCurrency(selectedTicket.totalDamageFee || 0)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ color: '#15803d' }}>Nợ tài khoản thu gộp:</span>
+                    <strong style={{ display: 'block', color: '#c2410c' }}>
+                      {formatCurrency(selectedTicket.accountFineAmount || 0)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ color: '#15803d' }}>Tổng đã thu:</span>
+                    <strong style={{ display: 'block', color: '#166534' }}>
+                      {formatCurrency(selectedTicket.totalPayableAmount || 0)}
+                    </strong>
+                  </div>
+                </div>
+                {selectedTicket.accountFineItems?.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: '8px',
+                      paddingTop: '8px',
+                      borderTop: '1px dashed #86efac',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px'
+                    }}
+                  >
+                    {selectedTicket.accountFineItems.map((fineItem, fIdx) => (
+                      <div
+                        key={fIdx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '11.5px',
+                          color: '#166534'
+                        }}
+                      >
+                        <span>
+                          • {fineItem.bookTitle || fineItem.note}
+                          {fineItem.fineCode ? ` (${fineItem.fineCode})` : ''}
+                        </span>
+                        <strong>{formatCurrency(fineItem.amount || 0)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Phan kiem tra co so quay, phi phat va ghi chu khi PENDING_RETURN */}
             {selectedTicket.status === 'PENDING_RETURN' && (
@@ -1737,7 +2307,7 @@ export default function ReturnWorkflowPage() {
                   )}
                 </div>
 
-                {modalGrandTotalFine > 0 && (
+                {(modalGrandTotalFine > 0 || (selectedTicket.accountFineItems?.length || 0) > 0) && (
                   <div
                     style={{
                       padding: '12px',
@@ -1748,11 +2318,18 @@ export default function ReturnWorkflowPage() {
                     }}
                   >
                     <div style={{ fontWeight: 700, color: '#92400e', marginBottom: '6px' }}>
-                      Tổng kết phí phạt dự kiến
+                      Tổng kết phí phạt cần thu (gộp 1 lần)
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '10px' }}>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                        gap: '8px',
+                        marginBottom: '10px'
+                      }}
+                    >
                       <div>
-                        <span style={{ color: '#78350f' }}>Phí trễ hạn (5.000đ/ngày):</span>
+                        <span style={{ color: '#78350f' }}>Phí trễ hạn phiếu (5.000đ/ngày):</span>
                         <strong style={{ display: 'block', color: '#0f172a' }}>
                           {formatCurrency(modalLateTotal)}
                         </strong>
@@ -1764,87 +2341,184 @@ export default function ReturnWorkflowPage() {
                         </strong>
                       </div>
                       <div>
-                        <span style={{ color: '#78350f' }}>Tổng cộng:</span>
-                        <strong style={{ display: 'block', color: '#b91c1c' }}>
+                        <span style={{ color: '#78350f' }}>Nợ tài khoản đã chọn:</span>
+                        <strong
+                          style={{
+                            display: 'block',
+                            color: modalAccountFineTotal > 0 ? '#c2410c' : '#0f172a'
+                          }}
+                        >
+                          {formatCurrency(modalAccountFineTotal)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span style={{ color: '#78350f' }}>Tổng thu 1 lần:</span>
+                        <strong style={{ display: 'block', color: modalGrandTotalFine > 0 ? '#b91c1c' : '#15803d' }}>
                           {formatCurrency(modalGrandTotalFine)}
                         </strong>
                       </div>
                     </div>
 
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#78350f',
-                        marginBottom: '6px'
-                      }}
-                    >
-                      Hình thức thanh toán phạt
-                    </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                      <button
-                        type="button"
-                        className={`button ${paymentMethod === 'CASH' ? 'button--primary' : 'button--secondary'}`}
-                        style={{ justifyContent: 'center', fontSize: '12px', padding: '8px 10px' }}
-                        onClick={() => {
-                          setPaymentMethod('CASH')
-                          setQrPaymentSession(null)
-                        }}
-                      >
-                        <Banknote size={15} /> Tiền mặt tại quầy
-                      </button>
-                      <button
-                        type="button"
-                        className={`button ${paymentMethod === 'TRANSFER' ? 'button--primary' : 'button--secondary'}`}
-                        style={{ justifyContent: 'center', fontSize: '12px', padding: '8px 10px' }}
-                        onClick={() => setPaymentMethod('TRANSFER')}
-                      >
-                        <CreditCard size={15} /> Chuyển khoản VietQR
-                      </button>
-                    </div>
-
-                    {paymentMethod === 'TRANSFER' && !qrPaymentSession && (
+                    {selectedTicket.accountFineItems?.length > 0 && (
                       <div
                         style={{
-                          marginTop: '10px',
-                          padding: '10px 12px',
-                          background: '#eff6ff',
-                          border: '1px dashed #93c5fd',
-                          borderRadius: '8px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                          flexWrap: 'wrap'
+                          marginBottom: modalGrandTotalFine > 0 ? '10px' : 0,
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          background: '#fff7ed',
+                          border: '1px solid #fed7aa'
                         }}
                       >
-                        <span style={{ fontSize: '11.5px', color: '#1e3a8a' }}>
-                          Tạo mã VietQR Techcombank (<strong>19077452603016 · Võ Tùng Sơn</strong>) tự điền sẵn số tiền &amp; nội dung đối soát.
-                        </span>
-                        <button
-                          type="button"
-                          className="button button--primary"
-                          style={{ whiteSpace: 'nowrap' }}
-                          disabled={qrLoading || isWrongStation}
-                          onClick={handleGenerateQrPayment}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            marginBottom: '6px',
+                            flexWrap: 'wrap'
+                          }}
                         >
-                          <QrCode size={14} />
-                          {qrLoading ? 'Đang tạo mã QR...' : `Tạo mã QR (${formatCurrency(modalGrandTotalFine)})`}
-                        </button>
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#9a3412' }}>
+                            Sách quá hạn / nợ phạt còn lại trên tài khoản (tích chọn để thu gộp):
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleToggleAllAccountFines}
+                            style={{
+                              border: '1px solid #fdba74',
+                              background: '#ffffff',
+                              color: '#c2410c',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              borderRadius: '5px',
+                              padding: '2px 8px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {selectedAccountFineKeys.length === selectedTicket.accountFineItems.length
+                              ? 'Bỏ chọn tất cả'
+                              : 'Chọn tất cả'}
+                          </button>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {selectedTicket.accountFineItems.map((fineItem, fIdx) => {
+                            const itemKey = getAccountFineItemKey(fineItem, fIdx)
+                            const isChecked = selectedAccountFineKeys.includes(itemKey)
+                            return (
+                              <label
+                                key={itemKey}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '8px',
+                                  fontSize: '11.5px',
+                                  color: '#7c2d12',
+                                  padding: '5px 8px',
+                                  borderRadius: '6px',
+                                  background: isChecked ? '#ffedd5' : '#ffffff',
+                                  border: isChecked ? '1px solid #fb923c' : '1px solid #fed7aa',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleAccountFineSelection(itemKey)}
+                                    style={{ cursor: 'pointer', flexShrink: 0 }}
+                                  />
+                                  <span>{fineItem.label || fineItem.bookTitle || fineItem.note}</span>
+                                </span>
+                                <strong style={{ flexShrink: 0 }}>
+                                  {formatCurrency(fineItem.amount || 0)}
+                                </strong>
+                              </label>
+                            )
+                          })}
+                        </div>
                       </div>
                     )}
 
-                    {paymentMethod === 'TRANSFER' && qrPaymentSession && (
-                      <VietQrPaymentBox
-                        session={qrPaymentSession}
-                        currentAmount={modalGrandTotalFine}
-                        disabled={isWrongStation}
-                        submitting={submitting || qrLoading}
-                        onRefreshQr={handleGenerateQrPayment}
-                        onPaymentAutoConfirmed={handlePaymentAutoConfirmed}
-                        onManualConfirm={() => handleCompleteReturn('TRANSFER')}
-                      />
+                    {modalGrandTotalFine > 0 && (
+                      <>
+                        <label
+                          style={{
+                            display: 'block',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: '#78350f',
+                            marginBottom: '6px'
+                          }}
+                        >
+                          Hình thức thanh toán phạt
+                        </label>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <button
+                            type="button"
+                            className={`button ${paymentMethod === 'CASH' ? 'button--primary' : 'button--secondary'}`}
+                            style={{ justifyContent: 'center', fontSize: '12px', padding: '8px 10px' }}
+                            onClick={() => {
+                              setPaymentMethod('CASH')
+                              setQrPaymentSession(null)
+                            }}
+                          >
+                            <Banknote size={15} /> Tiền mặt tại quầy
+                          </button>
+                          <button
+                            type="button"
+                            className={`button ${paymentMethod === 'TRANSFER' ? 'button--primary' : 'button--secondary'}`}
+                            style={{ justifyContent: 'center', fontSize: '12px', padding: '8px 10px' }}
+                            onClick={() => setPaymentMethod('TRANSFER')}
+                          >
+                            <CreditCard size={15} /> Chuyển khoản VietQR
+                          </button>
+                        </div>
+
+                        {paymentMethod === 'TRANSFER' && !qrPaymentSession && (
+                          <div
+                            style={{
+                              marginTop: '10px',
+                              padding: '10px 12px',
+                              background: '#eff6ff',
+                              border: '1px dashed #93c5fd',
+                              borderRadius: '8px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              flexWrap: 'wrap'
+                            }}
+                          >
+                            <span style={{ fontSize: '11.5px', color: '#1e3a8a' }}>
+                              Tạo mã VietQR Techcombank (<strong>19077452603016 · Võ Tùng Sơn</strong>) tự điền sẵn số tiền &amp; nội dung đối soát.
+                            </span>
+                            <button
+                              type="button"
+                              className="button button--primary"
+                              style={{ whiteSpace: 'nowrap' }}
+                              disabled={qrLoading || isWrongStation}
+                              onClick={handleGenerateQrPayment}
+                            >
+                              <QrCode size={14} />
+                              {qrLoading ? 'Đang tạo mã QR...' : `Tạo mã QR (${formatCurrency(modalGrandTotalFine)})`}
+                            </button>
+                          </div>
+                        )}
+
+                        {paymentMethod === 'TRANSFER' && qrPaymentSession && (
+                          <VietQrPaymentBox
+                            session={qrPaymentSession}
+                            currentAmount={modalGrandTotalFine}
+                            disabled={isWrongStation}
+                            submitting={submitting || qrLoading}
+                            onRefreshQr={handleGenerateQrPayment}
+                            onPaymentAutoConfirmed={handlePaymentAutoConfirmed}
+                            onManualConfirm={() => handleCompleteReturn('TRANSFER')}
+                          />
+                        )}
+                      </>
                     )}
                   </div>
                 )}

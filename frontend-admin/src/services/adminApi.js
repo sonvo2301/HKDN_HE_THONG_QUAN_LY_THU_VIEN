@@ -305,6 +305,14 @@ const adminApi = {
     })
     return res?.data || res
   },
+
+  /*
+   * Cập nhật thông tin & cơ sở trực của tài khoản Thủ thư (Chỉ ADMIN).
+   */
+  async updateLibrarian(id, payload) {
+    const res = await axiosClient.put(`/admin/librarians/${id}`, payload)
+    return res?.data || res
+  },
 }
 
 export default adminApi

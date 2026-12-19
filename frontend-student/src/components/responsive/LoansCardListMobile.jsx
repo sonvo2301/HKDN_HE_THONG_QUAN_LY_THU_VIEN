@@ -20,7 +20,12 @@ import {
   X,
 } from 'lucide-react';
 import { borrowApi } from '../../services/borrowApi';
-import { returnApi, MAX_RENEWALS_ALLOWED } from '../../services/returnApi';
+import {
+  returnApi,
+  MAX_RENEWALS_ALLOWED,
+  computeConsolidatedReturnFinePreview,
+  computeLoanOverdueForDate,
+} from '../../services/returnApi';
 import { mapLoanFromApi, hasValidAuthToken } from '../../utils/studentSession';
 import {
   getLocalIsoDate,
@@ -42,6 +47,24 @@ function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   const hours = Math.floor(totalMins / 60);
   const mins = totalMins % 60;
   return `${hours}g ${String(mins).padStart(2, '0')}p`;
+}
+
+function buildPendingReturnTicketMap(returnTickets) {
+  const map = new Map();
+  if (!Array.isArray(returnTickets)) return map;
+  for (const ticket of returnTickets) {
+    if (!ticket || !['PENDING_RETURN', 'PENDING_VERIFICATION'].includes(ticket.status)) {
+      continue;
+    }
+    const ids = Array.isArray(ticket.borrowDetailIds) ? ticket.borrowDetailIds : [];
+    for (const rawId of ids) {
+      const key = Number(rawId);
+      if (Number.isFinite(key) && !map.has(key)) {
+        map.set(key, ticket);
+      }
+    }
+  }
+  return map;
 }
 
 const MOBILE_RETURN_TIME_SLOTS = [
@@ -171,6 +194,11 @@ const STATUS_BADGE_MAP = {
     label: 'Sắp hết hạn',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
     accentBorder: 'border-amber-200',
+  },
+  PENDING_RETURN: {
+    label: 'Đang hẹn trả',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+    accentBorder: 'border-amber-300',
   },
   GRACE_24H: {
     label: 'Đã đóng phạt · 24h',
@@ -319,7 +347,11 @@ export default function LoansCardListMobile({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBookIds, setSelectedBookIds] = useState([]);
   const [returnModalBookIds, setReturnModalBookIds] = useState([]);
-  const [selectedDetailLoan, setSelectedDetailLoan] = useState(null);
+  const [selectedDetailLoanState, setSelectedDetailLoan] = useState(null);
+  const selectedDetailLoan = useMemo(() => {
+    if (!selectedDetailLoanState) return null;
+    return loans.find((item) => item.id === selectedDetailLoanState.id) || selectedDetailLoanState;
+  }, [loans, selectedDetailLoanState]);
   const [copiedBarcode, setCopiedBarcode] = useState(false);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
@@ -332,7 +364,7 @@ export default function LoansCardListMobile({
 
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [todayIso] = useState(() => getLocalIsoDate(0));
-  const [appointmentDate, setAppointmentDate] = useState(() => getLocalIsoDate(1));
+  const [appointmentDate, setAppointmentDate] = useState(() => getLocalIsoDate(0));
   const [appointmentTimeSlotChoice, setAppointmentTimeSlotChoice] = useState('14:00 - 16:30');
   const [appointmentNote, setAppointmentNote] = useState('');
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
@@ -497,11 +529,20 @@ export default function LoansCardListMobile({
           .filter((t) => t && ['PENDING_RETURN', 'PENDING_VERIFICATION'].includes(t.status))
           .map((t) => {
             const details = Array.isArray(t.returnDetails) ? t.returnDetails : [];
+            const detailIds = details
+              .map((rd) => Number(rd?.borrowDetail?.id ?? rd?.borrowDetailId))
+              .filter(Number.isFinite);
+            const fallbackIds = (Array.isArray(t.books) ? t.books : [])
+              .map((b) => Number(b?.borrowDetailId ?? b?.id))
+              .filter(Number.isFinite);
+            const borrowDetailIds = detailIds.length > 0 ? detailIds : fallbackIds;
             const ticketBooks = Array.isArray(t.books)
               ? t.books
               : details.map((rd) => {
                   const b = rd?.borrowDetail?.book;
                   return {
+                    id: b?.id || rd?.id,
+                    borrowDetailId: rd?.borrowDetail?.id ?? rd?.borrowDetailId ?? null,
                     title: b?.title || 'Giáo trình UTH',
                     code: b?.documentCode || `BK-${b?.id || rd?.id}`,
                   };
@@ -512,6 +553,12 @@ export default function LoansCardListMobile({
                   t.campus ||
                   details[0]?.borrowDetail?.borrowOrder?.pickupCampus
               ) || 'CS1';
+            const ticketLateFee = Number(t.ticketLateFee || 0);
+            const accountFineAmount = Number(t.accountFineAmount || 0);
+            const accountFineItems = Array.isArray(t.accountFineItems) ? t.accountFineItems : [];
+            const totalPayableAmount = Number(
+              t.totalPayableAmount ?? ticketLateFee + accountFineAmount
+            );
             return {
               id: t.ticketId || t.id || t.ticketCode,
               ticketId: t.ticketId || t.id || null,
@@ -521,7 +568,12 @@ export default function LoansCardListMobile({
               pickupDate: `Hẹn trả: ${String(t.scheduledReturnDate || '').slice(0, 10)}`,
               status: t.status || 'PENDING_RETURN',
               qrCodeBase64: t.qrCodeBase64 || null,
+              borrowDetailIds,
               books: ticketBooks,
+              ticketLateFee,
+              accountFineAmount,
+              accountFineItems,
+              totalPayableAmount,
             };
           })
       : [];
@@ -903,6 +955,16 @@ export default function LoansCardListMobile({
       return;
     }
 
+    const pendingReturnTicket = pendingReturnTicketByDetailId.get(
+      Number(target.borrowDetailId ?? target.id)
+    );
+    if (pendingReturnTicket) {
+      notify(
+        `Không thể gia hạn: Sách đang nằm trong phiếu hẹn trả ${pendingReturnTicket.code}. Vui lòng hủy phiếu hẹn trả trước.`
+      );
+      return;
+    }
+
     if (stats.hasBlockingOverdue) {
       notify('Bạn đang có sách quá hạn chưa đóng phạt — toàn bộ tính năng gia hạn và mượn mới đang bị khóa!');
       return;
@@ -957,6 +1019,7 @@ export default function LoansCardListMobile({
         target.status !== 'RETURNED' &&
         target.status !== 'LOST' &&
         (!target.orderStatus || target.orderStatus === 'BORROWED') &&
+        !pendingReturnTicketByDetailId.get(Number(target.borrowDetailId ?? target.id)) &&
         target.renewCount < MAX_RENEWALS_ALLOWED &&
         (target.status !== 'OVERDUE' || inGrace)
       );
@@ -1061,7 +1124,9 @@ export default function LoansCardListMobile({
     });
   };
 
-  const returnableLoans = useMemo(() => {
+  const pendingReturnTicketByDetailId = buildPendingReturnTicketMap(returnTickets);
+
+  const allActiveBorrowedLoans = useMemo(() => {
     return loans
       .filter((loan) => {
         if (loan.status === 'RETURNED' || loan.status === 'LOST') return false;
@@ -1079,6 +1144,13 @@ export default function LoansCardListMobile({
         };
       });
   }, [loans, ordersByCode]);
+
+  const returnableLoans = useMemo(() => {
+    return allActiveBorrowedLoans.filter((loan) => {
+      const key = Number(loan.borrowDetailId ?? loan.id);
+      return !pendingReturnTicketByDetailId.has(key);
+    });
+  }, [allActiveBorrowedLoans, pendingReturnTicketByDetailId]);
 
   const enforcedMobileReturnCampusCode = useMemo(() => {
     const selected = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
@@ -1102,27 +1174,38 @@ export default function LoansCardListMobile({
 
   const maxReturnDateInfo = useMemo(() => {
     const selected = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
+    if (selected.length === 0) return { iso: '', vi: '' };
     let earliestValidIso = '';
-    let earliestValidVi = '';
-    let earliestAnyIso = '';
-    let earliestAnyVi = '';
+    let hasOverdue = false;
     selected.forEach((l) => {
       const iso = parseViDateToIso(l.dueDate);
       if (!iso) return;
-      if (!earliestAnyIso || iso < earliestAnyIso) {
-        earliestAnyIso = iso;
-        earliestAnyVi = l.dueDate;
-      }
-      if (iso >= todayIso && (!earliestValidIso || iso < earliestValidIso)) {
-        earliestValidIso = iso;
-        earliestValidVi = l.dueDate;
+      if (iso >= todayIso) {
+        if (!earliestValidIso || iso < earliestValidIso) {
+          earliestValidIso = iso;
+        }
+      } else {
+        hasOverdue = true;
       }
     });
-    if (earliestValidIso) {
-      return { iso: earliestValidIso, vi: earliestValidVi };
-    }
-    return { iso: earliestAnyIso, vi: earliestAnyVi };
+    const maxOverdueIso = getLocalIsoDate(3);
+    const candidates = [];
+    if (earliestValidIso) candidates.push(earliestValidIso);
+    if (hasOverdue) candidates.push(maxOverdueIso);
+    if (candidates.length === 0) return { iso: '', vi: '' };
+    const finalIso = candidates.sort()[0];
+    return { iso: finalIso, vi: finalIso.split('-').reverse().join('/') };
   }, [returnableLoans, returnModalBookIds, todayIso]);
+
+  const mobileReturnFinePreview = useMemo(() => {
+    const selectedBooks = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
+    return computeConsolidatedReturnFinePreview({
+      selectedLoans: selectedBooks,
+      allActiveLoans: allActiveBorrowedLoans,
+      unpaidFines,
+      scheduledReturnDate: appointmentDate,
+    });
+  }, [returnableLoans, allActiveBorrowedLoans, returnModalBookIds, unpaidFines, appointmentDate]);
 
   const handleCancelPendingOrder = async (order) => {
     const orderKey = order.id || order.orderCode;
@@ -1212,7 +1295,11 @@ export default function LoansCardListMobile({
 
   const handleOpenScheduleModal = () => {
     if (returnableLoans.length === 0) {
-      notify('Hiện chưa có cuốn sách nào ở trạng thái đang mượn để tạo phiếu hẹn trả!');
+      notify(
+        allActiveBorrowedLoans.length > 0
+          ? 'Tất cả sách đang mượn hiện đã nằm trong phiếu hẹn trả chờ quét.'
+          : 'Hiện chưa có cuốn sách nào ở trạng thái đang mượn để tạo phiếu hẹn trả!'
+      );
       return;
     }
     const returnableSet = new Set(returnableLoans.map((l) => l.id));
@@ -1281,6 +1368,10 @@ export default function LoansCardListMobile({
     let ticketCode = fallbackCode;
     let ticketId = null;
     let qrCodeBase64 = null;
+    let ticketLateFee = mobileReturnFinePreview.ticketLateFee;
+    let accountFineAmount = mobileReturnFinePreview.accountFineAmount;
+    let accountFineItems = mobileReturnFinePreview.accountFineItems;
+    let totalPayableAmount = mobileReturnFinePreview.totalPayableAmount;
 
     try {
       const res = await returnApi.createReturnTicket({
@@ -1291,6 +1382,12 @@ export default function LoansCardListMobile({
       ticketCode = res?.ticketCode || res?.code || fallbackCode;
       ticketId = res?.ticketId || res?.id || null;
       qrCodeBase64 = res?.qrCodeBase64 || null;
+      if (!res?.isOfflineSimulation && res?.totalPayableAmount != null) {
+        ticketLateFee = Number(res.ticketLateFee || 0);
+        accountFineAmount = Number(res.accountFineAmount || 0);
+        accountFineItems = Array.isArray(res.accountFineItems) ? res.accountFineItems : [];
+        totalPayableAmount = Number(res.totalPayableAmount || 0);
+      }
     } catch (err) {
       if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
         setIsSubmittingReturn(false);
@@ -1307,10 +1404,17 @@ export default function LoansCardListMobile({
       returnCampus: targetReturnCampusCode,
       campus: targetReturnCampusFull,
       pickupDate: `Hẹn trả: ${appointmentDate} (${appointmentTimeSlot})`,
+      borrowDetailIds: returningBooks
+        .map((b) => Number(b.borrowDetailId ?? b.id))
+        .filter(Number.isFinite),
       books: returningBooks,
       status: 'PENDING_VERIFICATION',
       qrCodeBase64,
       note: appointmentNote || 'Quét mã tại quầy tiếp nhận để hoàn tất trả sách trong 30 giây.',
+      ticketLateFee,
+      accountFineAmount,
+      accountFineItems,
+      totalPayableAmount,
     };
 
     setReturnTickets((prev) => [newTicket, ...prev]);
@@ -1606,13 +1710,18 @@ export default function LoansCardListMobile({
                 className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] font-mono font-black text-amber-900">
                       {ticket.code}
                     </span>
                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900">
                       Phiếu hẹn trả
                     </span>
+                    {(ticket.totalPayableAmount || 0) > 0 && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">
+                        Thu gộp phạt: {Number(ticket.totalPayableAmount).toLocaleString('vi-VN')} đ
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-amber-900/80 truncate mt-0.5">
                     {ticket.pickupDate}
@@ -1913,25 +2022,32 @@ export default function LoansCardListMobile({
             const isGrace24h =
               (loan.status === 'GRACE_24H' || loan.overdueGraceActive) &&
               (!loan.overdueGraceUntilTs || loan.overdueGraceUntilTs > nowTick);
-            const effectiveStatus =
-              loan.status === 'RETURNED' || loan.status === 'LOST'
-                ? loan.status
-                : isGrace24h
-                ? 'GRACE_24H'
-                : loan.status === 'OVERDUE' ||
-                  (loan.overdueGraceUntilTs > 0 && loan.overdueGraceUntilTs <= nowTick)
-                ? 'OVERDUE'
-                : loan.status;
+            const isCompletedOriginal = loan.status === 'RETURNED' || loan.status === 'LOST';
+            const pendingReturnTicket = !isCompletedOriginal
+              ? pendingReturnTicketByDetailId.get(Number(loan.borrowDetailId ?? loan.id))
+              : null;
+            const effectiveStatus = isCompletedOriginal
+              ? loan.status
+              : pendingReturnTicket
+              ? 'PENDING_RETURN'
+              : isGrace24h
+              ? 'GRACE_24H'
+              : loan.status === 'OVERDUE' ||
+                (loan.overdueGraceUntilTs > 0 && loan.overdueGraceUntilTs <= nowTick)
+              ? 'OVERDUE'
+              : loan.status;
             const badge = STATUS_BADGE_MAP[effectiveStatus] || STATUS_BADGE_MAP.NORMAL;
             const isSelected = selectedBookIds.includes(loan.id);
             const isReturned = effectiveStatus === 'RETURNED';
             const isLost = effectiveStatus === 'LOST';
+            const isPendingReturn = effectiveStatus === 'PENDING_RETURN';
             const isOverdue = effectiveStatus === 'OVERDUE';
             const isCompletedItem = isReturned || isLost;
             const isOrderBorrowed = !loan.orderStatus || loan.orderStatus === 'BORROWED';
             const canRenew =
               !isCompletedItem &&
               isOrderBorrowed &&
+              !isPendingReturn &&
               !stats.hasBlockingOverdue &&
               !isOverdue &&
               loan.renewCount < MAX_RENEWALS_ALLOWED;
@@ -2024,6 +2140,10 @@ export default function LoansCardListMobile({
                       <span className="font-bold text-slate-600 shrink-0">
                         Đã báo mất
                       </span>
+                    ) : isPendingReturn ? (
+                      <span className="font-bold text-amber-800 shrink-0">
+                        Đang hẹn trả
+                      </span>
                     ) : isGrace24h ? (
                       <span className="font-bold text-amber-800 shrink-0">
                         Đã đóng phạt • Còn {formatGraceRemaining(loan.overdueGraceUntil, nowTick)}
@@ -2052,7 +2172,13 @@ export default function LoansCardListMobile({
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
                     <span>Mượn ngày {loan.borrowDate}</span>
-                    <span>Gia hạn: {loan.renewCount}/{MAX_RENEWALS_ALLOWED} lần</span>
+                    {isReturned ? (
+                      <span className="font-semibold text-emerald-700">
+                        Ngày trả thực tế: {loan.actualReturnDate || 'Đã hoàn trả'}
+                      </span>
+                    ) : (
+                      <span>Gia hạn: {loan.renewCount}/{MAX_RENEWALS_ALLOWED} lần</span>
+                    )}
                   </div>
                 </div>
 
@@ -2101,9 +2227,7 @@ export default function LoansCardListMobile({
                         <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                       )}
                       <span className="truncate">
-                        {isReturned
-                          ? 'Đã hoàn trả'
-                          : isLost
+                        {isLost
                           ? 'Báo mất'
                           : stats.hasBlockingOverdue
                           ? 'Khóa'
@@ -2150,9 +2274,13 @@ export default function LoansCardListMobile({
           !detailInGrace &&
           (selectedDetailLoan.status === 'OVERDUE' ||
             (selectedDetailLoan.overdueGraceUntilTs > 0 && selectedDetailLoan.overdueGraceUntilTs <= nowTick));
+        const detailPendingTicket = pendingReturnTicketByDetailId.get(
+          Number(selectedDetailLoan.borrowDetailId ?? selectedDetailLoan.id)
+        );
         const detailCanRenew =
           !detailCompleted &&
           detailOrderBorrowed &&
+          !detailPendingTicket &&
           !stats.hasBlockingOverdue &&
           !detailIsOverdue &&
           selectedDetailLoan.renewCount < MAX_RENEWALS_ALLOWED;
@@ -2193,6 +2321,14 @@ export default function LoansCardListMobile({
                     {selectedDetailLoan.dueDate}
                   </strong>
                 </div>
+                {detailReturned && (
+                  <div className="col-span-2 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-emerald-800">Ngày trả thực tế</span>
+                    <strong className="text-emerald-700 font-mono">
+                      {selectedDetailLoan.actualReturnDate || 'Đã hoàn trả'}
+                    </strong>
+                  </div>
+                )}
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
@@ -2212,6 +2348,10 @@ export default function LoansCardListMobile({
                   <span className="font-semibold text-slate-800 text-right">{selectedDetailLoan.shelfLocation}</span>
                 </div>
                 <div className="flex items-start justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">Cơ sở bàn giao:</span>
+                  <span className="font-semibold text-slate-800 text-right">{selectedDetailLoan.campus}</span>
+                </div>
+                <div className="flex items-start justify-between gap-2">
                   <span className="text-slate-500 shrink-0">Ký hiệu phân loại:</span>
                   <span className="font-mono text-slate-800 text-right">{selectedDetailLoan.callNumber}</span>
                 </div>
@@ -2221,7 +2361,27 @@ export default function LoansCardListMobile({
                   </span>
                   <span className="font-medium text-slate-700 text-right">{selectedDetailLoan.librarian}</span>
                 </div>
+                <p className="text-[11px] text-amber-900 bg-amber-50/70 p-2 rounded-lg border border-amber-200 mt-1">
+                  💡 <em>Lưu ý:</em> Tài liệu bắt buộc phải được hoàn trả tại đúng cơ sở lúc mượn (<strong>{selectedDetailLoan.campus}</strong>).
+                </p>
               </div>
+
+              {detailReturned && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800">
+                  <strong>Đã hoàn trả thành công:</strong>{' '}
+                  {selectedDetailLoan.actualReturnDate ? (
+                    <>Ngày trả thực tế <strong>{selectedDetailLoan.actualReturnDate}</strong> (</>
+                  ) : '('}
+                  Hạn trả: <strong>{selectedDetailLoan.dueDate}</strong>). Không còn nghĩa vụ tài chính hoặc phạt trễ hạn.
+                </div>
+              )}
+
+              {!detailReturned && !detailLost && !detailIsOverdue && !detailInGrace && (
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800">
+                  <strong>Nghĩa vụ tài chính &amp; Phạt quá hạn (BR04):</strong> 0 VNĐ (Không nợ). Vui lòng hoàn trả hoặc gia hạn trước ngày{' '}
+                  <strong>{selectedDetailLoan.dueDate}</strong>.
+                </div>
+              )}
 
               {detailIsOverdue && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
@@ -2278,15 +2438,18 @@ export default function LoansCardListMobile({
                   type="button"
                   onClick={() => handleRenew(selectedDetailLoan.id)}
                   disabled={!detailCanRenew}
+                  title={
+                    detailPendingTicket
+                      ? `Sách đang nằm trong phiếu hẹn trả ${detailPendingTicket.code} — vui lòng hủy phiếu trước khi gia hạn`
+                      : undefined
+                  }
                   className={`flex-1 py-2.5 rounded-xl text-xs font-bold ${
                     detailCanRenew
                       ? 'bg-[#00666b] text-white cursor-pointer'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   }`}
                 >
-                  {detailReturned
-                    ? 'Đã hoàn trả'
-                    : detailLost
+                  {detailLost
                     ? 'Đã báo mất'
                     : !detailOrderBorrowed
                     ? 'Chờ nhận sách'
@@ -2353,6 +2516,7 @@ export default function LoansCardListMobile({
                     const isDifferentCampus = Boolean(
                       enforcedMobileReturnCampusCode && itemCampus !== enforcedMobileReturnCampusCode
                     );
+                    const projected = computeLoanOverdueForDate(item, appointmentDate);
                     return (
                       <label
                         key={item.id}
@@ -2385,6 +2549,11 @@ export default function LoansCardListMobile({
                             </span>
                           </div>
                         </div>
+                        {projected.overdueDays > 0 && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap shrink-0">
+                            Quá hạn {projected.overdueDays}d{projected.extraDays > 0 ? ` (+${projected.extraDays}d)` : ''}
+                          </span>
+                        )}
                       </label>
                     );
                   })}
@@ -2454,6 +2623,93 @@ export default function LoansCardListMobile({
                   </select>
                 </div>
               </div>
+
+              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-snug">
+                <strong>Lưu ý hiệu lực phiếu trả:</strong> Phiếu chỉ có hiệu lực đến hết ngày{' '}
+                <strong>{String(appointmentDate || '').slice(0, 10).split('-').reverse().join('/')}</strong>. Nếu hết ngày hẹn chưa trả sách tại quầy, hệ thống sẽ <strong>tự động hủy phiếu</strong> và cộng tiếp ngày trễ hạn.
+              </div>
+
+              {mobileReturnFinePreview.totalPayableAmount > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50/90 border border-rose-200 text-xs space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>
+                      {mobileReturnFinePreview.ticketLateFee === 0 && mobileReturnFinePreview.accountFineAmount > 0
+                        ? 'Tài khoản hiện còn sách quá hạn / nợ phạt khác'
+                        : 'Phí phạt phiếu trả & nợ tài khoản (có thể thu gộp tại quầy)'}
+                    </span>
+                  </div>
+                  {mobileReturnFinePreview.extraDaysFromToday > 0 && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300 text-[11px] text-amber-950 font-medium">
+                      Hẹn trả ngày{' '}
+                      <strong>{String(appointmentDate || '').slice(0, 10).split('-').reverse().join('/')}</strong>{' '}
+                      (trễ thêm <strong>+{mobileReturnFinePreview.extraDaysFromToday} ngày</strong> so với hôm nay) sẽ cộng thêm{' '}
+                      <strong>{(mobileReturnFinePreview.extraDaysFromToday * 5000).toLocaleString('vi-VN')} đ</strong>/cuốn quá hạn.
+                    </div>
+                  )}
+                  {mobileReturnFinePreview.ticketLateFee === 0 && mobileReturnFinePreview.accountFineAmount > 0 && (
+                    <p className="text-[11px] text-amber-900 leading-snug">
+                      Các sách trong phiếu trả đều đúng hạn. Tài khoản hiện còn sách quá hạn khác (có thể tích chọn đóng gộp tại quầy):
+                    </p>
+                  )}
+                  <div className="space-y-1 text-[11px]">
+                    <div className="flex items-center justify-between text-slate-700">
+                      <span>Phí trễ hạn sách trong phiếu:</span>
+                      <strong className="text-slate-900">
+                        {mobileReturnFinePreview.ticketLateFee.toLocaleString('vi-VN')} đ
+                      </strong>
+                    </div>
+                    {mobileReturnFinePreview.selectedFineItems?.length > 0 && (
+                      <ul className="pl-3 pt-1 space-y-0.5 text-[10.5px] text-rose-800 border-t border-rose-200/70">
+                        {mobileReturnFinePreview.selectedFineItems.map((si, idx) => (
+                          <li key={idx} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              • Quá hạn {si.overdueDays} ngày
+                              {si.extraDays > 0 ? ` (+${si.extraDays}d)` : ''} - {si.title}
+                            </span>
+                            <span className="font-semibold shrink-0">
+                              {Number(si.amount || 0).toLocaleString('vi-VN')} đ
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {mobileReturnFinePreview.accountFineAmount > 0 && (
+                      <div className="flex items-center justify-between text-amber-800 pt-1">
+                        <span>Sách quá hạn còn lại trên tài khoản:</span>
+                        <strong>
+                          {mobileReturnFinePreview.accountFineAmount.toLocaleString('vi-VN')} đ
+                        </strong>
+                      </div>
+                    )}
+                    {mobileReturnFinePreview.accountFineItems.length > 0 && (
+                      <ul className="pl-3 pt-1 space-y-0.5 text-[10.5px] text-amber-900 border-t border-rose-200/70">
+                        {mobileReturnFinePreview.accountFineItems.map((fi, idx) => (
+                          <li key={idx} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              • {fi.label}
+                              {fi.extraDays > 0 ? ` (+${fi.extraDays}d)` : ''}
+                            </span>
+                            <span className="font-semibold shrink-0">
+                              {Number(fi.amount || 0).toLocaleString('vi-VN')} đ
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex items-center justify-between pt-1.5 border-t border-rose-200 font-bold text-rose-800">
+                      <span>
+                        {mobileReturnFinePreview.ticketLateFee === 0 && mobileReturnFinePreview.accountFineAmount > 0
+                          ? 'Tổng nợ quá hạn còn lại:'
+                          : 'Tổng dự kiến (nếu đóng gộp toàn bộ):'}
+                      </span>
+                      <span className="text-sm text-rose-700">
+                        {mobileReturnFinePreview.totalPayableAmount.toLocaleString('vi-VN')} đ
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Ghi chú tình trạng sách (nếu có)</label>

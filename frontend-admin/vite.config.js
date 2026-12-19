@@ -34,21 +34,21 @@ export default defineConfig({
   server: {
     port: 5174,
     host: true,
-    https: !isVitest,
+    allowedHosts: true,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('proxyReq', (proxyReq) => {
-            proxyReq.removeHeader('origin')
-          })
-        },
       },
       '/ws': {
-        target: 'ws://127.0.0.1:8080',
-        ws: true,
+        target: 'http://127.0.0.1:8080',
         changeOrigin: true,
+        ws: true,
+      },
+      '/ws-raw': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: true,
+        ws: true,
       },
     },
   },

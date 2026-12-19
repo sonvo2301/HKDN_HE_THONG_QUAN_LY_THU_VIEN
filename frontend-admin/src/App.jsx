@@ -50,7 +50,14 @@ export default function App() {
           <Route path="orders" element={<OrderWorkflowPage />} />
           <Route path="returns" element={<ReturnWorkflowPage />} />
           <Route path="fines" element={<FineTrackingPage />} />
-          <Route path="users" element={<UserManagementPage />} />
+          <Route
+            path="users"
+            element={
+              <AdminRouteGuard requiredRole="ADMIN">
+                <UserManagementPage />
+              </AdminRouteGuard>
+            }
+          />
           <Route path="audit-logs" element={<AuditLogPage />} />
           <Route path="scan-station" element={<ScanStationPage />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

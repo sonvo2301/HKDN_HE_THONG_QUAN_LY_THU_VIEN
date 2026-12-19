@@ -40,14 +40,14 @@ spring:
 # Cấu hình JWT Token (Bảo mật & Cấp quyền)
 jwt:
   # Secret key tối thiểu 256-bit (32 bytes) mã hóa HMAC-SHA256
-  secret: c21hcnQtbGlicmFyeS1tYW5hZ2VtZW50LXN5c3RlbS1zZWNyZXQta2V5LTIwMjY=
+  secret: ${JWT_SECRET:c21hcnQtbGlicmFyeS1tYW5hZ2VtZW50LXN5c3RlbS1zZWNyZXQta2V5LTIwMjY=}
   # Thời hạn hiệu lực: 24 giờ (86400000 ms)
   expiration: 86400000
 
 # Cấu hình CORS cho phép React Frontend kết nối
 app:
   cors:
-    allowed-origins: "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174"
+    allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://*.vercel.app,https://*.onrender.com,https://*.up.railway.app,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok-free.dev,https://*.ngrok.io,http://192.168.*:*}"
   payment:
     bank-id: "TCB"
     bank-name: "Techcombank"

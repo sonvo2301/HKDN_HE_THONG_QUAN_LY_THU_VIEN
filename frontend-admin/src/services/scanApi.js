@@ -112,8 +112,40 @@ const scanApi = {
       const res = await axiosClient.get(`/scanner/session/${sessionToken}`)
       return res?.data || res
     } catch (err) {
+      if (err?.response) {
+        const apiError = new Error(extractApiError(err, 'Không tìm thấy phiên quét hoặc phiên đã hết hạn.'))
+        apiError.status = err.response.status
+        apiError.response = err.response
+        throw apiError
+      }
       console.warn('Su dung du lieu phien cuc bo:', err.message)
       return mockLocalSession
+    }
+  },
+
+  /*
+    Long-polling doi su kien moi tu phien quet (tra ve ngay lap tuc khi dien thoai quet).
+  */
+  async waitSessionUpdate(
+    sessionToken,
+    { afterCount = 0, lastStatus, timeoutMs = 25000, signal } = {}
+  ) {
+    try {
+      const res = await axiosClient.get(`/scanner/session/${sessionToken}/wait`, {
+        params: {
+          afterCount,
+          lastStatus: lastStatus || undefined,
+          timeoutMs
+        },
+        timeout: timeoutMs + 10000,
+        signal
+      })
+      return res?.data || res
+    } catch (err) {
+      if (err?.response && !err.status) {
+        err.status = err.response.status
+      }
+      throw err
     }
   },
 

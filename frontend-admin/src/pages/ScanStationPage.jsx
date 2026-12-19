@@ -27,6 +27,21 @@ import scanApi from '../services/scanApi'
 import orderApi from '../services/orderApi'
 import socketClient from '../services/socketClient'
 import { BORROW_CONDITION_OPTIONS } from '../utils/bookCondition'
+import {
+  SCAN_HISTORY_STORAGE_KEY,
+  SCAN_HISTORY_UPDATED_EVENT,
+  appendScanStationHistory,
+  clearScanStationHistory,
+  clearStoredScannerSession,
+  getCampusDisplayName,
+  getLockedLibrarianCampus,
+  getScanStationHistory,
+  getStoredScannerSession,
+  getStoredStationCampus,
+  isAdminUser,
+  parseAdminQrScan,
+  saveStoredScannerSession
+} from '../utils/qrScanParser'
 import Html5QrScanner from '../components/scanner/Html5QrScanner'
 import ManualSearchModal from '../components/scanner/ManualSearchModal'
 import PairingQrModal from '../components/scanner/PairingQrModal'
@@ -47,22 +62,15 @@ const STATION_CAMPUSES = [
 */
 export default function ScanStationPage() {
   const navigate = useNavigate()
-  const [stationCampus, setStationCampus] = useState(() => {
-    try {
-      const saved = localStorage.getItem('uth_admin_station_campus')
-      return ['CS1', 'CS2', 'CS3'].includes(saved) ? saved : 'CS1'
-    } catch {
-      return 'CS1'
-    }
-  })
+  const lockedCampus = getLockedLibrarianCampus()
+  const isAdmin = isAdminUser()
+  const [stationCampus, setStationCampus] = useState(() => lockedCampus || getStoredStationCampus())
   const [activeTab, setActiveTab] = useState('ALL') /* ALL, BORROW, RETURN */
   const [cameraActive, setCameraActive] = useState(true)
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
   const [isManualModalOpen, setIsManualModalOpen] = useState(false)
-  const [pairedDevice, setPairedDevice] = useState(null)
+  const [pairedDevice, setPairedDevice] = useState(() => getStoredScannerSession())
   const [toastMessage, setToastMessage] = useState(null)
-  const lastSyncedScanCountRef = useRef(0)
-  const processCodeRef = useRef(null)
 
   /* Du lieu doi soat hoan tra sach */
   const [verificationData, setVerificationData] = useState(null)
@@ -72,27 +80,25 @@ export default function ScanStationPage() {
   const [handoverSubmitting, setHandoverSubmitting] = useState(false)
   const [handoverSuccess, setHandoverSuccess] = useState(null)
 
-  /* Lich su cac luot quet tai quay trong ca */
-  const [stationLog, setStationLog] = useState([
-    {
-      id: 1,
-      code: 'ORD-2026-1001',
-      type: 'BORROW_ORDER',
-      label: 'Bàn giao đơn mượn',
-      student: 'Nguyễn Văn An (2251120145)',
-      time: '10:15',
-      status: 'SUCCESS'
-    },
-    {
-      id: 2,
-      code: 'RT-2026-001',
-      type: 'RETURN_TICKET',
-      label: 'Đối soát nhận trả sách',
-      student: 'Trần Thị Mai (2251120032)',
-      time: '09:42',
-      status: 'SUCCESS'
+  /* Lich su cac luot quet thuc te gan day (dong bo qua localStorage tren toan Admin Portal) */
+  const [stationLog, setStationLog] = useState(() => getScanStationHistory())
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const syncHistory = () => setStationLog(getScanStationHistory())
+    const handleStorage = (event) => {
+      if (!event.key || event.key === SCAN_HISTORY_STORAGE_KEY) {
+        syncHistory()
+      }
     }
-  ])
+    window.addEventListener(SCAN_HISTORY_UPDATED_EVENT, syncHistory)
+    window.addEventListener('storage', handleStorage)
+    syncHistory()
+    return () => {
+      window.removeEventListener(SCAN_HISTORY_UPDATED_EVENT, syncHistory)
+      window.removeEventListener('storage', handleStorage)
+    }
+  }, [])
 
   function showToast(text, type = 'success') {
     setToastMessage({ text, type })
@@ -103,11 +109,13 @@ export default function ScanStationPage() {
   useEffect(() => {
     const unsubscribe = socketClient.subscribe('/topic/scan-station', (event) => {
       if (event?.event === 'DEVICE_PAIRED') {
+        saveStoredScannerSession(event)
         setPairedDevice(event)
         showToast(`Đã ghép đôi với điện thoại: ${event.deviceName}`, 'success')
       } else if (event?.event === 'SCAN_DATA_RECEIVED' && event?.code) {
         handleProcessScannedCode(event.code, event.scanType)
       } else if (event?.event === 'DEVICE_DISCONNECTED') {
+        clearStoredScannerSession()
         setPairedDevice(null)
         showToast('Điện thoại đã ngắt kết nối', 'info')
       }
@@ -130,49 +138,26 @@ export default function ScanStationPage() {
     return () => window.removeEventListener('online', handleOnline)
   }, [])
 
-  /* Dong bo du lieu quet tu xa qua API phien quet khi ghep doi khac trinh duyet/thiet bi */
-  useEffect(() => {
-    const token = pairedDevice?.sessionToken
-    if (!token) {
-      lastSyncedScanCountRef.current = 0
-      return
-    }
-
-    const pollInterval = setInterval(async () => {
-      try {
-        const session = await scanApi.getSession(token)
-        if (session?.status === 'DISCONNECTED' || session?.status === 'EXPIRED') {
-          setPairedDevice(null)
-          return
-        }
-        const count = Number(session?.totalScannedCount || 0)
-        if (count > lastSyncedScanCountRef.current && session?.lastScannedCode) {
-          lastSyncedScanCountRef.current = count
-          if (processCodeRef.current) {
-            processCodeRef.current(session.lastScannedCode, session.lastScanType)
-          }
-        }
-      } catch {
-        /* Bo qua loi polling tam thoi */
-      }
-    }, 1500)
-
-    return () => clearInterval(pollInterval)
-  }, [pairedDevice?.sessionToken])
-
   /* Xu ly ma sau khi quet qua camera hoac nhap thu cong */
   async function handleProcessScannedCode(scannedCode, suggestedType) {
     if (!scannedCode || !scannedCode.trim()) return
     const rawCode = scannedCode.trim()
 
     /* Trich xuat ma don / ma phieu tu chuoi QR co cau truc (VD: RETURN|returnTicketId:RT-20261130-3049|...) */
+    const parsedQr = parseAdminQrScan(rawCode)
     let code = rawCode
     let detectedType = suggestedType || 'UNKNOWN'
     const returnMatch = rawCode.match(/(?:RT|RET|TK)-[A-Z0-9-]+/i)
     const borrowMatch = rawCode.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
     const legacyBorrowMatch = rawCode.match(/BORROW\|orderId:(\d+)/i)
 
-    if (returnMatch) {
+    if (parsedQr?.type === 'RETURN_TICKET') {
+      code = parsedQr.code
+      detectedType = 'RETURN_TICKET'
+    } else if (parsedQr?.type === 'BORROW_ORDER') {
+      code = parsedQr.code || rawCode
+      detectedType = 'BORROW_ORDER'
+    } else if (returnMatch) {
       code = returnMatch[0].toUpperCase()
       detectedType = 'RETURN_TICKET'
     } else if (borrowMatch) {
@@ -192,70 +177,56 @@ export default function ScanStationPage() {
       return
     }
 
-    /* Neu la ma phieu tra sach -> Goi doi soat phieu tra */
+    /* Neu la ma phieu tra sach -> Dieu huong thang sang Luong don tra de mo chi tiet tuc thi */
     if (detectedType === 'RETURN_TICKET') {
-      try {
-        const verifyResult = await scanApi.verifyReturnQr(code)
-        setVerificationData(verifyResult)
-        setPendingHandoverOrder(null)
-        setHandoverSuccess(null)
-        showToast(`Đã nhận diện phiếu trả: ${code}`, 'success')
-        recordLog(code, 'RETURN_TICKET', 'Đối soát nhận trả sách')
-      } catch (err) {
-        showToast(`Lỗi đối soát: ${err.message}`, 'error')
-      }
+      const targetCode = parsedQr?.code || (returnMatch ? returnMatch[0].toUpperCase() : code.toUpperCase())
+      setVerificationData(null)
+      setPendingHandoverOrder(null)
+      setHandoverSuccess(null)
+      showToast(`Đã quét phiếu trả ${targetCode}, đang mở chi tiết tại Luồng đơn trả...`, 'success')
+      recordLog(targetCode, 'RETURN_TICKET', 'Quét phiếu trả -> Mở Luồng đơn trả')
+      navigate('/returns', {
+        state: {
+          openTicketCode: targetCode,
+          scannedQr:
+            parsedQr || {
+              type: 'RETURN_TICKET',
+              code: targetCode,
+              orderId: null,
+              raw: rawCode
+            },
+          fromScanStation: true,
+          scanNonce: Date.now() + Math.random(),
+          scannedAt: Date.now()
+        }
+      })
       return
     }
 
-    /* Neu la ma don muon sach -> Tra cuu don that va chuyen qua phan chi tiet ben Luong don muon */
+    /* Neu la ma don muon sach -> Dieu huong thang sang Luong don muon de mo chi tiet tuc thi */
     if (detectedType === 'BORROW_ORDER') {
-      let matchedOrder = null
-      try {
-        if (legacyBorrowMatch && !borrowMatch) {
-          const targetId = legacyBorrowMatch[1]
-          const list = await orderApi.getAll()
-          if (Array.isArray(list) && list.length > 0) {
-            matchedOrder = list.find((o) => String(o.id) === String(targetId)) || null
-          }
-        } else {
-          const list = await orderApi.getAll({ search: code })
-          if (Array.isArray(list) && list.length > 0) {
-            matchedOrder =
-              list.find(
-                (o) =>
-                  o.orderCode?.toUpperCase() === upper ||
-                  String(o.id) === code
-              ) || list[0]
-          }
-        }
-      } catch (err) {
-        showToast(`Lỗi tra cứu đơn mượn: ${err.message}`, 'error')
-        return
-      }
-
-      if (!matchedOrder) {
-        showToast(`Không tìm thấy đơn mượn khớp với mã: ${code}`, 'error')
-        return
-      }
-
-      if (matchedOrder.status === 'RETURNED' || matchedOrder.status === 'CANCELLED') {
-        showToast(
-          `Đơn ${matchedOrder.orderCode || code} đã ở trạng thái ${matchedOrder.statusLabel || matchedOrder.status}, không thể bàn giao.`,
-          'error'
-        )
-        return
-      }
+      const targetCode = parsedQr?.code || (borrowMatch ? code : null)
+      const targetOrderId = parsedQr?.orderId || (legacyBorrowMatch ? legacyBorrowMatch[1] : null)
+      const displayCode = targetCode || (targetOrderId ? `#${targetOrderId}` : code)
 
       setVerificationData(null)
       setPendingHandoverOrder(null)
       setHandoverSuccess(null)
-      showToast(`Đã quét đơn mượn ${matchedOrder.orderCode || code}, đang mở chi tiết tại Luồng đơn mượn...`, 'success')
-      recordLog(matchedOrder.orderCode || code, 'BORROW_ORDER', 'Quét đơn mượn -> Mở Luồng đơn mượn')
+      showToast(`Đã quét đơn mượn ${displayCode}, đang mở chi tiết tại Luồng đơn mượn...`, 'success')
+      recordLog(displayCode, 'BORROW_ORDER', 'Quét đơn mượn -> Mở Luồng đơn mượn')
       navigate('/orders', {
         state: {
-          openOrderCode: matchedOrder.orderCode || code,
-          openOrderId: matchedOrder.id,
+          openOrderCode: targetCode,
+          openOrderId: targetOrderId,
+          scannedQr:
+            parsedQr || {
+              type: 'BORROW_ORDER',
+              code: targetCode,
+              orderId: targetOrderId,
+              raw: rawCode
+            },
           fromScanStation: true,
+          scanNonce: Date.now() + Math.random(),
           scannedAt: Date.now()
         }
       })
@@ -267,20 +238,19 @@ export default function ScanStationPage() {
     recordLog(code, 'UNKNOWN', 'Nhận diện mã vạch')
   }
 
-  processCodeRef.current = handleProcessScannedCode
-
-  /* Ghi lai nhat ky quet tai quay */
-  function recordLog(code, type, label) {
-    const newRecord = {
-      id: Date.now(),
+  /* Ghi lai nhat ky quet tai quay (luu ben vung) */
+  function recordLog(code, type, label, extra = {}) {
+    const updated = appendScanStationHistory({
       code,
       type,
       label,
-      student: 'Sinh viên tại quầy',
-      time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      status: 'SUCCESS'
-    }
-    setStationLog((prev) => [newRecord, ...prev.slice(0, 14)])
+      student: extra.student || 'Quét tại Trạm quét QR',
+      source: extra.source || 'Trạm quét QR',
+      campus: extra.campus || stationCampus,
+      status: extra.status || 'SUCCESS',
+      warning: extra.warning || null
+    })
+    setStationLog(updated)
   }
 
   function updatePendingHandoverBook(index, field, value) {
@@ -361,31 +331,52 @@ export default function ScanStationPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {/* Bo chon quay co so thu thu dang truc */}
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#334155', fontWeight: 600 }}>
-            <MapPin size={14} color="#0f766e" />
-            <span>Quầy trực:</span>
-            <select
-              className="date-input"
-              style={{ padding: '5px 8px', fontSize: '12px', fontWeight: 600 }}
-              value={stationCampus}
-              onChange={(e) => {
-                const next = e.target.value
-                setStationCampus(next)
-                try {
-                  localStorage.setItem('uth_admin_station_campus', next)
-                } catch {
-                  /* Bỏ qua */
-                }
+          {/* Bo chon quay co so thu thu dang truc (khoa cung theo co so doi voi Thu thu, Admin xem/quet tat ca) */}
+          {lockedCampus ? (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 11px',
+                borderRadius: '8px',
+                background: '#f0fdfa',
+                border: '1px solid #99f6e4',
+                color: '#0f766e',
+                fontSize: '12px',
+                fontWeight: 700
               }}
+              title="Tài khoản Thủ thư chỉ quét và tiếp nhận đơn của cơ sở được phân công"
             >
-              {STATION_CAMPUSES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              <MapPin size={14} color="#0f766e" />
+              <span>Quầy trực: {getCampusDisplayName(lockedCampus)}</span>
+            </div>
+          ) : (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#334155', fontWeight: 600 }}>
+              <MapPin size={14} color="#0f766e" />
+              <span>{isAdmin ? 'Admin (Tất cả cơ sở) · Quầy:' : 'Quầy trực:'}</span>
+              <select
+                className="date-input"
+                style={{ padding: '5px 8px', fontSize: '12px', fontWeight: 600 }}
+                value={stationCampus}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setStationCampus(next)
+                  try {
+                    localStorage.setItem('uth_admin_station_campus', next)
+                  } catch {
+                    /* Bỏ qua */
+                  }
+                }}
+              >
+                {STATION_CAMPUSES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           {/* Nut ghep doi dien thoai lam tay quet */}
           <button
@@ -595,7 +586,18 @@ export default function ScanStationPage() {
 
           {cameraActive ? (
             <Html5QrScanner
-              onScanSuccess={(decodedText) => handleProcessScannedCode(decodedText)}
+              onScanSuccess={(decodedText) => {
+                const parsed = parseAdminQrScan(decodedText)
+                if (parsed) {
+                  socketClient.publishLocal('/topic/admin-qr-navigate', {
+                    event: 'NAVIGATE_QR_SCAN',
+                    code: decodedText,
+                    source: 'CAMERA'
+                  })
+                  return
+                }
+                handleProcessScannedCode(decodedText)
+              }}
             />
           ) : (
             <div className="empty-state" style={{ minHeight: '260px' }}>
@@ -639,52 +641,150 @@ export default function ScanStationPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Clock size={16} color="#2563eb" />
               <h3 style={{ margin: 0, fontSize: '14px', color: '#0f172a' }}>
-                Nhật ký quét trong ca trực ({stationLog.length})
+                Nhật ký quét gần đây ({stationLog.length})
               </h3>
             </div>
-          </header>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '340px', overflowY: 'auto' }}>
-            {stationLog.map((log) => (
-              <div
-                key={log.id}
-                style={{
-                  padding: '10px 12px',
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  fontSize: '11px'
+            {stationLog.length > 0 && (
+              <button
+                type="button"
+                className="button button--secondary"
+                style={{ fontSize: '11px', padding: '4px 8px' }}
+                onClick={() => {
+                  clearScanStationHistory()
+                  setStationLog([])
                 }}
               >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <strong style={{ color: '#0f172a' }}>{log.code}</strong>
-                    <span
-                      style={{
-                        padding: '1px 6px',
-                        borderRadius: '4px',
-                        fontSize: '9px',
-                        fontWeight: 600,
-                        background: log.type === 'RETURN_TICKET' ? '#ecfdf5' : '#eff6ff',
-                        color: log.type === 'RETURN_TICKET' ? '#047857' : '#1d4ed8'
-                      }}
-                    >
-                      {log.label}
-                    </span>
-                  </div>
-                  <div style={{ color: '#64748b', marginTop: '2px' }}>{log.student}</div>
-                </div>
+                Xóa nhật ký
+              </button>
+            )}
+          </header>
 
-                <div style={{ textAlign: 'right' }}>
-                  <time style={{ color: '#94a3b8' }}>{log.time}</time>
-                  <div style={{ color: '#16a34a', fontWeight: 600, fontSize: '10px' }}>✓ Thành công</div>
-                </div>
+          {stationLog.length === 0 ? (
+            <div
+              style={{
+                padding: '32px 16px',
+                textAlign: 'center',
+                border: '1px dashed #cbd5e1',
+                borderRadius: '10px',
+                background: '#f8fafc',
+                color: '#64748b',
+                fontSize: '12px'
+              }}
+            >
+              <QrCode size={24} color="#94a3b8" style={{ margin: '0 auto 8px' }} />
+              <div style={{ fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                Chưa có lượt quét nào gần đây
               </div>
-            ))}
-          </div>
+              <div>
+                Các mã QR đơn mượn / phiếu trả vừa quét bằng điện thoại, camera hoặc máy quét sẽ tự động hiển thị tại đây.
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '360px', overflowY: 'auto' }}>
+              {stationLog.map((log) => {
+                const isWarning = log.status === 'WARNING' || Boolean(log.warning)
+                const isClickable = log.type === 'RETURN_TICKET' || log.type === 'BORROW_ORDER'
+                return (
+                  <div
+                    key={log.id}
+                    role={isClickable ? 'button' : undefined}
+                    tabIndex={isClickable ? 0 : undefined}
+                    onClick={() => {
+                      if (log.type === 'RETURN_TICKET') {
+                        navigate('/returns', {
+                          state: {
+                            openTicketCode: log.code,
+                            scanNonce: Date.now() + Math.random()
+                          }
+                        })
+                      } else if (log.type === 'BORROW_ORDER') {
+                        navigate('/orders', {
+                          state: {
+                            openOrderCode: log.code,
+                            scanNonce: Date.now() + Math.random()
+                          }
+                        })
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (!isClickable) return
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        e.currentTarget.click()
+                      }
+                    }}
+                    style={{
+                      padding: '10px 12px',
+                      background: isWarning ? '#fef2f2' : '#f8fafc',
+                      border: isWarning ? '1px solid #fecaca' : '1px solid #e2e8f0',
+                      borderRadius: '8px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      fontSize: '11px',
+                      cursor: isClickable ? 'pointer' : 'default'
+                    }}
+                    title={isClickable ? 'Bấm để mở lại chi tiết đơn này' : undefined}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <strong style={{ color: '#0f172a' }}>{log.code}</strong>
+                        <span
+                          style={{
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            fontSize: '9px',
+                            fontWeight: 600,
+                            background: log.type === 'RETURN_TICKET' ? '#ecfdf5' : '#eff6ff',
+                            color: log.type === 'RETURN_TICKET' ? '#047857' : '#1d4ed8'
+                          }}
+                        >
+                          {log.label}
+                        </span>
+                        {log.campus && (
+                          <span
+                            style={{
+                              padding: '1px 5px',
+                              borderRadius: '4px',
+                              fontSize: '9px',
+                              fontWeight: 600,
+                              background: '#f1f5f9',
+                              color: '#475569'
+                            }}
+                          >
+                            Quầy {log.campus}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ color: '#64748b', marginTop: '3px' }}>
+                        {log.student}
+                        {log.source && log.student !== log.source ? ` · ${log.source}` : ''}
+                      </div>
+                      {log.warning && (
+                        <div style={{ color: '#b91c1c', fontWeight: 600, marginTop: '3px', fontSize: '10.5px' }}>
+                          ⚠ {log.warning}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <time style={{ color: '#94a3b8' }}>{log.time}</time>
+                      <div
+                        style={{
+                          color: isWarning ? '#dc2626' : '#16a34a',
+                          fontWeight: 600,
+                          fontSize: '10px'
+                        }}
+                      >
+                        {isWarning ? '⚠ Sai cơ sở' : '✓ Thành công'}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       </div>
 

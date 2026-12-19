@@ -10,10 +10,14 @@ const defaultBaseUrl =
     : 'http://localhost:8080/api'
 
 const axiosClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || defaultBaseUrl,
+  baseURL:
+    import.meta.env.VITE_API_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    (import.meta.env?.VITEST ? 'http://localhost:8080/api' : '/api'),
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
   },
 })
 

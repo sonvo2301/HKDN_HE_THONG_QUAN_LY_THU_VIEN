@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
@@ -40,6 +40,7 @@ ChartJS.register(
  * Trang tổng quan điều hành thư viện hiển thị các chỉ số KPI, biểu đồ Chart.js và đơn cần xử lý.
  */
 export default function DashboardOverviewPage() {
+  const navigate = useNavigate()
   const [metrics, setMetrics] = useState(null)
   const [activityOrders, setActivityOrders] = useState([])
   const [activityPeriod, setActivityPeriod] = useState('week')
@@ -167,31 +168,33 @@ export default function DashboardOverviewPage() {
           title="Tổng đầu sách"
           value={metrics?.totalBooks?.value ?? '0'}
           change={metrics?.totalBooks?.change ?? '0 đầu sách'}
-          changeLabel={metrics?.totalBooks?.changeLabel ?? 'trong kho'}
+          changeLabel={metrics?.totalBooks?.changeLabel ?? '· Nhấn để mở kho sách'}
           icon={BookOpen}
           color="blue"
+          onClick={() => navigate('/inventory')}
         />
         <MetricCard
-          title="Đơn chờ gom sách"
+          title="Đơn mới chờ soạn"
           value={metrics?.pendingOrders?.value ?? '0 đơn'}
-          change={metrics?.pendingOrders?.change ?? '0 mới'}
-          changeLabel={metrics?.pendingOrders?.changeLabel ?? 'trong hệ thống'}
+          change={metrics?.pendingOrders?.change ?? ''}
+          changeLabel={metrics?.pendingOrders?.changeLabel ?? '· Nhấn để soạn sách'}
           icon={ClipboardList}
           color="orange"
+          onClick={() => navigate('/orders', { state: { focusStage: 'PENDING' } })}
         />
         <MetricCard
           title="Sách đang mượn"
-          value={metrics?.activeBorrows?.value ?? '0'}
-          change={metrics?.activeBorrows?.change ?? '0 cuốn'}
-          changeLabel={metrics?.activeBorrows?.changeLabel ?? 'đang lưu thông'}
+          value={metrics?.activeBorrows?.value ?? '0 cuốn'}
+          change={metrics?.activeBorrows?.change ?? ''}
+          changeLabel={metrics?.activeBorrows?.changeLabel ?? '· tổng sách đang mượn'}
           icon={CheckCircle2}
           color="green"
         />
         <MetricCard
-          title="Đơn quá hạn"
-          value={metrics?.overdueOrders?.value ?? '0 đơn'}
-          change={metrics?.overdueOrders?.change ?? '0 biên lai'}
-          changeLabel={metrics?.overdueOrders?.changeLabel ?? 'chưa thanh toán'}
+          title="Sách quá hạn"
+          value={metrics?.overdueOrders?.value ?? '0 cuốn'}
+          change={metrics?.overdueOrders?.change ?? ''}
+          changeLabel={metrics?.overdueOrders?.changeLabel ?? '· sách đang quá hạn'}
           icon={AlertCircle}
           color="violet"
         />

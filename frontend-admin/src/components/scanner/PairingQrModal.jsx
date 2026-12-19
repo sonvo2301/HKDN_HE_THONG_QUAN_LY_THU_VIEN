@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Globe,
   Laptop,
   Phone,
   QrCode,
@@ -15,6 +16,16 @@ import {
 } from 'lucide-react'
 import scanApi from '../../services/scanApi'
 import socketClient from '../../services/socketClient'
+import { clearStoredScannerSession, saveStoredScannerSession } from '../../utils/qrScanParser'
+
+const PUBLIC_SCANNER_ORIGIN_KEY = 'uth_admin_public_scanner_origin'
+
+function normalizePublicOrigin(raw) {
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '')
+  if (!trimmed) return ''
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  return `https://${trimmed}`
+}
 
 /*
   Component PairingQrModal
@@ -29,6 +40,31 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
   const [copied, setCopied] = useState(false)
   const [qrImgFailed, setQrImgFailed] = useState(false)
   const [timeLeft, setTimeLeft] = useState(900) /* 15 phut = 900s */
+  const [customPublicOrigin, setCustomPublicOrigin] = useState(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return ''
+    try {
+      return window.localStorage.getItem(PUBLIC_SCANNER_ORIGIN_KEY) || ''
+    } catch {
+      return ''
+    }
+  })
+
+  function handleChangePublicOrigin(val) {
+    setCustomPublicOrigin(val)
+    setQrImgFailed(false)
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        const clean = val.trim()
+        if (clean) {
+          window.localStorage.setItem(PUBLIC_SCANNER_ORIGIN_KEY, clean)
+        } else {
+          window.localStorage.removeItem(PUBLIC_SCANNER_ORIGIN_KEY)
+        }
+      } catch {
+        /* Bo qua */
+      }
+    }
+  }
 
   /* Khoi tao phien ghep doi moi khi mo modal */
   useEffect(() => {
@@ -62,43 +98,105 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
     const topic = `/topic/scanner/${session.sessionToken}`
     const unsubscribe = socketClient.subscribe(topic, (event) => {
       if (event?.event === 'DEVICE_PAIRED') {
-        setPairedDevice({
+        const nextDevice = {
+          sessionToken: event.sessionToken || session.sessionToken,
           deviceName: event.deviceName || 'Điện thoại di động',
           deviceId: event.deviceId,
           pairedAt: event.pairedAt || new Date().toISOString()
-        })
+        }
+        saveStoredScannerSession(nextDevice)
+        setPairedDevice(nextDevice)
         if (onDevicePaired) {
-          onDevicePaired(event)
+          onDevicePaired(nextDevice)
         }
       } else if (event?.event === 'DEVICE_DISCONNECTED') {
+        clearStoredScannerSession()
         setPairedDevice(null)
       }
     })
 
-    /* Co che polling kiem tra trang thai phong khi khong co WebSocket */
-    const interval = setInterval(async () => {
-      if (!pairedDevice) {
+    /* Co che Long-Polling kiem tra trang thai phong tuc thi khi chua nhan su kien local */
+    let cancelled = false
+    const controller = new AbortController()
+
+    const handleConnectedSession = (current) => {
+      const nextDevice = {
+        sessionToken: current.sessionToken || session.sessionToken,
+        deviceName: current.deviceName,
+        deviceId: current.deviceId,
+        pairedAt: current.pairedAt || new Date().toISOString(),
+        totalScannedCount: Number(current.totalScannedCount || 0)
+      }
+      saveStoredScannerSession(nextDevice)
+      setPairedDevice(nextDevice)
+      socketClient.publish('/topic/scan-station', {
+        event: 'DEVICE_PAIRED',
+        ...nextDevice
+      })
+      if (onDevicePaired) {
+        onDevicePaired(nextDevice)
+      }
+    }
+
+    async function waitPairingLoop() {
+      let useFallbackPoll = false
+      while (!cancelled && !pairedDevice) {
         try {
-          const current = await scanApi.getSession(session.sessionToken)
+          const current = useFallbackPoll
+            ? await scanApi.getSession(session.sessionToken)
+            : await scanApi.waitSessionUpdate(session.sessionToken, {
+                afterCount: 0,
+                lastStatus: 'WAITING_FOR_PAIRING',
+                timeoutMs: 25000,
+                signal: controller.signal
+              })
+          if (cancelled) break
           if (current?.status === 'CONNECTED' && current?.deviceName) {
-            setPairedDevice({
-              deviceName: current.deviceName,
-              deviceId: current.deviceId,
-              pairedAt: current.pairedAt
-            })
-            if (onDevicePaired) {
-              onDevicePaired(current)
+            handleConnectedSession(current)
+            break
+          }
+          if (current?.status === 'DISCONNECTED' || current?.status === 'EXPIRED') {
+            break
+          }
+          if (useFallbackPoll) {
+            await new Promise((r) => setTimeout(r, 1500))
+          }
+        } catch (err) {
+          if (cancelled || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+            break
+          }
+          const status = err?.status || err?.response?.status
+          if (status === 404 && !useFallbackPoll) {
+            try {
+              const fb = await scanApi.getSession(session.sessionToken)
+              if (cancelled) break
+              useFallbackPoll = true
+              if (fb?.status === 'CONNECTED' && fb?.deviceName) {
+                handleConnectedSession(fb)
+                break
+              }
+              await new Promise((r) => setTimeout(r, 1500))
+              continue
+            } catch {
+              break
             }
           }
-        } catch {
-          /* Bo qua loi mang nhe */
+          if (status === 400 || status === 404) {
+            break
+          }
+          await new Promise((r) => setTimeout(r, 1500))
         }
       }
-    }, 2500)
+    }
+
+    if (!pairedDevice) {
+      waitPairingLoop()
+    }
 
     return () => {
+      cancelled = true
+      controller.abort()
       unsubscribe()
-      clearInterval(interval)
     }
   }, [session?.sessionToken, pairedDevice, onDevicePaired])
 
@@ -128,23 +226,24 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  /* Duong dan mo tren trinh duyet dien thoai (uu tien IP LAN that de dien thoai quet duoc ke ca khi laptop mo localhost) */
-  const lanHost = typeof __LAN_HOST__ !== 'undefined' ? __LAN_HOST__ : ''
-  const isLocalHost =
+  /* Duong dan mo tren trinh duyet dien thoai */
+  const isLocalhostOrigin =
     typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  const remoteOrigin =
-    typeof window !== 'undefined'
-      ? isLocalHost && lanHost
-        ? `${window.location.protocol}//${lanHost}${window.location.port ? ':' + window.location.port : ''}`
-        : window.location.origin
-      : ''
+    ['localhost', '127.0.0.1'].includes(window.location.hostname)
+  const cleanedCustomOrigin = normalizePublicOrigin(customPublicOrigin)
+  const effectiveOrigin =
+    isLocalhostOrigin && cleanedCustomOrigin
+      ? cleanedCustomOrigin
+      : typeof window !== 'undefined'
+        ? window.location.origin
+        : ''
   const remoteUrl = session?.sessionToken
-    ? `${remoteOrigin}/scanner-remote?session=${session.sessionToken}`
+    ? `${effectiveOrigin}/scanner-remote?session=${session.sessionToken}`
     : ''
   const apiBase =
     import.meta.env.VITE_API_URL ||
-    (typeof window !== 'undefined' && !import.meta.env?.VITEST ? '/api' : 'http://localhost:8080/api')
+    import.meta.env.VITE_API_BASE_URL ||
+    (import.meta.env?.VITEST ? 'http://localhost:8080/api' : '/api')
   const pairingQrImageUrl = remoteUrl
     ? `${apiBase}/qr/image?content=${encodeURIComponent(remoteUrl)}`
     : ''
@@ -352,6 +451,59 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
               <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#334155' }}>
                 Mở camera trên điện thoại và quét mã QR ở trên để kết nối trực tiếp.
               </p>
+
+              {isLocalhostOrigin && (
+                <div
+                  style={{
+                    textAlign: 'left',
+                    padding: '10px 12px',
+                    marginBottom: '12px',
+                    background: cleanedCustomOrigin ? '#f0fdf4' : '#fffbeb',
+                    border: cleanedCustomOrigin ? '1px solid #bbf7d0' : '1px solid #fde68a',
+                    borderRadius: '10px',
+                    fontSize: '11.5px',
+                    color: cleanedCustomOrigin ? '#166534' : '#92400e',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, marginBottom: '4px' }}>
+                    <Globe size={14} />
+                    <span>
+                      {cleanedCustomOrigin
+                        ? 'QR đang dùng link HTTPS Tunnel cho điện thoại'
+                        : 'Đang mở bằng localhost — điện thoại sẽ không truy cập được'}
+                    </span>
+                  </div>
+                  <p style={{ margin: '0 0 8px', fontSize: '11px', lineHeight: 1.45 }}>
+                    Mở trang Admin bằng link HTTPS của <code>cloudflared</code> / <code>ngrok</code> hoặc dán link HTTPS đó vào đây để QR tự cập nhật:
+                  </p>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <input
+                      type="url"
+                      className="date-input"
+                      value={customPublicOrigin}
+                      onChange={(e) => handleChangePublicOrigin(e.target.value)}
+                      placeholder="https://xxxx.trycloudflare.com"
+                      style={{
+                        flex: 1,
+                        padding: '6px 10px',
+                        fontSize: '12px',
+                        background: 'white',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    {customPublicOrigin && (
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        style={{ padding: '6px 10px', fontSize: '11px' }}
+                        onClick={() => handleChangePublicOrigin('')}
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Ma PIN nhap thu cong */}
               <div

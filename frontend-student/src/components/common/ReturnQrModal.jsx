@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
   BookOpen,
@@ -44,19 +45,21 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
   const [copiedCode, setCopiedCode] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
-
-  useEffect(() => {
-    if (isOpen && order) {
-      setActiveTab(order.mode === 'return' ? 'return' : 'pickup');
-      setConfirmCancel(false);
-      setIsCancelling(false);
-    }
-  }, [isOpen, order]);
-
-  if (!isOpen || !order) return null;
+  const [failedQrKey, setFailedQrKey] = useState(null);
 
   const activeTab = tabChoice && tabChoice.orderKey === orderKey ? tabChoice.tab : defaultTab;
   const setActiveTab = (tab) => setTabChoice({ orderKey, tab });
+
+  useEffect(() => {
+    if (isOpen && order) {
+      setTabChoice({ orderKey, tab: order.mode === 'return' ? 'return' : 'pickup' });
+      setConfirmCancel(false);
+      setIsCancelling(false);
+    }
+  }, [isOpen, order, orderKey]);
+
+  if (!isOpen || !order) return null;
+
   const isPickup = activeTab === 'pickup';
 
   const currentStudent = getStoredStudentProfile();
@@ -78,6 +81,14 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
   };
 
   // Dữ liệu cho tab Phiếu trả
+  const returnTicketLateFee = Number(order.ticketLateFee || 0);
+  const returnAccountFineAmount = Number(order.accountFineAmount || 0);
+  const returnAccountFineItems = Array.isArray(order.accountFineItems) ? order.accountFineItems : [];
+  const returnTotalPayableAmount =
+    order.totalPayableAmount != null
+      ? Number(order.totalPayableAmount)
+      : returnTicketLateFee + returnAccountFineAmount;
+
   const returnData = {
     code: order.mode === 'return' ? order.code : 'PT-UTH-2026-108',
     campus: order.campus || 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
@@ -86,10 +97,29 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
       { title: 'Lập trình Python từ cơ bản đến nâng cao', code: 'CNTT-PY-001' },
     ],
     note: order.note || 'Quét mã tại quầy tiếp nhận để hoàn tất trả sách trong 30 giây.',
+    ticketLateFee: returnTicketLateFee,
+    accountFineAmount: returnAccountFineAmount,
+    accountFineItems: returnAccountFineItems,
+    totalPayableAmount: returnTotalPayableAmount,
   };
 
   const current = isPickup ? pickupData : returnData;
   const currentCode = current.code;
+  const apiBase =
+    import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_URL ||
+    'http://localhost:8080/api';
+  const useProvidedBase64 = activeTab === defaultTab && Boolean(order.qrCodeBase64);
+  const providedQrSrc = useProvidedBase64
+    ? order.qrCodeBase64.startsWith('data:')
+      ? order.qrCodeBase64
+      : `data:image/png;base64,${order.qrCodeBase64}`
+    : null;
+  const backendFallbackQrSrc = currentCode
+    ? `${apiBase}/qr/image?content=${encodeURIComponent(currentCode)}`
+    : null;
+  const fallbackQrFailed = failedQrKey === currentCode;
+  const qrImgSrc = providedQrSrc || (!fallbackQrFailed ? backendFallbackQrSrc : null);
 
   const handleCopyCode = () => {
     navigator.clipboard?.writeText(currentCode);
@@ -144,7 +174,8 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
         headingTitle: 'Mã QR Hẹn Trả Sách',
         timeLabel: 'Thời gian hẹn trả:',
         tipBg: 'bg-blue-50 border-blue-100 text-blue-900',
-        tipText: 'Đưa mã QR này cho thủ thư tiếp nhận để kiểm tra tình trạng sách và hoàn tất trả.',
+        tipText:
+          'Đưa mã QR này cho thủ thư tiếp nhận để kiểm tra tình trạng sách và hoàn tất trả. Lưu ý: Phiếu chỉ có hiệu lực hết ngày hẹn trả — nếu quá ngày hẹn vẫn chưa trả sách, phiếu sẽ tự động hủy.',
       };
 
   // Render SVG QR UTH dự phòng (vector siêu nét, quét nhạy)
@@ -202,17 +233,24 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
             </button>
           </div>
 
-          <div className="w-64 h-64 bg-white p-3 rounded-2xl border-4 border-slate-900 shadow-xl flex flex-col items-center justify-center relative">
-            {order.qrCodeBase64 ? (
-              <img
-                src={order.qrCodeBase64.startsWith('data:') ? order.qrCodeBase64 : `data:image/png;base64,${order.qrCodeBase64}`}
-                alt={`Mã QR ${currentCode}`}
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              renderQrSvg(currentCode, ui.themeColor)
-            )}
-            <span className="absolute bottom-1 bg-white px-2 py-0.5 text-xs font-mono font-bold text-slate-900 border border-slate-300 rounded">
+          <div className="flex flex-col items-center">
+            <div className="w-64 h-64 bg-white p-3 rounded-2xl border-4 border-slate-900 shadow-xl flex items-center justify-center">
+              {qrImgSrc ? (
+                <img
+                  src={qrImgSrc}
+                  alt={`Mã QR ${currentCode}`}
+                  className="w-full h-full object-contain"
+                  onError={() => {
+                    if (!useProvidedBase64 && currentCode) {
+                      setFailedQrKey(currentCode);
+                    }
+                  }}
+                />
+              ) : (
+                renderQrSvg(currentCode, ui.themeColor)
+              )}
+            </div>
+            <span className="mt-2 bg-white px-2.5 py-0.5 text-xs font-mono font-bold text-slate-900 border border-slate-300 rounded">
               {currentCode}
             </span>
           </div>
@@ -297,18 +335,25 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
             </div>
 
             {/* Vùng Mã QR + Nút phóng to + Nút sao chép */}
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/90 inline-block mx-auto shadow-inner relative group">
-              <div className="w-44 h-44 sm:w-48 sm:h-48 bg-white p-2.5 rounded-xl border-2 border-slate-900 flex flex-col items-center justify-center relative shadow-sm overflow-hidden mx-auto">
-                {order.qrCodeBase64 ? (
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/90 inline-block mx-auto shadow-inner">
+              <div className="w-44 h-44 sm:w-48 sm:h-48 bg-white p-2.5 rounded-xl border-2 border-slate-900 flex items-center justify-center shadow-sm overflow-hidden mx-auto">
+                {qrImgSrc ? (
                   <img
-                    src={order.qrCodeBase64.startsWith('data:') ? order.qrCodeBase64 : `data:image/png;base64,${order.qrCodeBase64}`}
+                    src={qrImgSrc}
                     alt={`Mã QR ${currentCode}`}
-                    className="w-full h-full object-contain p-1"
+                    className="w-full h-full object-contain"
+                    onError={() => {
+                      if (!useProvidedBase64 && currentCode) {
+                        setFailedQrKey(currentCode);
+                      }
+                    }}
                   />
                 ) : (
                   renderQrSvg(currentCode, ui.themeColor)
                 )}
-                <span className="absolute bottom-1 bg-white/95 px-2 text-[9px] font-mono font-bold tracking-wider text-slate-800 border border-slate-200 rounded">
+              </div>
+              <div className="mt-2">
+                <span className="inline-block bg-white px-2.5 py-0.5 text-[10px] font-mono font-bold tracking-wider text-slate-800 border border-slate-200 rounded">
                   {currentCode}
                 </span>
               </div>
@@ -404,6 +449,65 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
                 </div>
               </div>
             </div>
+
+            {!isPickup &&
+              (returnData.totalPayableAmount > 0 ||
+                returnData.accountFineAmount > 0 ||
+                returnData.ticketLateFee > 0) && (
+                <div className="bg-rose-50 rounded-2xl p-3.5 text-left border border-rose-200 space-y-2 text-xs">
+                  <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>
+                      {returnData.ticketLateFee === 0 && returnData.accountFineAmount > 0
+                        ? 'Tài khoản hiện còn sách quá hạn / nợ phạt khác'
+                        : 'Phí phạt phiếu trả & nợ tài khoản (có thể thu gộp tại quầy)'}
+                    </span>
+                  </div>
+                  {returnData.ticketLateFee === 0 && returnData.accountFineAmount > 0 && (
+                    <p className="text-[11px] text-amber-900 leading-snug">
+                      Các sách trong phiếu trả đều đúng hạn. Thủ thư có thể tích chọn đóng gộp các sách quá hạn còn lại trên tài khoản tại quầy:
+                    </p>
+                  )}
+                  <div className="space-y-1 text-[11px]">
+                    <div className="flex items-center justify-between text-slate-700">
+                      <span>Phí trễ hạn phiếu này:</span>
+                      <strong className="text-slate-900">
+                        {returnData.ticketLateFee.toLocaleString('vi-VN')} đ
+                      </strong>
+                    </div>
+                    {returnData.accountFineAmount > 0 && (
+                      <div className="flex items-center justify-between text-amber-800">
+                        <span>Sách quá hạn còn lại trên tài khoản:</span>
+                        <strong>{returnData.accountFineAmount.toLocaleString('vi-VN')} đ</strong>
+                      </div>
+                    )}
+                    {returnData.accountFineItems.length > 0 && (
+                      <ul className="pl-3 pt-1 space-y-0.5 text-[10.5px] text-amber-900 border-t border-rose-200/70">
+                        {returnData.accountFineItems.map((fi, idx) => (
+                          <li key={idx} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              • {fi.label || fi.bookTitle || fi.note}
+                            </span>
+                            <span className="font-semibold shrink-0">
+                              {Number(fi.amount || 0).toLocaleString('vi-VN')} đ
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex items-center justify-between pt-1.5 border-t border-rose-200 font-bold text-rose-800">
+                      <span>
+                        {returnData.ticketLateFee === 0 && returnData.accountFineAmount > 0
+                          ? 'Tổng nợ quá hạn còn lại:'
+                          : 'Tổng dự kiến (nếu đóng gộp toàn bộ):'}
+                      </span>
+                      <span className="text-sm text-rose-700">
+                        {returnData.totalPayableAmount.toLocaleString('vi-VN')} đ
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
             {/* Lưu ý tại quầy */}
             <div className={`p-3 rounded-xl border text-[11px] text-left flex items-start gap-2 ${ui.tipBg}`}>
