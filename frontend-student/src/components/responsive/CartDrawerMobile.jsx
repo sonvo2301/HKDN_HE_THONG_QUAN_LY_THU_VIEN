@@ -114,11 +114,18 @@ export default function CartDrawerMobile({
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
   const [campusNotice, setCampusNotice] = useState(null);
   const [quickDates] = useState(() => buildQuickDates());
-  const [pickupDate, setPickupDate] = useState(() => getLocalIsoDate(0));
-  const [pickupTimeChoice, setPickupTimeChoice] = useState(
-    () =>
-      getFirstAvailableSlot(PICKUP_TIME_SLOTS, getLocalIsoDate(0), readPreferredCampus())?.time || ''
+  const [pickupDate, setPickupDate] = useState(() =>
+    getFirstAvailableSlot(TIME_SLOTS, getLocalIsoDate(0), readPreferredCampus())
+      ? getLocalIsoDate(0)
+      : getLocalIsoDate(1)
   );
+  const [pickupTimeChoice, setPickupTimeChoice] = useState(() => {
+    const campus = readPreferredCampus();
+    const initialDate = getFirstAvailableSlot(TIME_SLOTS, getLocalIsoDate(0), campus)
+      ? getLocalIsoDate(0)
+      : getLocalIsoDate(1);
+    return getFirstAvailableSlot(PICKUP_TIME_SLOTS, initialDate, campus)?.time || '';
+  });
   const activeBorrowCount =
     fetchedBorrowCount !== null
       ? fetchedBorrowCount
@@ -240,6 +247,14 @@ export default function CartDrawerMobile({
     };
   }, [isOpen, cartIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setSelectedCampus(readPreferredCampus());
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     const refreshActiveBorrowCount = () => {
@@ -322,6 +337,7 @@ export default function CartDrawerMobile({
   const handleSafeClose = () => {
     setErrorMsg('');
     setConfirmClear(false);
+    setActiveStep('books');
     if (onClose) onClose();
   };
   // Khi giỏ trống luôn hiển thị khung Bước 1 (trạng thái giỏ rỗng + gợi ý sách)
@@ -506,6 +522,10 @@ export default function CartDrawerMobile({
           ? `Vượt hạn mức tối đa ${maxSlots} cuốn (BR01): đang mượn ${activeBorrowCount} + chuẩn bị mượn ${selectedCount} = ${projectedTotal}/${maxSlots}. Vui lòng bỏ tích bớt ${exceededBy} cuốn!`
           : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Không thể tạo thêm đơn mượn.`
       );
+      return;
+    }
+    if (!pickupDate || pickupDate < minDate || pickupDate > maxDate) {
+      setErrorMsg(`Vui lòng chọn ngày hẹn trong khoảng từ ${minDate} đến ${maxDate}!`);
       return;
     }
     if (noSlotAvailableForDate) {
@@ -915,6 +935,10 @@ export default function CartDrawerMobile({
                         onTouchStart={(e) => handleCardTouchStart(book.id, e)}
                         onTouchMove={(e) => handleCardTouchMove(book.id, e)}
                         onTouchEnd={() => handleCardTouchEnd(book)}
+                        onTouchCancel={() => {
+                          setSwipeOffset({ id: null, x: 0 });
+                          touchStartRef.current = { id: null, x: 0, y: 0 };
+                        }}
                         style={activeX < 0 ? { transform: `translateX(${activeX}px)` } : undefined}
                         className={`relative p-3 rounded-2xl border shadow-sm flex items-center gap-2.5 transition-transform duration-150 cursor-pointer ${
                           !isAvailableAtCampus
@@ -1409,7 +1433,7 @@ export default function CartDrawerMobile({
                   type="button"
                   onClick={() => {
                     if (onClose) onClose();
-                    onOpenSchedulePage(cartItems);
+                    onOpenSchedulePage(selectedBooks.length > 0 ? selectedBooks : cartItems);
                   }}
                   className="w-full py-2 px-3 rounded-xl bg-white hover:bg-teal-50 border border-slate-200 text-slate-600 hover:text-[#00666b] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >

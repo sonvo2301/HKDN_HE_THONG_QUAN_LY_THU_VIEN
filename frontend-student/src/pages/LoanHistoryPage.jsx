@@ -202,7 +202,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
         })
         .catch(() => {
           if (!cancelled) {
-            setHistory(INITIAL_HISTORY);
+            setHistory(hasValidAuthToken() ? [] : INITIAL_HISTORY);
             setIsLoading(false);
           }
         });
@@ -232,8 +232,9 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
         if (onShowToast) onShowToast('Đã cập nhật lịch sử mượn trả mới nhất!');
       })
       .catch(() => {
-        setHistory(INITIAL_HISTORY);
+        setHistory(hasValidAuthToken() ? [] : INITIAL_HISTORY);
         setIsLoading(false);
+        if (onShowToast) onShowToast('Không thể tải lịch sử mượn trả, vui lòng thử lại!');
       });
   };
 
@@ -263,6 +264,8 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
     if (onBorrowAgain) {
       onBorrowAgain({
         id: item.bookId || item.code,
+        bookId: item.bookId,
+        code: item.code,
         title: item.title,
         author: item.author,
         category: item.category,
@@ -299,8 +302,9 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
         onShowToast?.('Đã sao chép thông tin biên lai điện tử!');
         return;
       }
-    } catch {
-      // Người dùng hủy chia sẻ hoặc trình duyệt chặn clipboard
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      // Trình duyệt chặn clipboard
     }
     onShowToast?.('Không thể sao chép biên lai trên trình duyệt này.');
   };
@@ -670,7 +674,9 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
                   </span>
                 </div>
                 <p className="text-[11px] opacity-90">
-                  {selectedReceipt.overdueDays > 0
+                  {selectedReceipt.status === 'CANCELLED'
+                    ? 'Đơn đặt đã được hủy trước khi nhận sách — Không phát sinh phí phạt.'
+                    : selectedReceipt.overdueDays > 0
                     ? `Công thức: ${selectedReceipt.overdueDays} ngày × 5.000 VNĐ/ngày (${selectedReceipt.paymentMethod || 'Đã thanh toán'}).`
                     : 'Hoàn trả đúng hạn — Không phát sinh phí phạt (0 × 5.000 VNĐ).'}
                 </p>

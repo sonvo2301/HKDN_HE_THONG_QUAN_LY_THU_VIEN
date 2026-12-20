@@ -279,9 +279,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(screen.getByText('Đã chọn 1 tài liệu')).toBeInTheDocument();
     const checkboxes = screen.getAllByRole('checkbox');
     expect(checkboxes[1]).toBeDisabled();
-    expect(
-      screen.getAllByRole('button', { name: /^Gia hạn$/i }).some((btn) => btn.disabled)
-    ).toBe(true);
+    expect(screen.getByRole('button', { name: /^Đã trả$/i })).toBeDisabled();
   });
 
   it('batch renews selected eligible active loans without crashing', async () => {

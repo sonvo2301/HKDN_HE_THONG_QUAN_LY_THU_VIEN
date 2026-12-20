@@ -11,6 +11,7 @@ vi.mock('../services/bookApi', () => {
   const mockBookApi = {
     getBooks: vi.fn(),
     getBookById: vi.fn(),
+    getCampusAvailability: vi.fn(),
     getCategoryStats: vi.fn(),
     getFilterStats: vi.fn(),
     getRecommendedBooks: vi.fn(),
@@ -37,6 +38,8 @@ vi.mock('../services/borrowApi', () => {
   return {
     default: mockBorrowApi,
     borrowApi: mockBorrowApi,
+    MAX_BOOKS_PER_STUDENT: 20,
+    extractActiveBorrowedBookIds: vi.fn(() => []),
   };
 });
 
@@ -66,6 +69,7 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     }
 
     bookApi.getBooks.mockResolvedValue({ content: [] });
+    bookApi.getCampusAvailability.mockResolvedValue({});
     bookApi.getCategoryStats.mockResolvedValue(null);
     bookApi.getFilterStats.mockResolvedValue(null);
     bookApi.getRecommendedBooks.mockResolvedValue({ content: [] });

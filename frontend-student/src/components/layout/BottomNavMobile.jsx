@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Home, Compass, BookMarked, Clock, User } from 'lucide-react';
 import { getStoredStudentProfile, clearAuthSession } from '../../utils/studentSession';
 
@@ -13,17 +14,19 @@ import { getStoredStudentProfile, clearAuthSession } from '../../utils/studentSe
 export default function BottomNavMobile({
   activeTab = 'home',
   onTabChange,
-  activeLoanCount = 2,
+  activeLoanCount = 0,
   hasOverdueWarning = false,
   isDrawerOpen: controlledDrawerOpen,
   onDrawerOpen,
   onDrawerClose,
+  onOpenRules,
   user: propUser,
   onLogout,
 }) {
+  const navigate = useNavigate();
   const user = propUser || getStoredStudentProfile();
   const [internalDrawerOpen, setInternalDrawerOpen] = useState(false);
-  
+
   // Hỗ trợ cả điều khiển từ bên ngoài (controlled) và state nội bộ (uncontrolled)
   const isDrawerOpen = controlledDrawerOpen !== undefined ? controlledDrawerOpen : internalDrawerOpen;
 
@@ -37,13 +40,37 @@ export default function BottomNavMobile({
     setInternalDrawerOpen(false);
   };
 
-  const handleTabClick = (tabId) => {
-    if (onTabChange) {
-      onTabChange(tabId);
+  // Khóa cuộn nền & hỗ trợ phím Escape đóng Drawer
+  useEffect(() => {
+    if (!isDrawerOpen) return undefined;
+    const prevOverflow =
+      typeof document !== 'undefined' ? document.body.style.overflow : '';
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = 'hidden';
     }
-    // Khi bấm vào tab Tài khoản (hoặc profile) -> mở Drawer
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (onDrawerClose) onDrawerClose();
+        setInternalDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = prevOverflow;
+      }
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isDrawerOpen, onDrawerClose]);
+
+  const handleTabClick = (tabId) => {
+    // Khi bấm vào tab Tài khoản (profile) -> chỉ mở Drawer, không đổi route
     if (tabId === 'profile') {
       openDrawer();
+      return;
+    }
+    if (onTabChange) {
+      onTabChange(tabId);
     }
   };
 
@@ -121,6 +148,7 @@ export default function BottomNavMobile({
               <button
                 key={item.id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => handleTabClick(item.id)}
                 className={`group relative flex flex-col items-center justify-center py-1 transition-all duration-150 active:scale-90 select-none cursor-pointer ${
                   isActive
@@ -175,11 +203,14 @@ export default function BottomNavMobile({
 
       {/* Khung Drawer trượt từ dưới lên (Bottom Sheet) */}
       <aside
+        role="dialog"
+        aria-modal="true"
+        aria-hidden={!isDrawerOpen}
         aria-label="Thông tin tài khoản sinh viên"
         className={`fixed inset-x-0 bottom-0 z-50 max-w-md md:max-w-xl mx-auto max-h-[85vh] bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 flex flex-col transform transition-all duration-300 ease-out ${
           isDrawerOpen
-            ? 'translate-y-0 opacity-100 pointer-events-auto'
-            : 'translate-y-full opacity-0 pointer-events-none'
+            ? 'translate-y-0 opacity-100 visible pointer-events-auto'
+            : 'translate-y-full opacity-0 invisible pointer-events-none'
         }`}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)' }}
       >
@@ -210,12 +241,14 @@ export default function BottomNavMobile({
               {user.initials || 'VA'}
             </div>
             <div className="flex-1 min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 truncate">{user.name}</h3>
+              <h3 className="text-sm font-bold text-slate-900 truncate">
+                {user.name || user.fullName || 'Sinh viên UTH'}
+              </h3>
               <p className="text-xs text-slate-600">MSSV: {user.studentId}</p>
               <p className="text-[11px] text-[#00666b] font-medium truncate">{user.email}</p>
             </div>
             <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#00666b]/10 text-[#00666b] rounded-full self-start">
-              {user.cardStatus}
+              {user.cardStatus || 'Thẻ hoạt động'}
             </span>
           </div>
 
@@ -267,7 +300,10 @@ export default function BottomNavMobile({
 
             <button
               type="button"
-              onClick={closeDrawer}
+              onClick={() => {
+                closeDrawer();
+                onOpenRules?.();
+              }}
               className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition-colors text-left cursor-pointer"
             >
               <div className="flex items-center gap-3">
@@ -293,7 +329,7 @@ export default function BottomNavMobile({
                 if (onLogout) {
                   onLogout();
                 } else {
-                  window.location.href = '/login';
+                  navigate('/login');
                 }
               }}
               className="w-full py-2.5 px-4 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 active:bg-rose-100 text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"

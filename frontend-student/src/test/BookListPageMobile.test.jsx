@@ -46,7 +46,7 @@ describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
   });
 
   it('supports Vietnamese accent-insensitive smart search (matchBookSmart)', async () => {
-    bookApi.getBooks.mockResolvedValueOnce({ content: mockPCBooks });
+    bookApi.getBooks.mockResolvedValue({ content: mockPCBooks });
 
     render(
       <BookListPageMobile

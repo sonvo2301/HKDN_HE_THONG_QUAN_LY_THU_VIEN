@@ -34,6 +34,10 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
       title: 'Lập trình Python từ cơ bản đến nâng cao',
       author: 'TS. Nguyễn Văn A',
       code: 'CNTT-PY-001',
+      availableQuantity: 5,
+      cs1Quantity: 2,
+      cs2Quantity: 2,
+      cs3Quantity: 1,
     },
   ];
 

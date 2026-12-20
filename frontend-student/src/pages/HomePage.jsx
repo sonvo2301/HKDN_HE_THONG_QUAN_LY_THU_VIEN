@@ -65,8 +65,11 @@ function matchCategoryGroup(bookCat = '', groupKey = 'ALL') {
   const cat = String(bookCat || '').toLowerCase();
   const key = String(groupKey || '').toLowerCase();
   if (cat === key || cat.includes(key) || key.includes(cat)) return true;
-  if (key.includes('công nghệ thông tin') || key === 'cntt' || key.includes('điện')) {
-    return cat.includes('công nghệ thông tin') || cat.includes('cntt') || cat.includes('điện tử');
+  if (key.includes('công nghệ thông tin') || key === 'cntt') {
+    return cat.includes('công nghệ thông tin') || cat.includes('cntt');
+  }
+  if (key.includes('điện') || key.includes('tự động')) {
+    return cat.includes('điện') || cat.includes('tự động');
   }
   if (key.includes('kinh tế')) {
     return cat.includes('kinh tế');
@@ -363,7 +366,7 @@ export default function HomePage({
         <div className="max-w-4xl mx-auto relative z-10 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 items-stretch">
           {/* Cột trái: Thông điệp, tìm kiếm & cam kết */}
           <div className="md:col-span-7 flex flex-col justify-center">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-teal-200 text-[11px] font-bold mb-3 w-fit backdrop-blur-md">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-teal-200 text-[11px] font-bold mb-3 w-fit max-w-full backdrop-blur-md">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
               <span className="truncate">Đại học Giao thông Vận tải TP.HCM · Cổng Thư Viện Số</span>
             </div>
@@ -713,13 +716,18 @@ export default function HomePage({
                       const isFeaturedBorrowed = borrowedBookIds.some(
                         (id) => String(id) === String(featuredBook.id)
                       );
-                      const isFeaturedSelected = cartItems.some((i) => i.id === featuredBook.id);
+                      const isFeaturedOutOfStock =
+                        featuredBook.availableQuantity !== undefined &&
+                        Number(featuredBook.availableQuantity) <= 0;
+                      const isFeaturedSelected = cartItems.some(
+                        (i) => String(i.id) === String(featuredBook.id)
+                      );
                       return (
                         <button
                           type="button"
-                          disabled={isFeaturedBorrowed}
+                          disabled={isFeaturedBorrowed || isFeaturedOutOfStock}
                           onClick={() => {
-                            if (isFeaturedBorrowed) return;
+                            if (isFeaturedBorrowed || isFeaturedOutOfStock) return;
                             if (isFeaturedSelected && onRemoveFromCart) {
                               onRemoveFromCart(featuredBook);
                             } else {
@@ -729,6 +737,8 @@ export default function HomePage({
                           className={`flex-1 min-w-[130px] text-xs font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                             isFeaturedBorrowed
                               ? 'bg-amber-200/90 text-amber-950 cursor-not-allowed opacity-90'
+                              : isFeaturedOutOfStock
+                              ? 'bg-slate-300 text-slate-600 cursor-not-allowed'
                               : isFeaturedSelected && onRemoveFromCart
                               ? 'bg-rose-500 hover:bg-rose-600 text-white cursor-pointer'
                               : 'bg-amber-400 hover:bg-amber-300 text-slate-900 cursor-pointer'
@@ -742,6 +752,8 @@ export default function HomePage({
                           <span className="truncate">
                             {isFeaturedBorrowed
                               ? 'Đang mượn / Đã đặt'
+                              : isFeaturedOutOfStock
+                              ? 'Tạm hết sách'
                               : isFeaturedSelected
                               ? onRemoveFromCart
                                 ? 'Hủy chọn'
@@ -770,9 +782,9 @@ export default function HomePage({
             {isLoading
               ? [1, 2, 3].map((i) => <BookCardSkeleton key={i} />)
               : otherNewBooks.map((book) => {
-                  const isSelected = cartItems.some((c) => c.id === book.id);
+                  const isSelected = cartItems.some((c) => String(c.id) === String(book.id));
                   return (
-                    <div key={book.id} className="relative">
+                    <div key={book.id} className="relative flex flex-col gap-1.5">
                       <BookCard
                         book={book}
                         onAddToCart={handleAdd}
@@ -786,7 +798,7 @@ export default function HomePage({
                         <button
                           type="button"
                           onClick={() => onRemoveFromCart(book)}
-                          className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600/95 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
+                          className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm cursor-pointer"
                           aria-label={`Hủy chọn ${book.title}`}
                         >
                           <X className="w-3 h-3" />
@@ -837,13 +849,12 @@ export default function HomePage({
 
           {/* Mobile: 2 thẻ/hàng; ẩn nút "Xem chi tiết" (bấm bìa/tên sách để xem chi tiết) */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 [&_button+button]:hidden">
-            {(recommendLoading && displayRecommendedBooks.length === 0) ||
-            (isLoading && displayRecommendedBooks.length === 0)
+            {recommendLoading || (isLoading && recommendedBooks.length === 0)
               ? [1, 2, 3, 4].map((i) => <BookCardSkeleton key={i} />)
               : displayRecommendedBooks.map((book) => {
-                  const isSelected = cartItems.some((c) => c.id === book.id);
+                  const isSelected = cartItems.some((c) => String(c.id) === String(book.id));
                   return (
-                    <div key={book.id} className="relative">
+                    <div key={book.id} className="relative flex flex-col gap-1.5">
                       <BookCard
                         book={book}
                         onAddToCart={handleAdd}
@@ -857,7 +868,7 @@ export default function HomePage({
                         <button
                           type="button"
                           onClick={() => onRemoveFromCart(book)}
-                          className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600/95 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
+                          className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm cursor-pointer"
                           aria-label={`Hủy chọn ${book.title}`}
                         >
                           <X className="w-3 h-3" />
@@ -869,16 +880,16 @@ export default function HomePage({
                 })}
           </div>
           {cartItems.length > 0 && (onClearCart || onOpenCart) && (
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[#00666B]">
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#00666B] min-w-0">
                 Đang chọn {cartItems.length}/20 sách trong giỏ
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {onClearCart && (
                   <button
                     type="button"
                     onClick={onClearCart}
-                    className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 font-bold text-[11px] cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 font-bold text-[11px] cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Bỏ chọn tất cả
                   </button>
@@ -887,7 +898,7 @@ export default function HomePage({
                   <button
                     type="button"
                     onClick={onOpenCart}
-                    className="px-2.5 py-1 rounded-lg bg-[#00666B] text-white font-bold text-[11px] cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-[#00666B] text-white font-bold text-[11px] cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Mở giỏ mượn
                   </button>
@@ -1016,7 +1027,7 @@ export default function HomePage({
                     <Navigation className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href={`tel:${campus.phone.replace(/[^\d+]/g, '')}`}
+                    href={`tel:${String(campus.phone || '').split(/[-–]|nhánh/i)[0].replace(/[^\d+]/g, '')}`}
                     className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-[#00666B] hover:text-[#00666B] transition-colors flex items-center justify-center"
                     aria-label={`Gọi quầy ${campus.name}`}
                     title={campus.phone}

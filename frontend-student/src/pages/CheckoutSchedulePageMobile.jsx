@@ -92,11 +92,19 @@ function parseDateToIso(dateStr) {
   return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
 }
 
+/* Map khung giờ slotId sang giờ bắt đầu/kết thúc chuẩn cho tệp .ics */
+const ICS_SLOT_TIME_MAP = {
+  morning: { start: '080000', end: '113000' },
+  afternoon: { start: '133000', end: '170000' },
+  evening: { start: '173000', end: '200000' },
+};
+
 /* Tải tệp lịch hẹn (.ics) vào lịch điện thoại */
-function downloadScheduleIcs({ code, summary, description, location, isoDate }) {
+function downloadScheduleIcs({ code, summary, description, location, isoDate, slotId }) {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return;
   const safeIso = parseDateToIso(isoDate) || new Date().toISOString().slice(0, 10);
   const compactDate = safeIso.replace(/-/g, '');
+  const slotRange = ICS_SLOT_TIME_MAP[slotId] || { start: '083000', end: '093000' };
   const nowStamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
   const icsLines = [
     'BEGIN:VCALENDAR',
@@ -105,8 +113,8 @@ function downloadScheduleIcs({ code, summary, description, location, isoDate }) 
     'BEGIN:VEVENT',
     `UID:${code}@uth-library.edu.vn`,
     `DTSTAMP:${nowStamp}`,
-    `DTSTART:${compactDate}T083000`,
-    `DTEND:${compactDate}T093000`,
+    `DTSTART:${compactDate}T${slotRange.start}`,
+    `DTEND:${compactDate}T${slotRange.end}`,
     `SUMMARY:${summary}`,
     `DESCRIPTION:${description}`,
     `LOCATION:${location || 'Thu vien Dai hoc GTVT TP.HCM (UTH)'}`,
@@ -190,10 +198,20 @@ export default function CheckoutSchedulePageMobile({
       : Math.max(0, Number(initialActiveBorrowCount) || 0);
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
   const [campusNotice, setCampusNotice] = useState(null);
-  const [pickupDate, setPickupDate] = useState(() => getToday());
-  const [slotChoice, setSlotChoice] = useState(
-    () => getFirstAvailableSlot(TIME_SLOTS, getToday(), initialCampus)?.id || ''
-  );
+  const [pickupDate, setPickupDate] = useState(() => {
+    const today = getToday();
+    if (getFirstAvailableSlot(TIME_SLOTS, today, initialCampus)) {
+      return today;
+    }
+    return getTomorrow();
+  });
+  const [slotChoice, setSlotChoice] = useState(() => {
+    const today = getToday();
+    const initialDate = getFirstAvailableSlot(TIME_SLOTS, today, initialCampus)
+      ? today
+      : getTomorrow();
+    return getFirstAvailableSlot(TIME_SLOTS, initialDate, initialCampus)?.id || '';
+  });
   const [note, setNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -500,6 +518,12 @@ export default function CheckoutSchedulePageMobile({
       }
       return;
     }
+    if (!isReturn && (!effectivePickupDate || effectivePickupDate < todayIso || effectivePickupDate > maxPickupIso)) {
+      const msg = `Vui lòng chọn ngày hẹn trong khoảng từ ${formatDate(todayIso)} đến ${formatDate(maxPickupIso)}!`;
+      setErrorMessage(msg);
+      if (onShowToast) onShowToast(msg);
+      return;
+    }
     if (
       isReturn &&
       maxReturnDateInfo.iso &&
@@ -571,6 +595,7 @@ export default function CheckoutSchedulePageMobile({
       returnCampus: isReturn ? (enforcedReturnCampus || selectedCampus) : undefined,
       campus: `${finalCampusObj.name} – ${finalCampusObj.address}`,
       isoDate: effectivePickupDate,
+      slotId: slotObj.id,
       pickupDate: `${formatDate(effectivePickupDate)} (${slotObj.time})`,
       dueDate: isReturn ? '' : '45 ngày kể từ khi nhận sách tại quầy',
       books: activeBooks,
@@ -593,7 +618,7 @@ export default function CheckoutSchedulePageMobile({
   /* ── Màn hình xác nhận thành công ── */
   if (confirmedOrder) {
     const handleCopyConfirmedCode = () => {
-      navigator.clipboard?.writeText(confirmedOrder.code);
+      navigator.clipboard?.writeText(confirmedOrder.code).catch(() => {});
       setCopiedCode(true);
       if (onShowToast) onShowToast(`Đã sao chép mã: ${confirmedOrder.code}`);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -689,7 +714,7 @@ export default function CheckoutSchedulePageMobile({
                   </svg>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsQrExpanded(true)}
@@ -707,6 +732,7 @@ export default function CheckoutSchedulePageMobile({
                       description: `Ma: ${confirmedOrder.code} - ${confirmedOrder.books.length} tai lieu`,
                       location: confirmedOrder.campus,
                       isoDate: confirmedOrder.isoDate,
+                      slotId: confirmedOrder.slotId,
                     });
                     if (onShowToast) onShowToast(`Đã tải lịch hẹn ${confirmedOrder.code} (.ics)!`);
                   }}
@@ -806,7 +832,11 @@ export default function CheckoutSchedulePageMobile({
       </header>
 
       {/* Nội dung cuộn */}
-      <main className="flex-1 p-4 pb-32 space-y-4 max-w-lg mx-auto w-full">
+      <main
+        className={`flex-1 p-4 space-y-4 max-w-lg mx-auto w-full ${
+          overdueBlock.blocked ? 'pb-56' : 'pb-40'
+        }`}
+      >
 
         {/* ── 1. Giỏ sách / sách trả ── */}
         <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1078,7 +1108,7 @@ export default function CheckoutSchedulePageMobile({
             </h2>
             {!isReturn ? (
               <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                Tối đa 48h (BR05)
+                Giữ đơn 48h (BR05)
               </span>
             ) : maxReturnDateInfo.vi ? (
               <span className="text-[10px] text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
@@ -1173,7 +1203,10 @@ export default function CheckoutSchedulePageMobile({
                     Đã hết ca tiếp nhận trong ngày tại {campusObj.name}, vui lòng chọn ngày khác.
                   </span>
                 </div>
-                {(!isReturn || !maxReturnDateInfo.iso || getTomorrow() <= maxReturnDateInfo.iso) && (
+                {(!isReturn ||
+                  !maxReturnDateInfo.iso ||
+                  maxReturnDateInfo.iso < todayIso ||
+                  getTomorrow() <= maxReturnDateInfo.iso) && (
                   <button
                     type="button"
                     onClick={() => setPickupDate(getTomorrow())}
@@ -1255,7 +1288,9 @@ export default function CheckoutSchedulePageMobile({
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="fixed bottom-32 right-4 z-30 w-10 h-10 rounded-full bg-[#00666b]/95 hover:bg-[#005155] text-white shadow-lg border border-white/30 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+          className={`fixed right-4 z-30 w-10 h-10 rounded-full bg-[#00666b]/95 hover:bg-[#005155] text-white shadow-lg border border-white/30 flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+            overdueBlock.blocked ? 'bottom-56' : 'bottom-36'
+          }`}
           aria-label="Lên đầu trang"
           title="Lên đầu trang"
         >

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import BookCard from '../components/common/BookCard';
 import { bookApi } from '../services/bookApi';
+import { getBookCampusQty } from '../utils/campusStock';
 
 /**
  * BookDetailPage - Giao diện Chi tiết giáo trình & Tài liệu học thuật (Mobile Web & Tablet < 1024px - TV2)
@@ -116,7 +117,7 @@ export default function BookDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [propBook]);
+  }, [propBook?.id]);
 
   const book =
     fetchedBook && propBook?.id && fetchedBook.id === propBook.id
@@ -156,9 +157,10 @@ export default function BookDetailPage({
 
   // Sao chép mã tài liệu
   const handleCopyCode = () => {
-    navigator.clipboard?.writeText(book.code || 'UTH-BOOK');
+    const codeToCopy = book.code || 'UTH-BOOK';
+    navigator.clipboard?.writeText(codeToCopy).catch(() => {});
     setCopiedCode(true);
-    showToast(`Đã sao chép mã tài liệu: ${book.code}`);
+    showToast(`Đã sao chép mã tài liệu: ${codeToCopy}`);
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     copyTimerRef.current = setTimeout(() => setCopiedCode(false), 2000);
   };
@@ -178,7 +180,7 @@ export default function BookDetailPage({
         if (err?.name === 'AbortError') return;
       }
     }
-    navigator.clipboard?.writeText(shareData.url);
+    navigator.clipboard?.writeText(shareData.url).catch(() => {});
     showToast('Đã sao chép liên kết tài liệu vào bộ nhớ tạm!');
   };
 
@@ -234,11 +236,11 @@ export default function BookDetailPage({
     }
   };
 
-  // Tồn kho từng cơ sở UTH đồng bộ từ book.campusStock / cs1Quantity, cs2Quantity, cs3Quantity
-  const campusStock = book.campusStock || {
-    CS1: book.cs1Quantity ?? Math.ceil((book.availableQuantity ?? 0) / 3),
-    CS2: book.cs2Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
-    CS3: book.cs3Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
+  // Tồn kho từng cơ sở UTH đồng bộ qua campusStock.js (tránh lệch số khi chia dư)
+  const campusStock = {
+    CS1: getBookCampusQty(book, 'CS1'),
+    CS2: getBookCampusQty(book, 'CS2'),
+    CS3: getBookCampusQty(book, 'CS3'),
   };
   const shelfLabel = book.shelfLocation || book.location || 'Khu Công nghệ thông tin · Kệ A2';
   const callPrefix = book.code ? book.code.substring(0, 8) : 'UTH';
@@ -562,6 +564,7 @@ export default function BookDetailPage({
                   onClick={handleCopyCode}
                   className="ml-1 text-slate-500 hover:text-[#00666b] cursor-pointer"
                   title="Sao chép mã sách"
+                  aria-label="Sao chép mã sách"
                 >
                   {copiedCode ? (
                     <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -787,7 +790,9 @@ export default function BookDetailPage({
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg">
                     <span className="text-slate-400 block">Số trang:</span>
-                    <strong className="text-slate-800 font-mono">{book.pages || 320} trang</strong>
+                    <strong className="text-slate-800 font-mono">
+                      {book.pages || book.pageCount || 320} trang
+                    </strong>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg">
                     <span className="text-slate-400 block">Ngôn ngữ:</span>

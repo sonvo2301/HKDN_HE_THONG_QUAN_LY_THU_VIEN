@@ -60,8 +60,13 @@ function resolveMobileTabFromPath(pathname = '/') {
 }
 
 function extractBookIdFromPath(pathname = '') {
-  const match = pathname.match(/^\/books\/([^/]+)$/);
-  return match ? match[1] : null;
+  const match = pathname.match(/^\/books\/([^/]+)\/?$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
 }
 
 const DEFAULT_MOBILE_NOTIFICATIONS = [
@@ -139,7 +144,7 @@ function saveRecentlyViewed(ids) {
   }
 }
 
-export default function MobileApp() {
+export default function MobileApp({ onLogout } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [studentProfile, setStudentProfile] = useState(() => getStoredStudentProfile());
@@ -159,6 +164,7 @@ export default function MobileApp() {
   const [preferredCampus, setPreferredCampus] = useState(() => readPreferredCampus());
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [notifications, setNotifications] = useState(DEFAULT_MOBILE_NOTIFICATIONS);
+  const prevNotifSigRef = useRef(DEFAULT_MOBILE_NOTIFICATIONS.map((n) => n.id).join('|'));
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -256,6 +262,30 @@ export default function MobileApp() {
     (location.pathname === '/checkout' && cartItems.length > 0
       ? { mode: 'pickup', items: cartItems }
       : null);
+  const hasEffectiveSchedule = Boolean(effectiveScheduleData);
+
+  // Chuẩn hóa URL trên Mobile khớp với Desktop (<Routes> trong App.jsx)
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/home') {
+      navigate('/', { replace: true });
+      return;
+    }
+    if (path === '/catalog') {
+      navigate('/books', { replace: true });
+      return;
+    }
+    if (path === '/checkout' && !hasEffectiveSchedule) {
+      navigate('/books', { replace: true });
+      return;
+    }
+    const isKnownRoute =
+      ['/', '/books', '/loans', '/history', '/checkout', '/login', '/register'].includes(path) ||
+      Boolean(extractBookIdFromPath(path));
+    if (!isKnownRoute) {
+      navigate('/', { replace: true });
+    }
+  }, [location.pathname, hasEffectiveSchedule, navigate]);
 
   const handleOpenMobileDetail = (book) => {
     if (!book?.id) return;
@@ -324,9 +354,8 @@ export default function MobileApp() {
           const activeLoans = mapped.filter(
             (l) => l.status !== 'RETURNED' && l.status !== 'LOST'
           );
-          const dynamicAlerts = activeLoans
+          const loanAlerts = activeLoans
             .filter((l) => l.status === 'OVERDUE' || l.status === 'WARNING')
-            .slice(0, 4)
             .map((l) => ({
               id: `loan-${l.id}`,
               type: 'warning',
@@ -349,8 +378,10 @@ export default function MobileApp() {
           setUnpaidFinesTotal(totalUnpaid);
           setOverdueCount(activeLoans.filter((l) => l.status === 'OVERDUE').length);
 
-          if (unpaidFines.length > 0 && dynamicAlerts.length < 4) {
-            dynamicAlerts.unshift({
+          // Ưu tiên cảnh báo nợ phạt BR01 lên đầu trước khi cắt tối đa 4 thông báo
+          const dynamicAlerts = [];
+          if (unpaidFines.length > 0) {
+            dynamicAlerts.push({
               id: 'unpaid-fines',
               type: 'warning',
               title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${totalUnpaid.toLocaleString('vi-VN')} đ)`,
@@ -359,8 +390,15 @@ export default function MobileApp() {
               tab: 'history',
             });
           }
+          dynamicAlerts.push(...loanAlerts);
+          const finalAlerts = dynamicAlerts.slice(0, 4);
+          const nextSig = finalAlerts.map((n) => n.id).join('|');
+          if (nextSig !== prevNotifSigRef.current) {
+            prevNotifSigRef.current = nextSig;
+            setNotificationsRead(false);
+          }
 
-          setNotifications(dynamicAlerts);
+          setNotifications(finalAlerts);
 
           const pendingList = Array.isArray(ordersList)
             ? ordersList.filter((o) =>
@@ -516,7 +554,7 @@ export default function MobileApp() {
   }, []);
 
   const handleRemoveBookmark = (bookId) => {
-    const next = bookmarkedIds.filter((id) => id !== bookId);
+    const next = bookmarkedIds.filter((id) => String(id) !== String(bookId));
     setBookmarkedIds(next);
     try {
       localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
@@ -526,7 +564,8 @@ export default function MobileApp() {
     showMobileToast('Đã bỏ lưu tài liệu khỏi danh mục quan tâm.');
   };
 
-  const savedBooks = books.filter((b) => bookmarkedIds.includes(b.id));
+  const bookmarkedIdSet = new Set(bookmarkedIds.map(String));
+  const savedBooks = books.filter((b) => bookmarkedIdSet.has(String(b.id)));
 
   const handleShareSavedBooks = async () => {
     if (savedBooks.length === 0) return;
@@ -555,9 +594,12 @@ export default function MobileApp() {
 
   const handleAddToCart = (book) => {
     if (!book) return;
+    const targetIdStr = String(book.id ?? book.bookId ?? '');
     const normalizedBook =
       books.find(
-        (b) => b.id === book.id || (book.code && b.code === book.code)
+        (b) =>
+          (targetIdStr && String(b.id) === targetIdStr) ||
+          (book.code && b.code === book.code)
       ) || book;
     const bookIdKey = String(normalizedBook.id ?? normalizedBook.bookId ?? '');
 
@@ -579,7 +621,7 @@ export default function MobileApp() {
     if (
       cartItems.some(
         (item) =>
-          item.id === normalizedBook.id ||
+          String(item.id ?? item.bookId ?? '') === bookIdKey ||
           (normalizedBook.code && item.code === normalizedBook.code)
       )
     ) {
@@ -634,7 +676,7 @@ export default function MobileApp() {
   };
 
   const handleRemoveCartItem = (id) => {
-    setCartItems((prev) => prev.filter((item) => item.id !== id));
+    setCartItems((prev) => prev.filter((item) => String(item.id) !== String(id)));
   };
 
   const handleRemoveFromCartWithToast = (bookOrId) => {
@@ -642,11 +684,15 @@ export default function MobileApp() {
     const targetId = typeof bookOrId === 'object' ? bookOrId.id : bookOrId;
     const targetCode = typeof bookOrId === 'object' ? bookOrId.code : null;
     const matched = cartItems.find(
-      (item) => item.id === targetId || (targetCode && item.code === targetCode)
+      (item) =>
+        String(item.id) === String(targetId) ||
+        (targetCode && item.code === targetCode)
     );
     setCartItems((prev) =>
       prev.filter(
-        (item) => item.id !== targetId && (!targetCode || item.code !== targetCode)
+        (item) =>
+          String(item.id) !== String(targetId) &&
+          (!targetCode || item.code !== targetCode)
       )
     );
     if (matched) {
@@ -676,8 +722,76 @@ export default function MobileApp() {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('uth-orders-changed'));
     }
-    showMobileToast(`Đặt mượn thành công! Mã đơn: ${newOrder.code}`);
+    const orderCodeText = newOrder?.code || newOrder?.orderCode || '';
+    showMobileToast(
+      orderCodeText ? `Đặt mượn thành công! Mã đơn: ${orderCodeText}` : 'Đặt mượn thành công!'
+    );
   };
+
+  const isErrorToast = /(lỗi|không thể|chặn|khóa|vui lòng|vượt|bắt buộc|sai|hết|quá hạn|đã có sẵn)/i.test(
+    toastMessage
+  );
+  const toastNode = toastMessage ? (
+    <div
+      role={isErrorToast ? 'alert' : 'status'}
+      aria-live="polite"
+      className={`fixed bottom-6 left-4 right-4 z-[110] bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold max-w-sm mx-auto ${
+        isErrorToast ? 'border border-rose-500/50' : ''
+      }`}
+    >
+      {isErrorToast ? (
+        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+      ) : (
+        <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+      )}
+      <span>{toastMessage}</span>
+    </div>
+  ) : null;
+
+  // Ưu tiên màn hình đặt lịch (kể cả khi mở từ CartDrawerMobile bên trong /books/:id)
+  if (effectiveScheduleData) {
+    return (
+      <div className="min-h-screen bg-[#f4f8f7]">
+        <CheckoutSchedulePage
+          cartItems={effectiveScheduleData.items}
+          mode={effectiveScheduleData.mode}
+          activeBorrowCount={activeLoansCount}
+          onBack={() => {
+            setScheduleData(null);
+            if (location.pathname === '/checkout') {
+              navigate('/books');
+            }
+          }}
+          onConfirm={(order) => {
+            if (effectiveScheduleData.mode === 'pickup') {
+              const borrowedIds = Array.isArray(order?.books)
+                ? new Set(order.books.map((b) => String(b.id ?? b.bookId)))
+                : null;
+              if (borrowedIds && borrowedIds.size > 0) {
+                setCartItems((prev) => prev.filter((item) => !borrowedIds.has(String(item.id))));
+              } else {
+                setCartItems([]);
+              }
+              if (order) {
+                setLatestPendingOrder({ mode: 'pickup', ...order });
+              }
+            }
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new Event('uth-orders-changed'));
+            }
+            const codeText = order?.code || order?.orderCode || '';
+            showMobileToast(
+              codeText ? `Đặt lịch thành công! Mã: ${codeText}` : 'Đặt lịch thành công!'
+            );
+            // Giữ nguyên màn hình xác nhận (confirmedOrder kèm QR & nút .ics)
+            // cho tới khi người dùng bấm Quay lại danh sách (onBack).
+          }}
+          onShowToast={showMobileToast}
+        />
+        {toastNode}
+      </div>
+    );
+  }
 
   if (mobileDetailBook) {
     return (
@@ -694,7 +808,7 @@ export default function MobileApp() {
           }}
           onAddToCart={handleAddToCart}
           onRemoveFromCart={handleRemoveFromCartWithToast}
-          isInCart={cartItems.some((item) => item.id === mobileDetailBook.id)}
+          isInCart={cartItems.some((item) => String(item.id) === String(mobileDetailBook.id))}
           isAlreadyBorrowed={borrowedBookIdSet.has(String(mobileDetailBook.id ?? mobileDetailBook.bookId))}
           borrowedBookIds={borrowedBookIds}
           onOpenCart={() => setIsCartOpen(true)}
@@ -730,44 +844,8 @@ export default function MobileApp() {
           onClose={() => setMobileQrOrder(null)}
           order={mobileQrOrder}
         />
+        {toastNode}
       </div>
-    );
-  }
-
-  if (effectiveScheduleData) {
-    return (
-      <CheckoutSchedulePage
-        cartItems={effectiveScheduleData.items}
-        mode={effectiveScheduleData.mode}
-        activeBorrowCount={activeLoansCount}
-        onBack={() => {
-          setScheduleData(null);
-          if (location.pathname === '/checkout') {
-            navigate('/books');
-          }
-        }}
-        onConfirm={(order) => {
-          if (effectiveScheduleData.mode === 'pickup') {
-            const borrowedIds = Array.isArray(order?.books)
-              ? new Set(order.books.map((b) => String(b.id ?? b.bookId)))
-              : null;
-            if (borrowedIds && borrowedIds.size > 0) {
-              setCartItems((prev) => prev.filter((item) => !borrowedIds.has(String(item.id))));
-            } else {
-              setCartItems([]);
-            }
-            setLatestPendingOrder({ mode: 'pickup', ...order });
-          }
-          setScheduleData(null);
-          setMobileQrOrder(order);
-          setActiveTab('loans');
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new Event('uth-orders-changed'));
-          }
-          showMobileToast(`Đặt lịch thành công! Mã: ${order.code}`);
-        }}
-        onShowToast={showMobileToast}
-      />
     );
   }
 
@@ -1082,8 +1160,14 @@ export default function MobileApp() {
 
       {/* BOTTOM SHEET – trượt lên từ dưới */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Thanh điều hướng hệ thống"
+        aria-hidden={!isMenuSheetOpen}
         className={`fixed inset-x-0 bottom-0 z-50 max-w-lg mx-auto bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 transform transition-transform duration-300 ease-out ${
-          isMenuSheetOpen ? 'translate-y-0' : 'translate-y-full'
+          isMenuSheetOpen
+            ? 'translate-y-0 visible pointer-events-auto'
+            : 'translate-y-full invisible pointer-events-none'
         }`}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
       >
@@ -1211,8 +1295,14 @@ export default function MobileApp() {
 
       {/* Sheet Thông Tin Sinh Viên */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Thông tin tài khoản"
+        aria-hidden={!isDrawerOpen}
         className={`fixed inset-x-0 bottom-0 z-50 max-w-lg mx-auto bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 transform transition-transform duration-300 ease-out max-h-[85vh] flex flex-col ${
-          isDrawerOpen ? 'translate-y-0' : 'translate-y-full'
+          isDrawerOpen
+            ? 'translate-y-0 visible pointer-events-auto'
+            : 'translate-y-full invisible pointer-events-none'
         }`}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)' }}
       >
@@ -1289,7 +1379,7 @@ export default function MobileApp() {
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard?.writeText(studentProfile.studentId);
+                    navigator.clipboard?.writeText(studentProfile.studentId).catch(() => {});
                     showMobileToast(`Đã sao chép MSSV: ${studentProfile.studentId}`);
                   }}
                   aria-label="Sao chép MSSV"
@@ -1532,13 +1622,16 @@ export default function MobileApp() {
               type="button"
               onClick={() => {
                 setIsDrawerOpen(false);
-                clearAuthSession();
+                if (hasValidAuthToken()) {
+                  clearAuthSession();
+                  onLogout?.();
+                }
                 navigate('/login');
               }}
               className="py-3 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
             >
               <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>Đăng xuất</span>
+              <span>{hasValidAuthToken() ? 'Đăng xuất' : 'Đăng nhập'}</span>
             </button>
           </div>
         </div>
@@ -1553,8 +1646,14 @@ export default function MobileApp() {
         />
       )}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Thông báo thư viện"
+        aria-hidden={!isNotifOpen}
         className={`fixed inset-x-0 bottom-0 z-50 max-w-lg mx-auto bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 transform transition-transform duration-300 ease-out max-h-[80vh] flex flex-col ${
-          isNotifOpen ? 'translate-y-0' : 'translate-y-full'
+          isNotifOpen
+            ? 'translate-y-0 visible pointer-events-auto'
+            : 'translate-y-full invisible pointer-events-none'
         }`}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
       >
@@ -1783,27 +1882,7 @@ export default function MobileApp() {
       )}
 
       {/* Toast thông báo */}
-      {toastMessage && (() => {
-        const isErrorToast = /(lỗi|không thể|chặn|khóa|vui lòng|vượt|bắt buộc|sai|hết|quá hạn|đã có sẵn)/i.test(
-          toastMessage
-        );
-        return (
-          <div
-            role={isErrorToast ? 'alert' : 'status'}
-            aria-live="polite"
-            className={`fixed bottom-6 left-4 right-4 z-[60] bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold max-w-sm mx-auto ${
-              isErrorToast ? 'border border-rose-500/50' : ''
-            }`}
-          >
-            {isErrorToast ? (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            ) : (
-              <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-            )}
-            <span>{toastMessage}</span>
-          </div>
-        );
-      })()}
+      {toastNode}
     </div>
   );
 }

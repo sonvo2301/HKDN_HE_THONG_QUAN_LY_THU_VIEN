@@ -92,6 +92,9 @@ export default function FilterModalMobile({
 
       {/* Bottom Sheet (Mobile) / Modal (Tablet) */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Bộ lọc và sắp xếp"
         className="relative z-10 w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-slate-100 max-h-[88vh] flex flex-col overflow-hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
@@ -103,31 +106,33 @@ export default function FilterModalMobile({
 
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-[#e0eff0] text-[#00666b] flex items-center justify-center">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-[#e0eff0] text-[#00666b] flex items-center justify-center shrink-0">
               <Filter className="w-4 h-4" />
             </span>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Bộ lọc &amp; Sắp xếp</h3>
-              <p className="text-[11px] text-slate-500">Hiện có {totalResults} tài liệu phù hợp</p>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-900 truncate">Bộ lọc &amp; Sắp xếp</h3>
+              <p className="text-[11px] text-slate-500 truncate">
+                Hiện có {Number(totalResults || 0).toLocaleString('vi-VN')} tài liệu phù hợp
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {hasActiveFilters && (
               <button
                 type="button"
                 onClick={onResetFilters}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-[11px] font-bold cursor-pointer hover:bg-rose-100"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-[11px] font-bold cursor-pointer hover:bg-rose-100 whitespace-nowrap shrink-0"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3 shrink-0" />
                 <span>Xóa lọc</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0"
               aria-label="Đóng bộ lọc"
             >
               <X className="w-4 h-4" />
@@ -144,6 +149,8 @@ export default function FilterModalMobile({
             </span>
             <button
               type="button"
+              role="switch"
+              aria-checked={onlyAvailable}
               onClick={() => onToggleOnlyAvailable && onToggleOnlyAvailable(!onlyAvailable)}
               className={`w-full flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer ${
                 onlyAvailable
@@ -304,7 +311,7 @@ export default function FilterModalMobile({
             onClick={onClose}
             className="flex-1 py-2.5 rounded-xl bg-[#00666b] hover:bg-[#005458] text-white text-xs font-bold cursor-pointer shadow-sm"
           >
-            Xem {totalResults} tài liệu
+            Xem {Number(totalResults || 0).toLocaleString('vi-VN')} tài liệu
           </button>
         </div>
       </div>

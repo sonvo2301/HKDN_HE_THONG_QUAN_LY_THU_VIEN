@@ -87,7 +87,10 @@ function matchSearchSmart(book, query) {
   const cleanQuery = removeVietnameseAccents(query.trim().toLowerCase());
   const aliases = SEARCH_ALIAS_MAP[cleanQuery];
   if (aliases) {
-    return aliases.some((expanded) => matchBookSmart(book, expanded).matched);
+    const combined = removeVietnameseAccents(
+      `${book.title || ''} ${book.category || ''} ${book.code || ''} ${book.documentCode || ''} ${book.description || ''}`
+    ).toLowerCase();
+    return aliases.some((expanded) => combined.includes(expanded));
   }
   return false;
 }
@@ -223,6 +226,7 @@ export default function BookListPage({
   const [recentSearches, setRecentSearches] = useState(() => readRecentSearches());
   const [isListening, setIsListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState('');
+  const [isFetching, setIsFetching] = useState(false);
   const recognitionRef = useRef(null);
   const voiceTimerRef = useRef(null);
 
@@ -359,6 +363,7 @@ export default function BookListPage({
         // Bỏ qua lỗi dừng nhận diện
       }
       setIsListening(false);
+      setVoiceNotice('');
       return;
     }
 
@@ -383,6 +388,9 @@ export default function BookListPage({
       };
       recognition.onend = () => {
         setIsListening(false);
+        setVoiceNotice((prev) =>
+          prev.startsWith('Đang lắng nghe') ? '' : prev
+        );
       };
 
       setIsListening(true);
@@ -502,7 +510,17 @@ export default function BookListPage({
       !onlyAvailable;
     const delay = searchQuery.trim() ? 150 : 0;
 
+    const apiSortMap = {
+      default: { sortBy: 'id', sortDir: 'asc' },
+      newest: { sortBy: 'newest', sortDir: 'desc' },
+      available: { sortBy: 'available', sortDir: 'desc' },
+      borrowCount: { sortBy: 'borrowCount', sortDir: 'desc' },
+      title: { sortBy: 'title', sortDir: 'asc' },
+    };
+    const apiSort = apiSortMap[sortBy] || apiSortMap.default;
+
     const timer = setTimeout(() => {
+      if (!cancelled) setIsFetching(true);
       bookApi
         .getBooks({
           search: searchQuery,
@@ -510,6 +528,8 @@ export default function BookListPage({
           documentType: selectedType,
           campus: selectedCampus,
           onlyAvailable,
+          sortBy: apiSort.sortBy,
+          sortDir: apiSort.sortDir,
           page: 0,
           size: Math.max(PAGE_SIZE, visibleCount),
         })
@@ -528,11 +548,13 @@ export default function BookListPage({
             }
             setLiveQuery(null);
           }
+          setIsFetching(false);
           setIsLoading(false);
         })
         .catch(() => {
           if (!cancelled) {
             setLiveQuery(null);
+            setIsFetching(false);
             setIsLoading(false);
           }
         });
@@ -549,18 +571,24 @@ export default function BookListPage({
     selectedType,
     selectedCampus,
     onlyAvailable,
+    sortBy,
     visibleCount,
     filterSignature,
   ]);
 
   const usingLiveServer = !propBooks && liveQuery !== null && liveQuery.sig === filterSignature;
+  const keepPreviousLiveWhileFetching = !propBooks && isFetching && liveQuery !== null;
   const displayedBooks = useMemo(() => {
     if (usingLiveServer) {
-      return sortBy === 'default' ? liveQuery.items : sortBooks(liveQuery.items, sortBy);
+      return liveQuery.items;
+    }
+    if (keepPreviousLiveWhileFetching) {
+      return liveQuery.items;
     }
     return filteredBooks.slice(0, visibleCount);
-  }, [usingLiveServer, liveQuery, sortBy, filteredBooks, visibleCount]);
-  const totalResultsCount = usingLiveServer ? liveQuery.total : filteredBooks.length;
+  }, [usingLiveServer, keepPreviousLiveWhileFetching, liveQuery, filteredBooks, visibleCount]);
+  const totalResultsCount =
+    usingLiveServer || keepPreviousLiveWhileFetching ? liveQuery.total : filteredBooks.length;
   const remainingBooksCount = Math.max(0, totalResultsCount - displayedBooks.length);
 
   const campusChips = [
@@ -968,11 +996,11 @@ export default function BookListPage({
       )}
 
       {/* 5. THANH CÔNG CỤ KẾT QUẢ & CHUYỂN ĐỔI CHẾ ĐỘ HIỂN THỊ (Result & View Toolbar) */}
-      <div className="flex items-center justify-between gap-2 pt-1 border-b border-slate-200/80 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-b border-slate-200/80 pb-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <BookOpen className="w-4 h-4 text-[#00666B] shrink-0" />
-          <h2 className="text-xs sm:text-sm font-bold text-slate-800 tracking-tight truncate">
-            Kết quả tra cứu ({totalResultsCount.toLocaleString('vi-VN')})
+          <h2 className="text-xs sm:text-sm font-bold text-slate-800 tracking-tight whitespace-nowrap">
+            Kết quả ({totalResultsCount.toLocaleString('vi-VN')})
           </h2>
         </div>
 
@@ -984,7 +1012,7 @@ export default function BookListPage({
             className="text-[11px] bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#00666b] cursor-pointer"
             aria-label="Sắp xếp kết quả"
           >
-            <option value="default">Sắp xếp: Mặc định</option>
+            <option value="default">Mặc định</option>
             <option value="borrowCount">Mượn nhiều nhất</option>
             <option value="newest">Mới xuất bản</option>
             <option value="available">Còn nhiều bản</option>
@@ -1025,21 +1053,21 @@ export default function BookListPage({
 
       {/* Thanh trạng thái sách đã chọn vào giỏ kèm nút Bỏ chọn tất cả */}
       {cartItems.length > 0 && (onClearCart || onOpenCart) && (
-        <div className="px-3 py-2 rounded-xl bg-teal-50/90 border border-teal-200 flex items-center justify-between gap-2 text-xs">
+        <div className="px-3 py-2 rounded-xl bg-teal-50/90 border border-teal-200 flex flex-wrap items-center justify-between gap-2 text-xs">
           <button
             type="button"
             onClick={() => onOpenCart?.()}
             className="inline-flex items-center gap-1.5 font-bold text-[#00666b] cursor-pointer min-w-0"
           >
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Đang chọn {cartItems.length}/20 sách để mượn</span>
+            <span className="truncate">Đang chọn {cartItems.length}/20 sách</span>
           </button>
           <div className="flex items-center gap-2 shrink-0">
             {onClearCart && (
               <button
                 type="button"
                 onClick={onClearCart}
-                className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-bold cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-bold cursor-pointer whitespace-nowrap"
               >
                 Bỏ chọn tất cả
               </button>
@@ -1048,7 +1076,7 @@ export default function BookListPage({
               <button
                 type="button"
                 onClick={onOpenCart}
-                className="px-2.5 py-1 rounded-lg bg-[#00666b] text-white text-[11px] font-bold cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-[#00666b] text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
               >
                 Mở giỏ
               </button>
@@ -1100,14 +1128,18 @@ export default function BookListPage({
           </div>
         </div>
       ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 [&_button+button]:hidden">
+        <div
+          className={`grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 [&_button+button]:hidden transition-opacity ${
+            isFetching ? 'opacity-65' : ''
+          }`}
+        >
           {displayedBooks.map((book) => {
-            const isSelected = cartItems.some((c) => c.id === book.id);
+            const isSelected = cartItems.some((c) => String(c.id) === String(book.id));
             const isAlreadyBorrowed = borrowedBookIds.some(
               (id) => String(id) === String(book.id)
             );
             return (
-              <div key={book.id} className="relative">
+              <div key={book.id} className="relative flex flex-col gap-1.5">
                 <BookCard
                   book={book}
                   onAddToCart={onAddToCart}
@@ -1120,7 +1152,7 @@ export default function BookListPage({
                   <button
                     type="button"
                     onClick={() => onRemoveFromCart(book)}
-                    className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600/95 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm cursor-pointer"
                     aria-label={`Hủy chọn ${book.title}`}
                   >
                     <X className="w-3 h-3" />
@@ -1175,12 +1207,15 @@ export default function BookListPage({
           {remainingBooksCount > 0 ? (
             <button
               type="button"
+              disabled={isFetching}
               onClick={() =>
                 setPagination({ sig: filterSignature, count: visibleCount + PAGE_SIZE })
               }
-              className="px-5 py-2.5 rounded-xl bg-white hover:bg-teal-50 text-[#00666b] border border-teal-200 font-bold text-xs shadow-sm transition-all cursor-pointer active:scale-95"
+              className="px-5 py-2.5 rounded-xl bg-white hover:bg-teal-50 text-[#00666b] border border-teal-200 font-bold text-xs shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              Xem thêm (+{Math.min(PAGE_SIZE, remainingBooksCount)} tài liệu)
+              {isFetching
+                ? 'Đang tải thêm tài liệu...'
+                : `Xem thêm (+${Math.min(PAGE_SIZE, remainingBooksCount)} tài liệu)`}
             </button>
           ) : (
             <button
@@ -1216,8 +1251,8 @@ export default function BookListPage({
         onSelectCampus={setSelectedCampus}
         sortBy={sortBy}
         onChangeSortBy={setSortBy}
-        onResetFilters={handleResetFilters}
-        hasActiveFilters={hasActiveFilters}
+        onResetFilters={handleClearFiltersKeepSearch}
+        hasActiveFilters={activeFilterCount > 0}
         totalResults={totalResultsCount}
       />
     </div>

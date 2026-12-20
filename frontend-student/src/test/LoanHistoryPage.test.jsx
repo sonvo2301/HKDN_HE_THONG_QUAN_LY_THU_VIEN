@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import LoanHistoryPage from '../pages/LoanHistoryPage';
 import { borrowApi } from '../services/borrowApi';
 
@@ -12,8 +12,26 @@ vi.mock('../services/borrowApi', () => ({
 }));
 
 describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
+  const originalShare = navigator.share;
+  const originalClipboard = navigator.clipboard;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      writable: true,
+      value: originalShare,
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      writable: true,
+      value: originalClipboard,
+    });
   });
 
   it('shows Skeleton Loading initially and falls back to INITIAL_HISTORY when API returns empty', async () => {

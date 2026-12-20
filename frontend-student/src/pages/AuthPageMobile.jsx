@@ -122,6 +122,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotError, setForgotError] = useState('');
   const [forgotSent, setForgotSent] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
 
@@ -174,6 +175,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         setShowGuideModal(false);
         setShowForgotModal(false);
         setForgotSent(false);
+        setForgotError('');
         setShowTermsModal(false);
       }
     };
@@ -204,10 +206,10 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
 
   // Kiểm tra 4 tiêu chí mật khẩu trực tiếp
   const pwdChecks = {
-    minLength: regPassword.length >= 8,
+    minLength: regPassword.trim().length >= 8,
     hasUpper: /[A-Z]/.test(regPassword),
     hasNumber: /[0-9]/.test(regPassword),
-    hasSpecial: /[^A-Za-z0-9]/.test(regPassword),
+    hasSpecial: /[^A-Za-z0-9\s]/.test(regPassword),
   };
 
   const calculatePasswordStrength = () => {
@@ -327,14 +329,17 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
 
     if (!regFullName.trim() || !regStudentId.trim() || !regEmail.trim()) {
       setErrorMsg('Vui lòng điền đầy đủ họ tên, mã số sinh viên và email (*).');
+      if (!regFullName.trim()) {
+        regNameInputRef.current?.focus();
+      }
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim())) {
       setErrorMsg('Địa chỉ email sinh viên không hợp lệ (ví dụ: 2151053001@ut.edu.vn).');
       return;
     }
-    if (regPassword.length < 8) {
-      setErrorMsg('Mật khẩu phải có tối thiểu 8 ký tự để đảm bảo an toàn.');
+    if (!regPassword.trim() || regPassword.trim().length < 8) {
+      setErrorMsg('Mật khẩu phải có tối thiểu 8 ký tự (không chỉ gồm khoảng trắng) để đảm bảo an toàn.');
       return;
     }
     if (regPassword !== regConfirmPassword) {
@@ -437,10 +442,10 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
       {/* 1. TOP HEADER MOBILE & TABLET                            */}
       {/* ======================================================== */}
       <header className="sticky top-0 z-30 bg-[#00666b] text-white border-b border-[#005458] shadow-sm select-none">
-        <div className="max-w-xl md:max-w-2xl mx-auto h-14 sm:h-16 py-2 px-3.5 xs:px-4 sm:px-6 flex items-center justify-between gap-2">
+        <div className="max-w-xl md:max-w-2xl mx-auto h-14 sm:h-16 py-2 px-3 sm:px-6 flex items-center justify-between gap-2">
           <Link
             to="/"
-            className="flex items-center gap-2.5 cursor-pointer group shrink-0"
+            className="flex items-center gap-2 cursor-pointer group shrink-0"
             title="Thư viện Đại học UTH"
           >
             <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-[#00666b] shadow-sm group-hover:scale-105 transition-transform shrink-0">
@@ -448,35 +453,35 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
             </div>
             <div className="flex flex-col leading-none">
               <div className="flex items-center gap-1.5">
-                <span className="text-base sm:text-lg font-black text-white tracking-tight font-heading">
+                <span className="text-base sm:text-lg font-black text-white tracking-tight font-heading whitespace-nowrap">
                   Thư viện
                 </span>
-                <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white/20 text-white uppercase tracking-wider">
+                <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white/20 text-white uppercase tracking-wider shrink-0">
                   UTH
                 </span>
               </div>
-              <span className="text-[10px] font-medium text-teal-100/90 tracking-tight hidden xs:inline mt-0.5">
+              <span className="text-[10px] font-medium text-teal-100/90 tracking-tight hidden sm:inline mt-0.5">
                 Cổng sinh viên di động
               </span>
             </div>
           </Link>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowGuideModal(true)}
               aria-label="Hướng dẫn mượn sách"
-              className="inline-flex items-center gap-1.5 text-teal-100 hover:text-white transition-colors cursor-pointer font-semibold text-xs p-2 sm:px-3 sm:py-1.5 rounded-xl hover:bg-white/10"
+              className="inline-flex items-center gap-1.5 text-teal-100 hover:text-white transition-colors cursor-pointer font-semibold text-xs p-1.5 sm:px-3 sm:py-1.5 rounded-xl hover:bg-white/10 shrink-0"
             >
               <HelpCircle className="w-4 h-4 text-teal-200 shrink-0" />
               <span className="hidden sm:inline">Hướng dẫn</span>
             </button>
 
-            <div className="bg-[#004549] p-1 rounded-xl border border-white/15 flex items-center gap-1 shadow-inner">
+            <div className="bg-[#004549] p-1 rounded-xl border border-white/15 flex items-center gap-1 shadow-inner shrink-0">
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className={`px-2.5 xs:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`px-2 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                   mode === 'login'
                     ? 'bg-white text-[#004f53] shadow-sm'
                     : 'text-teal-100 hover:text-white hover:bg-white/10'
@@ -1154,34 +1159,47 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                       </div>
                     </div>
 
-                    <div className="pt-0.5 select-none">
-                      <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={regAgreeTerms}
-                          onChange={(e) => setRegAgreeTerms(e.target.checked)}
-                          className="w-4 h-4 mt-0.5 rounded text-[#00666b] focus:ring-[#00666b] border-slate-300 cursor-pointer accent-[#00666b] shrink-0"
-                        />
-                        <span className="leading-relaxed">
+                    <div className="pt-0.5 select-none flex items-start gap-2.5 text-xs text-slate-600">
+                      <input
+                        id="mobileRegAgreeTerms"
+                        type="checkbox"
+                        checked={regAgreeTerms}
+                        onChange={(e) => setRegAgreeTerms(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 rounded text-[#00666b] focus:ring-[#00666b] border-slate-300 cursor-pointer accent-[#00666b] shrink-0"
+                      />
+                      <span className="leading-relaxed">
+                        <label htmlFor="mobileRegAgreeTerms" className="cursor-pointer">
                           Tôi đồng ý với{' '}
-                          <button
-                            type="button"
-                            onClick={() => setShowTermsModal(true)}
-                            className="font-bold text-[#00666b] hover:underline cursor-pointer"
-                          >
-                            Điều khoản mượn đọc
-                          </button>{' '}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setShowTermsModal(true);
+                          }}
+                          className="font-bold text-[#00666b] hover:underline cursor-pointer"
+                        >
+                          Điều khoản mượn đọc
+                        </button>{' '}
+                        <label htmlFor="mobileRegAgreeTerms" className="cursor-pointer">
                           và{' '}
-                          <button
-                            type="button"
-                            onClick={() => setShowTermsModal(true)}
-                            className="font-bold text-[#00666b] hover:underline cursor-pointer"
-                          >
-                            Chính sách bảo mật
-                          </button>{' '}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setShowTermsModal(true);
+                          }}
+                          className="font-bold text-[#00666b] hover:underline cursor-pointer"
+                        >
+                          Chính sách bảo mật
+                        </button>{' '}
+                        <label htmlFor="mobileRegAgreeTerms" className="cursor-pointer">
                           của Thư viện UTH.
-                        </span>
-                      </label>
+                        </label>
+                      </span>
                     </div>
 
                     <button
@@ -1405,7 +1423,11 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!forgotEmail.trim()) return;
+                  if (!forgotEmail.trim()) {
+                    setForgotError('Vui lòng nhập mã số sinh viên hoặc email @ut.edu.vn.');
+                    return;
+                  }
+                  setForgotError('');
                   setForgotSent(true);
                 }}
                 className="space-y-4 text-xs"
@@ -1425,15 +1447,26 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                     autoCorrect="off"
                     spellCheck={false}
                     value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
+                    onChange={(e) => {
+                      setForgotEmail(e.target.value);
+                      if (forgotError) setForgotError('');
+                    }}
                     placeholder="VD: 2151053001 hoặc 2151053001@ut.edu.vn"
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-[#00666b] focus:ring-4 focus:ring-[#00666b]/15 focus:outline-none"
                   />
+                  {forgotError && (
+                    <p role="alert" className="text-[11px] font-semibold text-rose-600">
+                      {forgotError}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowForgotModal(false)}
+                    onClick={() => {
+                      setShowForgotModal(false);
+                      setForgotError('');
+                    }}
                     className="px-4 py-2.5 border border-slate-300 rounded-xl text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
                   >
                     Hủy
