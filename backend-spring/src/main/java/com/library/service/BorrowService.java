@@ -60,6 +60,7 @@ public class BorrowService {
     private final ReturnDetailRepository returnDetailRepository;
     private final BookService bookService;
     private final QrService qrService;
+    private final EmailService emailService;
     private final SimpMessagingTemplate messagingTemplate;
 
     /**
@@ -586,8 +587,24 @@ public class BorrowService {
      */
     @Transactional(readOnly = true)
     public Page<BorrowOrder> getAllBorrowOrders(String keyword, BorrowOrderStatus status, int page, int size) {
+        return getAllBorrowOrders(keyword, status, null, page, size);
+    }
+
+    /**
+     * Tìm kiếm và lọc danh sách đơn mượn (có lọc theo cơ sở đối với Thủ thư cơ sở)
+     */
+    @Transactional(readOnly = true)
+    public Page<BorrowOrder> getAllBorrowOrders(
+            String keyword,
+            BorrowOrderStatus status,
+            String campus,
+            int page,
+            int size) {
+        String normalizedCampus = (campus != null && !campus.isBlank() && !"ALL".equalsIgnoreCase(campus.trim()))
+                ? CampusCode.resolveOrDefault(campus, null)
+                : null;
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, pageable);
+        Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, normalizedCampus, pageable);
         orders.getContent().forEach(order -> {
             if (order.getUser() != null) {
                 order.getUser().getFullName();
@@ -601,6 +618,51 @@ public class BorrowService {
             }
         });
         return orders;
+    }
+
+    /**
+     * Tra cứu đơn mượn theo mã đơn hoặc ID khi quét QR.
+     * Nếu tài khoản là LIBRARIAN và đơn thuộc cơ sở khác -> chỉ trả về thông báo sai cơ sở,
+     * KHÔNG trả về danh sách sách trong đơn.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> lookupOrderForStaff(String codeOrId, User currentUser) {
+        if (codeOrId == null || codeOrId.isBlank()) {
+            throw new BadRequestException("Mã đơn mượn không được để trống");
+        }
+        String clean = codeOrId.trim();
+        Optional<BorrowOrder> foundOpt = borrowOrderRepository.findByOrderCode(clean.toUpperCase());
+        if (foundOpt.isEmpty() && clean.matches("\\d+")) {
+            foundOpt = borrowOrderRepository.findById(Long.parseLong(clean));
+        }
+        BorrowOrder order = foundOpt
+                .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "orderCode", clean));
+
+        String orderCampus = CampusCode.resolveOrDefault(order.getPickupCampus(), order.getNote());
+        if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+            String librarianCampus = CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+            if (!librarianCampus.equalsIgnoreCase(orderCampus)) {
+                Map<String, Object> mismatch = new LinkedHashMap<>();
+                mismatch.put("campusMismatch", true);
+                mismatch.put("orderCode", order.getOrderCode());
+                mismatch.put("orderCampus", orderCampus);
+                mismatch.put("orderCampusLabel", CampusCode.getFullAddress(orderCampus));
+                mismatch.put("librarianCampus", librarianCampus);
+                mismatch.put("librarianCampusLabel", CampusCode.getFullAddress(librarianCampus));
+                mismatch.put("message", String.format(
+                        "Sai cơ sở! Tài khoản của bạn thuộc %s, nhưng đơn mượn %s thuộc %s.",
+                        CampusCode.getFullAddress(librarianCampus),
+                        order.getOrderCode(),
+                        CampusCode.getFullAddress(orderCampus)));
+                return mismatch;
+            }
+        }
+
+        initializeOrderAssociations(order);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("campusMismatch", false);
+        result.put("order", order);
+        return result;
     }
 
     /**
@@ -686,6 +748,62 @@ public class BorrowService {
                 "event", "ORDER_STATUS_UPDATED",
                 "orderCode", updated.getOrderCode(),
                 "status", updated.getStatus().name()));
+
+        // Gui email thong bao tu dong theo trang thai moi
+        if (updated.getUser() != null
+                && updated.getUser().getEmail() != null
+                && !updated.getUser().getEmail().isBlank()) {
+            User student = updated.getUser();
+            List<EmailTemplateHelper.BookItem> bookItems = (updated.getBorrowDetails() != null)
+                    ? updated.getBorrowDetails().stream()
+                            .map(d -> {
+                                Book b = d.getBook();
+                                String title = b != null ? b.getTitle() : "Tài liệu thư viện";
+                                String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
+                                return new EmailTemplateHelper.BookItem(title, code, 1);
+                            })
+                            .toList()
+                    : List.of();
+
+            if (status == BorrowOrderStatus.READY_FOR_PICKUP && previousStatus != BorrowOrderStatus.READY_FOR_PICKUP) {
+                try {
+                    List<String> titles = bookItems.stream().map(EmailTemplateHelper.BookItem::getTitle).toList();
+                    String qrDataUri = null;
+                    try {
+                        qrDataUri = "data:image/png;base64,"
+                                + qrService.generateBorrowQrBase64(updated.getOrderCode(), student.getUsername(), titles);
+                    } catch (Exception ignored) {
+                        qrDataUri = null;
+                    }
+                    String pickupDeadline = (updated.getPickupDate() != null ? updated.getPickupDate().toString() : LocalDate.now().toString())
+                            + " (giữ sách tối đa 48 giờ tại " + CampusCode.getLabel(campus) + ")";
+                    emailService.sendOrderReadyNotice(
+                            student.getEmail(),
+                            student.getFullName(),
+                            student.getUsername(),
+                            updated.getId(),
+                            pickupDeadline,
+                            bookItems,
+                            qrDataUri);
+                } catch (Exception ignored) {
+                    // Khong de loi gui email lam gian doan giao dich cap nhat trang thai
+                }
+            } else if (status == BorrowOrderStatus.RETURNED && previousStatus != BorrowOrderStatus.RETURNED) {
+                try {
+                    emailService.sendReturnConfirmation(
+                            student.getEmail(),
+                            student.getFullName(),
+                            student.getUsername(),
+                            updated.getId(),
+                            LocalDate.now().toString(),
+                            bookItems,
+                            0L,
+                            "");
+                } catch (Exception ignored) {
+                    // Khong de loi gui email lam gian doan giao dich
+                }
+            }
+        }
 
         return updated;
     }

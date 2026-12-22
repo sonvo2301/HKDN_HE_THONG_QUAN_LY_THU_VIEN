@@ -3,7 +3,9 @@ package com.library.controller;
 import com.library.common.response.ApiResponse;
 import com.library.entity.ReturnTicket;
 import com.library.entity.User;
+import com.library.enums.CampusCode;
 import com.library.enums.ReturnTicketStatus;
+import com.library.enums.Role;
 import com.library.service.ReturnService;
 import com.library.service.ReturnService.ReturnItemInspection;
 import jakarta.validation.Valid;
@@ -19,6 +21,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -63,28 +66,60 @@ public class ReturnController {
     }
 
     /**
-     * Thủ thư tra cứu phiếu hẹn trả theo mã phiếu (ticketCode) khi quét QR tại quầy
+     * Thủ thư / Admin tra cứu phiếu hẹn trả theo mã phiếu (ticketCode) khi quét QR tại quầy.
+     * Nếu tài khoản là LIBRARIAN và phiếu trả thuộc cơ sở khác -> chỉ trả về thông báo sai cơ sở,
+     * KHÔNG trả về danh sách sách trong phiếu.
      */
     @GetMapping("/code/{ticketCode}")
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
-    public ResponseEntity<ApiResponse<ReturnTicket>> getReturnTicketByCode(@PathVariable String ticketCode) {
+    public ResponseEntity<ApiResponse<Object>> getReturnTicketByCode(
+            @PathVariable String ticketCode,
+            @AuthenticationPrincipal User currentUser
+    ) {
         ReturnTicket ticket = returnService.getReturnTicketByCode(ticketCode);
+        if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+            String librarianCampus = CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+            String ticketCampus = CampusCode.resolveOrDefault(ticket.getReturnCampus(), null);
+            if (!librarianCampus.equalsIgnoreCase(ticketCampus)) {
+                Map<String, Object> mismatch = new LinkedHashMap<>();
+                mismatch.put("campusMismatch", true);
+                mismatch.put("ticketCode", ticket.getTicketCode());
+                mismatch.put("returnCampus", ticketCampus);
+                mismatch.put("returnCampusLabel", CampusCode.getFullAddress(ticketCampus));
+                mismatch.put("librarianCampus", librarianCampus);
+                mismatch.put("librarianCampusLabel", CampusCode.getFullAddress(librarianCampus));
+                mismatch.put("message", String.format(
+                        "Sai cơ sở! Tài khoản của bạn thuộc %s, nhưng phiếu trả %s thuộc %s.",
+                        CampusCode.getFullAddress(librarianCampus),
+                        ticket.getTicketCode(),
+                        CampusCode.getFullAddress(ticketCampus)));
+                return ResponseEntity.ok(ApiResponse.success("Phiếu trả không thuộc cơ sở của bạn", mismatch));
+            }
+        }
         return ResponseEntity.ok(ApiResponse.success("Thông tin phiếu hẹn trả", ticket));
     }
 
     /**
-     * Thủ thư xem danh sách toàn bộ phiếu hẹn trả (có phân trang và lọc trạng thái)
+     * Danh sách phiếu hẹn trả:
+     * - ADMIN: xem tất cả 3 cơ sở (hoặc lọc theo tham số campus)
+     * - LIBRARIAN: tự động chỉ trả về phiếu hẹn trả của đúng cơ sở mình phụ trách
      */
     @GetMapping
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Page<ReturnTicket>>> getAllReturnTickets(
+            @AuthenticationPrincipal User currentUser,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) ReturnTicketStatus status,
+            @RequestParam(required = false) String campus,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "15") int size
     ) {
-        Page<ReturnTicket> tickets = returnService.getAllReturnTickets(keyword, status, page, size);
-        return ResponseEntity.ok(ApiResponse.success("Danh sách phiếu hẹn trả toàn hệ thống", tickets));
+        String effectiveCampus = campus;
+        if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+            effectiveCampus = CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+        }
+        Page<ReturnTicket> tickets = returnService.getAllReturnTickets(keyword, status, effectiveCampus, page, size);
+        return ResponseEntity.ok(ApiResponse.success("Danh sách phiếu hẹn trả", tickets));
     }
 
     /**

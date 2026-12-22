@@ -57,6 +57,12 @@ public class User {
     @Column(name = "major", columnDefinition = "NVARCHAR(100)")
     private String major;
 
+    /**
+     * Cơ sở trực làm việc của Thủ thư (CS1, CS2, CS3). ADMIN và STUDENT để null.
+     */
+    @Column(name = "campus", length = 10)
+    private String campus;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
     private Role role;

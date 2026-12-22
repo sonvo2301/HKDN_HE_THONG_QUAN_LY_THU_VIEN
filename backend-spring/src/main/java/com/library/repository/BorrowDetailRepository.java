@@ -89,6 +89,28 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
 
     long countByStatus(BorrowDetailStatus status);
 
+    @Query("SELECT COUNT(bd) FROM BorrowDetail bd " +
+           "WHERE bd.borrowOrder.status = :orderStatus " +
+           "AND bd.status IN :detailStatuses " +
+           "AND (:campus IS NULL OR :campus = '' OR UPPER(COALESCE(bd.borrowOrder.pickupCampus, 'CS1')) = UPPER(:campus))")
+    long countActiveBorrowedBooksByCampus(
+            @Param("orderStatus") BorrowOrderStatus orderStatus,
+            @Param("detailStatuses") Collection<BorrowDetailStatus> detailStatuses,
+            @Param("campus") String campus
+    );
+
+    @Query("SELECT COUNT(bd) FROM BorrowDetail bd " +
+           "WHERE bd.borrowOrder.status = :orderStatus " +
+           "AND (bd.status = :overdueStatus OR (bd.status = :borrowingStatus AND bd.dueDate < :today)) " +
+           "AND (:campus IS NULL OR :campus = '' OR UPPER(COALESCE(bd.borrowOrder.pickupCampus, 'CS1')) = UPPER(:campus))")
+    long countOverdueBooksByCampus(
+            @Param("orderStatus") BorrowOrderStatus orderStatus,
+            @Param("overdueStatus") BorrowDetailStatus overdueStatus,
+            @Param("borrowingStatus") BorrowDetailStatus borrowingStatus,
+            @Param("today") LocalDate today,
+            @Param("campus") String campus
+    );
+
     /**
      * Thống kê Top các đầu sách được mượn nhiều nhất cho Dashboard Admin/Thủ thư
      */

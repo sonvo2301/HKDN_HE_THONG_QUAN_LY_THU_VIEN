@@ -5,6 +5,7 @@ import com.library.common.exception.ResourceNotFoundException;
 import com.library.entity.*;
 import com.library.enums.*;
 import com.library.repository.*;
+import com.library.util.EmailTemplateHelper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -46,6 +47,7 @@ public class ReturnService {
     private final FineRepository fineRepository;
     private final BookService bookService;
     private final QrService qrService;
+    private final EmailService emailService;
     private final SimpMessagingTemplate messagingTemplate;
 
     /**
@@ -282,7 +284,8 @@ public class ReturnService {
 
     /**
      * Thủ thư đối soát tình trạng sách vật lý tại quầy (kiểm tra đúng cơ sở trả),
-     * hoàn tất nhận trả & cộng kho đúng cơ sở, hỗ trợ chọn lọc các khoản nợ phạt tài khoản cần thu gộp
+     * hoàn tất nhận trả & cộng kho đúng cơ sở, hỗ trợ chọn lọc các khoản nợ phạt
+     * tài khoản cần thu gộp
      */
     @Transactional
     public Map<String, Object> completeReturnTicket(
@@ -440,7 +443,8 @@ public class ReturnService {
             }
         }
 
-        // 4. Thu gộp toàn bộ phí phạt (phí phát sinh trên phiếu trả + công nợ phạt tài khoản)
+        // 4. Thu gộp toàn bộ phí phạt (phí phát sinh trên phiếu trả + công nợ phạt tài
+        // khoản)
         BigDecimal ticketFineAmount = totalLateFee.add(totalDamageFee);
         BigDecimal accountFineSettledAmount = accountSnapshot.getTotalAmount();
         BigDecimal grandTotalFine = ticketFineAmount.add(accountFineSettledAmount);
@@ -543,7 +547,8 @@ public class ReturnService {
                 }
             }
 
-            // 4b. Gạch nợ phí quá hạn của các sách khác đang giữ và cấp ân hạn 24h để tránh thu trùng
+            // 4b. Gạch nợ phí quá hạn của các sách khác đang giữ và cấp ân hạn 24h để tránh
+            // thu trùng
             for (OtherOverdueEntry entry : accountSnapshot.getOverdueDetails()) {
                 BorrowDetail otherBd = entry.getBorrowDetail();
                 otherBd.setOverdueFinePaidAt(now);
@@ -567,7 +572,8 @@ public class ReturnService {
                         .status(FineStatus.PAID)
                         .paymentMethod(resolvedMethod)
                         .paymentDate(now)
-                        .note("Thu gộp phí quá hạn tài khoản (ân hạn 24h) - " + bookTitle + " cùng phiếu trả " + ticket.getTicketCode())
+                        .note("Thu gộp phí quá hạn tài khoản (ân hạn 24h) - " + bookTitle + " cùng phiếu trả "
+                                + ticket.getTicketCode())
                         .build();
                 Fine savedOtherFine = fineRepository.save(settledOtherFine);
                 if (createdFine == null) {
@@ -607,6 +613,48 @@ public class ReturnService {
                 "returnCampus", requiredCampus,
                 "totalFineAmount", grandTotalFine));
 
+        // 5. Gui email xac nhan hoan tat tra sach cho sinh vien
+        if (ticket.getUser() != null
+                && ticket.getUser().getEmail() != null
+                && !ticket.getUser().getEmail().isBlank()) {
+            try {
+                User student = ticket.getUser();
+                List<EmailTemplateHelper.BookItem> returnedBooks = ticket.getReturnDetails().stream()
+                        .map(rd -> {
+                            Book b = rd.getBorrowDetail() != null ? rd.getBorrowDetail().getBook() : null;
+                            String title = b != null ? b.getTitle() : "Tài liệu thư viện";
+                            String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
+                            return new EmailTemplateHelper.BookItem(title, code, 1);
+                        })
+                        .toList();
+
+                List<String> reasonParts = new ArrayList<>();
+                if (totalLateFee.compareTo(BigDecimal.ZERO) > 0) {
+                    reasonParts.add("Trễ hạn " + totalOverdueDays + " ngày");
+                }
+                if (totalDamageFee.compareTo(BigDecimal.ZERO) > 0) {
+                    reasonParts.add("Phụ thu hư hại / mất sách");
+                }
+                String fineReason = String.join(" + ", reasonParts);
+                Long targetOrderId = affectedOrders.stream()
+                        .map(BorrowOrder::getId)
+                        .findFirst()
+                        .orElse(ticket.getId());
+
+                emailService.sendReturnConfirmation(
+                        student.getEmail(),
+                        student.getFullName(),
+                        student.getUsername(),
+                        targetOrderId,
+                        now.toLocalDate().toString(),
+                        returnedBooks,
+                        grandTotalFine.longValue(),
+                        fineReason);
+            } catch (Exception ignored) {
+                // Khong de loi gui email lam gian doan giao dich tra sach
+            }
+        }
+
         return responseData;
     }
 
@@ -622,7 +670,8 @@ public class ReturnService {
     }
 
     /**
-     * Tự động hủy các phiếu hẹn trả đã hết ngày hẹn nhưng sinh viên chưa lên quầy trả sách,
+     * Tự động hủy các phiếu hẹn trả đã hết ngày hẹn nhưng sinh viên chưa lên quầy
+     * trả sách,
      * đồng thời cập nhật trạng thái quá hạn của các cuốn sách trong phiếu.
      */
     @Transactional
@@ -678,7 +727,8 @@ public class ReturnService {
     }
 
     /**
-     * Đồng bộ trạng thái quá hạn và số ngày trễ / số tiền phạt hiện hành cho sinh viên
+     * Đồng bộ trạng thái quá hạn và số ngày trễ / số tiền phạt hiện hành cho sinh
+     * viên
      * (đảm bảo dữ liệu hiển thị luôn khớp ngày thực tế dù cron chưa chạy).
      */
     @Transactional
@@ -776,9 +826,25 @@ public class ReturnService {
      */
     @Transactional
     public Page<ReturnTicket> getAllReturnTickets(String keyword, ReturnTicketStatus status, int page, int size) {
+        return getAllReturnTickets(keyword, status, null, page, size);
+    }
+
+    /**
+     * Tìm kiếm và lọc danh sách phiếu hẹn trả (có lọc theo cơ sở đối với Thủ thư cơ sở)
+     */
+    @Transactional
+    public Page<ReturnTicket> getAllReturnTickets(
+            String keyword,
+            ReturnTicketStatus status,
+            String campus,
+            int page,
+            int size) {
         autoCancelExpiredReturnTickets();
+        String normalizedCampus = (campus != null && !campus.isBlank() && !"ALL".equalsIgnoreCase(campus.trim()))
+                ? CampusCode.resolveOrDefault(campus, null)
+                : null;
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
-        Page<ReturnTicket> tickets = returnTicketRepository.searchReturnTickets(keyword, status, pageable);
+        Page<ReturnTicket> tickets = returnTicketRepository.searchReturnTickets(keyword, status, normalizedCampus, pageable);
         tickets.getContent().forEach(this::initializeTicketAssociations);
         return tickets;
     }
@@ -839,7 +905,8 @@ public class ReturnService {
 
     /**
      * Tính toán và gắn thông tin tổng hợp phí phạt trực tiếp lên phiếu trả
-     * (bao gồm phí quá hạn của sách trong phiếu + công nợ phạt tài khoản của sinh viên để thu 1 lần)
+     * (bao gồm phí quá hạn của sách trong phiếu + công nợ phạt tài khoản của sinh
+     * viên để thu 1 lần)
      */
     public void populateTicketFineSummary(ReturnTicket ticket) {
         if (ticket == null) {
@@ -879,7 +946,8 @@ public class ReturnService {
                         rd.setLateFee(BigDecimal.ZERO);
                         continue;
                     }
-                    LocalDate startDate = bd.getFinePaidUntilDate() != null ? bd.getFinePaidUntilDate() : bd.getDueDate();
+                    LocalDate startDate = bd.getFinePaidUntilDate() != null ? bd.getFinePaidUntilDate()
+                            : bd.getDueDate();
                     int days = startDate.isBefore(refDate) ? (int) ChronoUnit.DAYS.between(startDate, refDate) : 0;
                     rd.setOverdueDays(days);
                     rd.setLateFee(LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(days)));
@@ -1070,8 +1138,10 @@ public class ReturnService {
     }
 
     /**
-     * Tổng hợp công nợ phạt hiện hành của tài khoản sinh viên tính theo ngày đánh giá
-     * (gồm biên lai Fine UNPAID và phí quá hạn chưa đóng của các cuốn sách còn lại ngoài phiếu).
+     * Tổng hợp công nợ phạt hiện hành của tài khoản sinh viên tính theo ngày đánh
+     * giá
+     * (gồm biên lai Fine UNPAID và phí quá hạn chưa đóng của các cuốn sách còn lại
+     * ngoài phiếu).
      */
     public AccountFineSnapshot computeAccountPendingFines(
             Long userId,
@@ -1153,7 +1223,8 @@ public class ReturnService {
             item.put("bookTitle", bookTitle);
             item.put("overdueDays", effectiveDays);
             item.put("amount", effectiveTotal);
-            item.put("label", (effectiveDays > 0 ? "Quá hạn " + effectiveDays + " ngày - " : (fine.getFineCode() != null ? fine.getFineCode() + " - " : "")) + bookTitle);
+            item.put("label", (effectiveDays > 0 ? "Quá hạn " + effectiveDays + " ngày - "
+                    : (fine.getFineCode() != null ? fine.getFineCode() + " - " : "")) + bookTitle);
             item.put("note", fine.getNote());
             items.add(item);
         }
@@ -1231,15 +1302,15 @@ public class ReturnService {
         return "RT-" + datePart + "-" + randomPart;
     }
 
-    private String generateFineCode() {
-        return generateUniqueFineCode(new HashSet<>());
-    }
-
     /**
-     * Chuẩn hóa và kiểm tra hợp lệ danh sách tình trạng sách lúc trả theo tập hợp so với lúc mượn:
+     * Chuẩn hóa và kiểm tra hợp lệ danh sách tình trạng sách lúc trả theo tập hợp
+     * so với lúc mượn:
      * - Mất sách (LOST) chỉ được chọn một mình.
-     * - Nếu lúc mượn nguyên vẹn: lúc trả hoặc chọn Nguyên vẹn (1 mình), hoặc chọn một/nhiều lỗi trong nhóm (2, 3, 4).
-     * - Nếu lúc mượn đã có lỗi: không được chọn Nguyên vẹn, phải giữ đủ các lỗi sẵn có và có thể tích thêm lỗi mới phát sinh (kể cả cấp nhỏ hơn chưa có lúc mượn).
+     * - Nếu lúc mượn nguyên vẹn: lúc trả hoặc chọn Nguyên vẹn (1 mình), hoặc chọn
+     * một/nhiều lỗi trong nhóm (2, 3, 4).
+     * - Nếu lúc mượn đã có lỗi: không được chọn Nguyên vẹn, phải giữ đủ các lỗi sẵn
+     * có và có thể tích thêm lỗi mới phát sinh (kể cả cấp nhỏ hơn chưa có lúc
+     * mượn).
      */
     public List<BookCondition> resolveAndValidateReturnConditions(
             BookCondition borrowCondition,
@@ -1255,7 +1326,8 @@ public class ReturnService {
             Collection<BookCondition> borrowConditions,
             ReturnItemInspection inspection,
             String bookTitle) {
-        List<BookCondition> initialList = (borrowConditions == null ? List.<BookCondition>of() : borrowConditions).stream()
+        List<BookCondition> initialList = (borrowConditions == null ? List.<BookCondition>of() : borrowConditions)
+                .stream()
                 .filter(c -> c != null && c != BookCondition.LOST)
                 .distinct()
                 .sorted(Comparator.comparingInt(BookCondition::getSeverityRank))

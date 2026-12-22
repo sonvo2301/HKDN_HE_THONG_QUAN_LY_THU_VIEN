@@ -1,5 +1,146 @@
 export const ACTIVE_SCANNER_SESSION_KEY = 'uth_active_scanner_session'
 export const ACTIVE_SCANNER_SEQ_PREFIX = 'uth_scanner_last_seq_'
+export const STATION_CAMPUS_STORAGE_KEY = 'uth_admin_station_campus'
+export const SCAN_HISTORY_STORAGE_KEY = 'uth_admin_scan_station_history'
+export const SCAN_HISTORY_UPDATED_EVENT = 'uth:scan-history-updated'
+
+const VALID_CAMPUSES = ['CS1', 'CS2', 'CS3']
+const CAMPUS_DISPLAY_NAMES = {
+  CS1: 'Cơ sở 1 (Bình Thạnh)',
+  CS2: 'Cơ sở 2 (Thủ Đức)',
+  CS3: 'Cơ sở 3 (Quận 12)',
+}
+const MAX_SCAN_HISTORY_ITEMS = 25
+
+export function getCurrentStaffUser() {
+  if (typeof window === 'undefined' || !window.localStorage) return null
+  try {
+    const raw = window.localStorage.getItem('user')
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+export function isAdminUser() {
+  return getCurrentStaffUser()?.role === 'ADMIN'
+}
+
+export function getLockedLibrarianCampus() {
+  const user = getCurrentStaffUser()
+  if (!user || user.role !== 'LIBRARIAN') return null
+  const raw = String(user.campus || '').trim().toUpperCase()
+  return VALID_CAMPUSES.includes(raw) ? raw : 'CS1'
+}
+
+export function getStoredStationCampus() {
+  const locked = getLockedLibrarianCampus()
+  if (locked) return locked
+  if (typeof window === 'undefined' || !window.localStorage) return 'CS1'
+  try {
+    const saved = window.localStorage.getItem(STATION_CAMPUS_STORAGE_KEY)
+    return VALID_CAMPUSES.includes(saved) ? saved : 'CS1'
+  } catch {
+    return 'CS1'
+  }
+}
+
+export function getCampusDisplayName(code) {
+  const normalized = String(code || '').trim().toUpperCase()
+  return CAMPUS_DISPLAY_NAMES[normalized] || normalized || 'Chưa rõ'
+}
+
+export function getScanStationHistory() {
+  if (typeof window === 'undefined' || !window.localStorage) return []
+  try {
+    const raw = window.localStorage.getItem(SCAN_HISTORY_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveScanStationHistory(list) {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(
+      SCAN_HISTORY_STORAGE_KEY,
+      JSON.stringify(list.slice(0, MAX_SCAN_HISTORY_ITEMS))
+    )
+    window.dispatchEvent(new CustomEvent(SCAN_HISTORY_UPDATED_EVENT))
+  } catch {
+    /* Bỏ qua nếu localStorage bị hạn chế */
+  }
+}
+
+export function appendScanStationHistory(entry) {
+  if (!entry || !entry.code) return getScanStationHistory()
+  const now = Date.now()
+  const existing = getScanStationHistory()
+  const codeUpper = String(entry.code).trim().toUpperCase()
+
+  /* Tránh ghi trùng 2 bản ghi giống hệt nhau trong vòng 2 giây */
+  const latest = existing[0]
+  if (
+    latest &&
+    String(latest.code || '').trim().toUpperCase() === codeUpper &&
+    now - Number(latest.timestamp || 0) < 2000
+  ) {
+    const mergedLatest = {
+      ...latest,
+      ...entry,
+      code: entry.code,
+      id: latest.id,
+      timestamp: latest.timestamp,
+      time: latest.time,
+    }
+    const next = [mergedLatest, ...existing.slice(1)]
+    saveScanStationHistory(next)
+    return next
+  }
+
+  const record = {
+    id: `${now}-${Math.random().toString(36).slice(2, 6)}`,
+    code: entry.code,
+    type: entry.type || 'UNKNOWN',
+    label: entry.label || 'Quét mã tại quầy',
+    student: entry.student || 'Đang đối soát thông tin...',
+    source: entry.source || '',
+    campus: entry.campus || getStoredStationCampus(),
+    warning: entry.warning || null,
+    status: entry.status || 'SUCCESS',
+    timestamp: now,
+    time: new Date(now).toLocaleTimeString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+  }
+
+  const next = [record, ...existing].slice(0, MAX_SCAN_HISTORY_ITEMS)
+  saveScanStationHistory(next)
+  return next
+}
+
+export function updateScanStationHistory(code, patch = {}) {
+  if (!code) return getScanStationHistory()
+  const codeUpper = String(code).trim().toUpperCase()
+  const existing = getScanStationHistory()
+  const idx = existing.findIndex(
+    (item) => String(item.code || '').trim().toUpperCase() === codeUpper
+  )
+  if (idx === -1) return existing
+  const updated = existing.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+  saveScanStationHistory(updated)
+  return updated
+}
+
+export function clearScanStationHistory() {
+  saveScanStationHistory([])
+  return []
+}
 
 /**
  * Chuẩn hóa chuỗi đầu vào để giảm lỗi khi Unikey/bộ gõ tiếng Việt đang bật
