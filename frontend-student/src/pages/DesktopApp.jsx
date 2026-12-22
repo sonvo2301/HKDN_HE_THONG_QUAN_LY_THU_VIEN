@@ -45,7 +45,7 @@ import CheckoutSchedulePage from './CheckoutSchedulePage';
 import bookApi from '../services/bookApi';
 import borrowApi from '../services/borrowApi';
 import { useRecommendations } from '../hooks/useRecommendations';
-import { loadCartItems, saveCartItems } from '../utils/studentSession';
+import { loadCartItems, saveCartItems, hasValidAuthToken } from '../utils/studentSession';
 import mockBooks from '../mockPCBooks.json';
 import campusesData from '../data/campusesData';
 import CampusExplorerSection from '../components/pages/sections/CampusExplorerSection';
@@ -259,6 +259,10 @@ export default function DesktopApp() {
 
   // Đồng bộ tab và URL khi đổi tab (tự động xóa bộ lọc khi rời trang Kho sách)
   const setActiveTab = (tab) => {
+    if (['loans', 'history', 'checkout'].includes(tab) && !hasValidAuthToken()) {
+      navigate('/login', { state: { from: `/${tab}` } });
+      return;
+    }
     setSelectedBookDetail(null);
     if (tab !== 'catalog') {
       resetCatalogFilters();
@@ -311,7 +315,7 @@ export default function DesktopApp() {
 
   // Giỏ mượn sách khởi tạo: Tự động khôi phục từ localStorage dùng chung giữa Mobile & Desktop
   const [cartItems, setCartItems] = useState(() =>
-    loadCartItems([mockBooks[0], mockBooks[1]])
+    loadCartItems([], mockBooks.slice(0, 2).map((book) => book.id))
   );
 
   // Tự động loại bỏ khỏi giỏ các cuốn sinh viên đang mượn hoặc đã đặt giữ
@@ -337,6 +341,10 @@ export default function DesktopApp() {
 
   const handleAddToCart = (book) => {
     if (!book) return;
+    if (!hasValidAuthToken()) {
+      navigate('/login', { state: { from: '/checkout' } });
+      return;
+    }
     const bookIdKey = String(book.id ?? book.bookId ?? '');
     if (bookIdKey && borrowedBookIdSet.has(bookIdKey)) {
       showToast(

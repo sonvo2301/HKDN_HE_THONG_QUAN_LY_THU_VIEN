@@ -1,11 +1,16 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MobileApp from '../pages/MobileApp';
 import bookApi from '../services/bookApi';
 import borrowApi from '../services/borrowApi';
 import authApi from '../services/authApi';
+
+function CurrentPath() {
+  const { pathname } = useLocation();
+  return <span data-testid="current-path">{pathname}</span>;
+}
 
 vi.mock('../services/bookApi', () => {
   const mockBookApi = {
@@ -161,6 +166,8 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
   });
 
   it('opens Library Rules modal and toggles persisted Email Reminder switch from Account Drawer', () => {
+    localStorage.setItem('token', 'real-student-token');
+    localStorage.setItem('user', JSON.stringify({ username: 'student-1', fullName: 'Sinh viên thử nghiệm' }));
     render(
       <MemoryRouter initialEntries={['/']}>
         <MobileApp onLogout={vi.fn()} />
@@ -177,5 +184,46 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Nội quy & Hướng dẫn mượn trả/i }));
     expect(screen.getByText(/Nội quy & Quy trình Pick & Go UTH/i)).toBeInTheDocument();
+  });
+
+  it('routes unauthenticated students to login when they tap the account button', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MobileApp onLogout={vi.fn()} />
+        <CurrentPath />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Tài khoản sinh viên/i }));
+
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/login');
+  });
+
+  it('requires login when an unauthenticated student opens their loans', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MobileApp onLogout={vi.fn()} />
+        <CurrentPath />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thanh điều hướng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Phiếu mượn' }));
+
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/login');
+  });
+
+  it('requires login when an unauthenticated student opens loan history', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MobileApp onLogout={vi.fn()} />
+        <CurrentPath />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thanh điều hướng' }));
+    fireEvent.click(screen.getByRole('button', { name: /Lịch sử & Phạt/ }));
+
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/login');
   });
 });

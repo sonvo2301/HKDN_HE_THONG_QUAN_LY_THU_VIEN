@@ -24,179 +24,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
-/**
- * Dữ liệu lịch sử mượn trả & đối soát nợ phạt mẫu chuẩn cho Sinh viên UTH (TV3 - Desktop)
- * Tuân thủ đầy đủ quy tắc nghiệp vụ:
- * - BR02: Thời gian mượn tiêu chuẩn 14 ngày.
- * - BR04: Phạt trễ hạn 5.000 VNĐ / ngày / cuốn.
- * - Đối soát minh bạch 100% kèm mã biên lai giao dịch quầy.
- */
-const MOCK_HISTORY_RECORDS = [
-  {
-    id: 'H-01',
-    orderCode: 'PM-UTH-2026-061',
-    receiptCode: 'BL-UTH-26-8812',
-    title: 'Giải tích 1 - Giáo trình Đại học Giao thông Vận tải',
-    code: 'CB-GT1-012',
-    author: 'TS. Đặng Văn Minh',
-    category: 'CƠ BẢN',
-    semester: 'HK1 (2026 - 2027)',
-    borrowDate: '10/10/2026',
-    dueDate: '24/10/2026',
-    actualReturnDate: '23/10/2026',
-    campusCode: 'CS1',
-    campus: 'Cơ sở 1 (Bình Thạnh)',
-    deskCounter: 'Quầy Pick & Go · Tầng trệt Tòa H1',
-    librarian: 'Nguyễn Thị Mai (Mã: TT-04)',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'ON_TIME', // ON_TIME | LATE | CANCELLED
-    bookCondition: 'Sách hoàn hảo, nguyên vẹn tem mã vạch',
-    note: 'Sinh viên hoàn trả trước hạn 1 ngày tại trạm quét quầy CS1.',
-  },
-  {
-    id: 'H-02',
-    orderCode: 'PM-UTH-2026-048',
-    receiptCode: 'BL-UTH-26-8204',
-    title: 'Cơ sở dữ liệu phân tán & SQL Server chuyên sâu',
-    code: 'CNTT-DB-009',
-    author: 'ThS. Hoàng Anh Tuấn',
-    category: 'CÔNG NGHỆ THÔNG TIN',
-    semester: 'HK1 (2026 - 2027)',
-    borrowDate: '22/09/2026',
-    dueDate: '06/10/2026',
-    actualReturnDate: '09/10/2026',
-    campusCode: 'CS1',
-    campus: 'Cơ sở 1 (Bình Thạnh)',
-    deskCounter: 'Quầy tiếp nhận trung tâm · Tòa H1',
-    librarian: 'Trần Văn Hùng (Mã: TT-02)',
-    overdueDays: 3,
-    fineAmount: 15000, // 3 ngày * 5.000 VNĐ (BR04)
-    finePaid: true,
-    paymentMethod: 'Chuyển khoản VietQR',
-    status: 'LATE',
-    bookCondition: 'Tốt, không gãy gáy, trang sách sạch sẽ',
-    note: 'Quá hạn 3 ngày theo quy định BR04 (5.000đ/ngày). Đã thanh toán và xóa nợ phạt trên hệ thống.',
-  },
-  {
-    id: 'H-03',
-    orderCode: 'PM-UTH-2026-035',
-    receiptCode: 'BL-UTH-26-7641',
-    title: 'Vận tải đa phương thức & Khai thác Cảng biển hiện đại',
-    code: 'LG-VT-015',
-    author: 'PGS.TS Nguyễn Hữu Phước',
-    category: 'LOGISTICS & VẬN TẢI',
-    semester: 'HK1 (2026 - 2027)',
-    borrowDate: '05/09/2026',
-    dueDate: '19/09/2026',
-    actualReturnDate: '18/09/2026',
-    campusCode: 'CS2',
-    campus: 'Cơ sở 2 (Thủ Đức)',
-    deskCounter: 'Quầy Giáo trình Kỹ thuật · Tòa D',
-    librarian: 'Lê Hoàng Yến (Mã: TT-07)',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'ON_TIME',
-    bookCondition: 'Nguyên bản, đầy đủ đĩa CD đính kèm',
-    note: 'Trả đúng hạn tại Cơ sở 2, hoàn tất thủ tục trong 20 giây.',
-  },
-  {
-    id: 'H-04',
-    orderCode: 'DH-UTH-2026-029',
-    receiptCode: '—',
-    title: 'Kinh tế vận tải biển quốc tế & Incoterms',
-    code: 'KT-VTB-007',
-    author: 'TS. Vũ Thị Lan',
-    category: 'KINH TẾ',
-    semester: 'HK1 (2026 - 2027)',
-    borrowDate: '28/08/2026',
-    dueDate: '—',
-    actualReturnDate: '—',
-    campusCode: 'CS3',
-    campus: 'Cơ sở 3 (Quận 12)',
-    deskCounter: 'Phòng đọc số · Tòa đa năng',
-    librarian: '—',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'CANCELLED',
-    bookCondition: '—',
-    note: 'Sinh viên hủy lịch hẹn mượn trước giờ lấy sách, kho đã hoàn trả tồn kho tự động.',
-  },
-  {
-    id: 'H-05',
-    orderCode: 'PM-UTH-2026-018',
-    receiptCode: 'BL-UTH-26-6910',
-    title: 'Lập trình Web với ReactJS, NodeJS & REST API',
-    code: 'CNTT-WEB-021',
-    author: 'ThS. Đỗ Quang Hưng',
-    category: 'CÔNG NGHỆ THÔNG TIN',
-    semester: 'HK2 (2025 - 2026)',
-    borrowDate: '14/05/2026',
-    dueDate: '28/05/2026',
-    actualReturnDate: '27/05/2026',
-    campusCode: 'CS1',
-    campus: 'Cơ sở 1 (Bình Thạnh)',
-    deskCounter: 'Quầy Pick & Go · Tòa H1',
-    librarian: 'Nguyễn Thị Mai (Mã: TT-04)',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'ON_TIME',
-    bookCondition: 'Tốt, không ghi chú bẩn vào sách',
-    note: 'Trả đúng hạn tại quầy tự động.',
-  },
-  {
-    id: 'H-06',
-    orderCode: 'PM-UTH-2026-004',
-    receiptCode: 'BL-UTH-26-5992',
-    title: 'Tiếng Anh chuyên ngành Kỹ thuật & Giao thông Vận tải',
-    code: 'NN-TA-003',
-    author: 'ThS. Nguyễn Thị Thu Trang',
-    category: 'NGOẠI NGỮ',
-    semester: 'HK2 (2025 - 2026)',
-    borrowDate: '02/04/2026',
-    dueDate: '23/04/2026', // Đã gia hạn 1 lần 7 ngày (14 + 7 = 21 ngày)
-    actualReturnDate: '25/04/2026',
-    campusCode: 'CS1',
-    campus: 'Cơ sở 1 (Bình Thạnh)',
-    deskCounter: 'Quầy tiếp nhận trung tâm · Tòa H1',
-    librarian: 'Trần Văn Hùng (Mã: TT-02)',
-    overdueDays: 2,
-    fineAmount: 10000, // 2 ngày * 5.000 VNĐ
-    finePaid: true,
-    paymentMethod: 'Ví MoMo / Quét QR',
-    status: 'LATE',
-    bookCondition: 'Tốt, có gia hạn trực tuyến 1 lần trước đó',
-    note: 'Sách đã gia hạn 1 lần (+7 ngày theo BR03). Quá hạn 2 ngày tính từ hạn gia hạn, đã đối soát.',
-  },
-  {
-    id: 'H-07',
-    orderCode: 'PM-UTH-2025-112',
-    receiptCode: 'BL-UTH-25-4310',
-    title: 'Quản trị Logistics chuỗi cung ứng hàng lạnh',
-    code: 'LG-SCM-008',
-    author: 'TS. Lê Hoàng Nam',
-    category: 'LOGISTICS & VẬN TẢI',
-    semester: 'HK1 (2025 - 2026)',
-    borrowDate: '15/11/2025',
-    dueDate: '29/11/2025',
-    actualReturnDate: '28/11/2025',
-    campusCode: 'CS3',
-    campus: 'Cơ sở 3 (Quận 12)',
-    deskCounter: 'Quầy tiếp nhận Cơ sở 3',
-    librarian: 'Phạm Minh Trí (Mã: TT-09)',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'ON_TIME',
-    bookCondition: 'Tốt, sách bao bọc kỹ',
-    note: 'Hoàn trả đúng hẹn.',
-  },
-];
-
 const STATUS_CONFIG = {
   ALL: { label: 'Tất cả trạng thái' },
   ON_TIME: {
@@ -245,7 +72,7 @@ const CAMPUSES = [
 export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
   const isDesktopTable = useMediaQuery('(min-width: 1024px)');
   const studentProfile = getStoredStudentProfile();
-  const [historyList, setHistoryList] = useState(MOCK_HISTORY_RECORDS);
+  const [historyList, setHistoryList] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [selectedSemester, setSelectedSemester] = useState('Tất cả học kỳ');
@@ -266,7 +93,7 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
           if (cancelled) return;
           setDataLoadError(false);
           const mapped = mapReturnedHistoryItemsFromOrders(data);
-          setHistoryList(mapped.length > 0 || hasValidAuthToken() ? mapped : MOCK_HISTORY_RECORDS);
+          setHistoryList(mapped);
           if (Array.isArray(finesData)) {
             const totalUnpaid = finesData
               .filter((f) => f.status === 'UNPAID')

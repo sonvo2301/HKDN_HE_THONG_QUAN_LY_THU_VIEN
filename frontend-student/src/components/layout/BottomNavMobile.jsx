@@ -13,7 +13,7 @@ import { getStoredStudentProfile, clearAuthSession } from '../../utils/studentSe
 export default function BottomNavMobile({
   activeTab = 'home',
   onTabChange,
-  activeLoanCount = 2,
+  activeLoanCount = 0,
   hasOverdueWarning = false,
   isDrawerOpen: controlledDrawerOpen,
   onDrawerOpen,

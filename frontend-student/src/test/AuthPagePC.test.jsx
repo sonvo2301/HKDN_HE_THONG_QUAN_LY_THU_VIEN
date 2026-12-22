@@ -32,6 +32,7 @@ describe('AuthPage Component (TV3 Desktop Web)', () => {
     );
 
     const idInput = screen.getByLabelText(/Mã số sinh viên hoặc email/i);
+    expect(idInput).toHaveValue('');
     fireEvent.change(idInput, { target: { value: '' } });
 
     const submitBtn = screen
@@ -42,6 +43,7 @@ describe('AuthPage Component (TV3 Desktop Web)', () => {
     expect(screen.getByText(/Vui lòng nhập mã số sinh viên hoặc email UTH/i)).toBeInTheDocument();
 
     fireEvent.change(idInput, { target: { value: '2151053001' } });
+    fireEvent.change(screen.getByLabelText(/Mật khẩu/i), { target: { value: 'Matkhau@123' } });
     fireEvent.click(submitBtn);
 
     await waitFor(() => {

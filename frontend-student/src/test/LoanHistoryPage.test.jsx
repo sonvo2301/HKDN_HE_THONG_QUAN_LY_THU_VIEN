@@ -16,7 +16,7 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
     vi.clearAllMocks();
   });
 
-  it('shows Skeleton Loading initially and falls back to INITIAL_HISTORY when API returns empty', async () => {
+  it('shows an empty history when the API returns no orders', async () => {
     borrowApi.getMyOrders.mockResolvedValueOnce([]);
 
     const { container } = render(
@@ -26,14 +26,38 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
     expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
 
     await waitFor(() => {
-      expect(
-        screen.getByText('Giải tích 1 - Giáo trình Đại học GTVT')
-      ).toBeInTheDocument();
+      expect(screen.getByText('Chưa có bản ghi lịch sử phù hợp.')).toBeInTheDocument();
     });
+    expect(screen.queryByText('Giải tích 1 - Giáo trình Đại học GTVT')).not.toBeInTheDocument();
   });
 
   it('filters history records by status (LATE) and opens/shares electronic receipt modal', async () => {
-    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([
+      {
+        id: 61,
+        orderCode: 'PM-UTH-2026-061',
+        status: 'RETURNED',
+        borrowDetails: [{
+          id: 601,
+          status: 'RETURNED',
+          dueDate: '2026-10-24',
+          actualReturnDate: '2026-10-23T09:00:00',
+          book: { title: 'Giải tích 1 - Giáo trình Đại học GTVT', documentCode: 'CB-GT1-012' },
+        }],
+      },
+      {
+        id: 48,
+        orderCode: 'PM-UTH-2026-048',
+        status: 'RETURNED',
+        borrowDetails: [{
+          id: 480,
+          status: 'RETURNED',
+          dueDate: '2026-10-06',
+          actualReturnDate: '2026-10-09T10:00:00',
+          book: { title: 'Cơ sở dữ liệu phân tán & SQL Server', documentCode: 'CNTT-DB-009' },
+        }],
+      },
+    ]);
     const onShowToast = vi.fn();
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'share', {

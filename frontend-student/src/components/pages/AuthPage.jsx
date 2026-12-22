@@ -56,12 +56,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   // Form State - Login
   const [loginIdentifier, setLoginIdentifier] = useState(() => {
     try {
-      return localStorage.getItem('uth_remembered_login_id') || '2151053001';
+      return localStorage.getItem('uth_remembered_login_id') || '';
     } catch {
-      return '2151053001';
+      return '';
     }
   });
-  const [loginPassword, setLoginPassword] = useState('Matkhau@123');
+  const [loginPassword, setLoginPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
@@ -154,7 +154,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       );
       if (onAuthSuccess) {
         onAuthSuccess({
-          name: user.fullName || user.name || 'Nguyễn Văn A',
+          name: user.fullName || user.name || 'Sinh viên',
           studentId: user.studentId || user.username || loginIdentifier,
           email: user.email || `${loginIdentifier}@ut.edu.vn`,
         });
@@ -216,14 +216,6 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       setIsSubmitting(false);
       setErrorMsg(err?.message || 'Không thể đăng ký tài khoản. Vui lòng kiểm tra lại thông tin.');
     }
-  };
-
-  // Điền nhanh thông tin sinh viên mẫu để trải nghiệm
-  const handleFillDemoStudent = () => {
-    setLoginIdentifier('2151053001');
-    setLoginPassword('Matkhau@123');
-    setErrorMsg('');
-    showToast('Đã điền tài khoản mẫu UTH: 2151053001');
   };
 
   return (
@@ -589,18 +581,6 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                       className="text-[#00666B] font-bold hover:underline cursor-pointer"
                     >
                       Đăng ký ngay
-                    </button>
-                  </div>
-
-                  {/* Nút hỗ trợ test tài khoản mẫu UTH */}
-                  <div className="text-center pt-0.5">
-                    <button
-                      type="button"
-                      onClick={handleFillDemoStudent}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 hover:bg-teal-50 text-[11px] font-medium text-slate-600 hover:text-[#00666B] transition-colors cursor-pointer border border-slate-200/80"
-                    >
-                      <span>Điền nhanh tài khoản mẫu:</span>
-                      <strong className="font-mono text-slate-800">2151053001</strong>
                     </button>
                   </div>
 

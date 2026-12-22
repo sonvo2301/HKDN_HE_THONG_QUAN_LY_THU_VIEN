@@ -1,7 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import borrowApi from '../../services/borrowApi';
-import { getStoredStudentProfile, clearAuthSession, mapLoanFromApi } from '../../utils/studentSession';
+import {
+  getStoredStudentProfile,
+  hasValidAuthToken,
+  clearAuthSession,
+  mapLoanFromApi,
+} from '../../utils/studentSession';
 import {
   Search,
   ShoppingBag,
@@ -20,25 +25,6 @@ import {
   LogOut
 } from 'lucide-react';
 
-const DEFAULT_NOTIFICATIONS = [
-  {
-    id: 'default-due',
-    type: 'warning',
-    title: 'Sách sắp đến hạn trả hôm nay!',
-    message: 'Cuốn "Lập trình Python" đến hạn trả. Bấm để gia hạn trực tuyến.',
-    time: '10 phút trước',
-    tab: 'loans',
-  },
-  {
-    id: 'default-ready',
-    type: 'info',
-    title: 'Đơn mượn sẵn sàng tại quầy',
-    message: 'Thủ thư đã gom xong tài liệu. Nhận tại quầy tiếp nhận trước 17:30.',
-    time: '1 giờ trước',
-    tab: 'loans',
-  },
-];
-
 const NavbarPC = ({
   activeTab = 'catalog',
   setActiveTab,
@@ -51,10 +37,10 @@ const NavbarPC = ({
   const [showProfile, setShowProfile] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [loanSummary, setLoanSummary] = useState({
-    activeCount: 4,
-    nearestDue: '29/10',
-    totalFine: 30000,
-    notifications: DEFAULT_NOTIFICATIONS,
+    activeCount: 0,
+    nearestDue: 'Không có',
+    totalFine: 0,
+    notifications: [],
     isUnavailable: false,
   });
   const navigate = useNavigate();
@@ -472,6 +458,10 @@ const NavbarPC = ({
             <button
               type="button"
               onClick={() => {
+                if (!hasValidAuthToken()) {
+                  navigate('/login');
+                  return;
+                }
                 setShowProfile(!showProfile);
                 setShowNotifications(false);
               }}

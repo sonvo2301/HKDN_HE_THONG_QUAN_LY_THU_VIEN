@@ -64,25 +64,6 @@ function extractBookIdFromPath(pathname = '') {
   return match ? match[1] : null;
 }
 
-const DEFAULT_MOBILE_NOTIFICATIONS = [
-  {
-    id: 'default-due',
-    type: 'warning',
-    title: 'Sách sắp đến hạn trả hôm nay!',
-    message: 'Cuốn "Lập trình Python" đến hạn trả. Bấm để gia hạn trực tuyến.',
-    time: '10 phút trước',
-    tab: 'loans',
-  },
-  {
-    id: 'default-ready',
-    type: 'info',
-    title: 'Đơn mượn sẵn sàng tại quầy',
-    message: 'Thủ thư đã gom xong tài liệu. Nhận tại quầy tiếp nhận trước 17:30.',
-    time: '1 giờ trước',
-    tab: 'loans',
-  },
-];
-
 const BOOKMARKS_KEY = 'uth_mobile_bookmarks';
 const RECENTLY_VIEWED_KEY = 'uth_mobile_recently_viewed';
 const EMAIL_REMINDER_KEY = 'uth_mobile_email_reminder';
@@ -158,7 +139,7 @@ export default function MobileApp() {
   );
   const [preferredCampus, setPreferredCampus] = useState(() => readPreferredCampus());
   const [notificationsRead, setNotificationsRead] = useState(false);
-  const [notifications, setNotifications] = useState(DEFAULT_MOBILE_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState([]);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -198,7 +179,7 @@ export default function MobileApp() {
   }
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState(() =>
-    loadCartItems([mockBooks[0], mockBooks[1]])
+    loadCartItems([], mockBooks.slice(0, 2).map((book) => book.id))
   );
   const [toastMessage, setToastMessage] = useState('');
   const toastTimerRef = useRef(null);
@@ -210,6 +191,10 @@ export default function MobileApp() {
   // Đồng bộ URL khi chuyển tab trên Mobile <-> Desktop (xóa bộ lọc khi rời Kho sách)
   const setActiveTab = (tab) => {
     const normalized = tab === 'catalog' ? 'search' : tab;
+    if (['loans', 'history'].includes(normalized) && !hasValidAuthToken()) {
+      navigate('/login', { state: { from: `/${normalized}` } });
+      return;
+    }
     if (normalized !== 'search') {
       resetMobileFilters();
     }
@@ -300,7 +285,7 @@ export default function MobileApp() {
 
     const loadStudentSummary = () => {
       if (!hasValidAuthToken()) {
-        setNotifications(DEFAULT_MOBILE_NOTIFICATIONS);
+        setNotifications([]);
         setActiveLoansCount(0);
         setOverdueCount(0);
         setUnpaidFinesTotal(0);
@@ -563,6 +548,10 @@ export default function MobileApp() {
 
   const handleAddToCart = (book) => {
     if (!book) return;
+    if (!hasValidAuthToken()) {
+      navigate('/login', { state: { from: '/checkout' } });
+      return;
+    }
     const normalizedBook =
       books.find(
         (b) => b.id === book.id || (book.code && b.code === book.code)
@@ -729,6 +718,10 @@ export default function MobileApp() {
           onCheckoutSuccess={handleMobileCheckoutSuccess}
           onShowToast={showMobileToast}
           onOpenSchedulePage={(items) => {
+            if (!hasValidAuthToken()) {
+              navigate('/login', { state: { from: '/checkout' } });
+              return;
+            }
             setIsCartOpen(false);
             setScheduleData({ mode: 'pickup', items });
           }}
@@ -881,6 +874,10 @@ export default function MobileApp() {
           <button
             type="button"
             onClick={() => {
+              if (!hasValidAuthToken()) {
+                navigate('/login');
+                return;
+              }
               setBookmarkedIds(readMobileBookmarks());
               setIsDrawerOpen((prev) => !prev);
               setIsMenuSheetOpen(false);

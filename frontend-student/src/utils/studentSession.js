@@ -9,15 +9,15 @@ export const CART_STORAGE_KEY = 'uth_library_cart';
 const LEGACY_CART_KEY = 'uth_library_cart_tv3';
 
 export const DEFAULT_STUDENT_PROFILE = {
-  id: 1,
-  username: '2151053001',
-  studentId: '2151053001',
-  fullName: 'Nguyễn Văn A',
-  name: 'Nguyễn Văn A',
-  initials: 'VA',
-  email: '2151053001@ut.edu.vn',
-  major: 'Công nghệ thông tin · UTH',
-  cardStatus: 'Thẻ hoạt động',
+  id: null,
+  username: '',
+  studentId: '',
+  fullName: 'Sinh viên',
+  name: 'Sinh viên',
+  initials: 'SV',
+  email: '',
+  major: '',
+  cardStatus: 'Chưa đăng nhập',
   role: 'STUDENT',
 };
 
@@ -34,7 +34,7 @@ export function getInitials(fullName = '') {
 }
 
 /**
- * Đọc thông tin sinh viên đang đăng nhập từ localStorage (fallback về mẫu thống nhất)
+ * Đọc hồ sơ sinh viên đã lưu, hoặc hồ sơ khách khi chưa đăng nhập.
  */
 export function getStoredStudentProfile() {
   try {
@@ -145,12 +145,26 @@ export function clearAuthSession() {
 /**
  * Đọc giỏ mượn từ localStorage (tương thích cả key cũ uth_library_cart_tv3)
  */
-export function loadCartItems(fallbackItems = []) {
+export function loadCartItems(fallbackItems = [], legacyDefaultBookIds = []) {
   try {
     const saved = localStorage.getItem(CART_STORAGE_KEY) || localStorage.getItem(LEGACY_CART_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        const legacyIds = new Set(legacyDefaultBookIds.map(String));
+        const storedIds = parsed.map((item) => String(item?.id ?? item?.bookId ?? ''));
+        const containsOnlyLegacyDefaults =
+          legacyIds.size > 0 &&
+          storedIds.length === legacyIds.size &&
+          new Set(storedIds).size === legacyIds.size &&
+          storedIds.every((id) => legacyIds.has(id));
+
+        if (containsOnlyLegacyDefaults) {
+          saveCartItems([]);
+          return [];
+        }
+        return parsed;
+      }
     }
   } catch (err) {
     console.warn('[studentSession] Lỗi đọc giỏ mượn từ localStorage:', err);
