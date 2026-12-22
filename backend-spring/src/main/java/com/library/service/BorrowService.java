@@ -54,7 +54,8 @@ public class BorrowService {
     public static final int MAX_ACTIVE_BOOKS_PER_STUDENT = 20;
     public static final int STANDARD_BORROW_DAYS = 45;
     public static final int MAX_RENEWAL_COUNT = 2;
-    public static final int RENEWAL_EXTENSION_DAYS = 7;
+    public static final int RENEWAL_EXTENSION_DAYS = 45;
+    public static final BigDecimal ONLINE_RENEWAL_FEE_PER_BOOK = BigDecimal.valueOf(10000);
 
     private final BorrowOrderRepository borrowOrderRepository;
     private final BorrowDetailRepository borrowDetailRepository;
@@ -421,11 +422,11 @@ public class BorrowService {
         }
 
         LocalDate oldDueDate = detail.getDueDate() != null ? detail.getDueDate() : today;
-        // Nếu gia hạn từ sách quá hạn đang trong 24h ân hạn -> tính hạn mới +7 ngày từ hôm nay để hết trạng thái quá hạn
         LocalDate newDueDate = oldDueDate.isBefore(today)
                 ? today.plusDays(RENEWAL_EXTENSION_DAYS)
                 : oldDueDate.plusDays(RENEWAL_EXTENSION_DAYS);
 
+        detail.setCreatedAt(now);
         detail.setDueDate(newDueDate);
         detail.setRenewalCount(detail.getRenewalCount() + 1);
         detail.setStatus(BorrowDetailStatus.BORROWING);
@@ -437,11 +438,156 @@ public class BorrowService {
         Map<String, Object> responseData = new LinkedHashMap<>();
         responseData.put("borrowDetailId", detail.getId());
         responseData.put("bookTitle", detail.getBook().getTitle());
+        responseData.put("newBorrowDate", today);
         responseData.put("oldDueDate", oldDueDate);
         responseData.put("newDueDate", newDueDate);
         responseData.put("renewalCount", detail.getRenewalCount());
         responseData.put("remainingRenewals", Math.max(0, MAX_RENEWAL_COUNT - detail.getRenewalCount()));
         return responseData;
+    }
+
+    /**
+     * Kiểm tra điều kiện danh sách sách được chọn để gia hạn online (+45 ngày, tối đa 2 lần, phí 10.000đ/cuốn)
+     */
+    public List<BorrowDetail> validateOnlineRenewalCandidates(User currentUser, List<Long> borrowDetailIds) {
+        if (currentUser == null || currentUser.getId() == null) {
+            throw new BadRequestException("Vui lòng đăng nhập để gia hạn sách");
+        }
+        if (borrowDetailIds == null || borrowDetailIds.isEmpty()) {
+            throw new BadRequestException("Vui lòng chọn ít nhất 1 cuốn sách cần gia hạn");
+        }
+        if (fineRepository.existsByUserIdAndStatus(currentUser.getId(), FineStatus.UNPAID)) {
+            throw new BadRequestException(
+                    "Bạn đang có khoản phạt chưa thanh toán. Vui lòng thanh toán phạt trước khi gia hạn sách");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+        List<BorrowDetail> blockingOverdue = findActivelyOverdueDetails(currentUser.getId(), now);
+        if (!blockingOverdue.isEmpty()) {
+            throw new BadRequestException(String.format(
+                    "Bạn đang có %d cuốn sách quá hạn chưa đóng phạt. Vui lòng thanh toán phạt trước khi gia hạn",
+                    blockingOverdue.size()));
+        }
+
+        List<Long> distinctIds = borrowDetailIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        List<BorrowDetail> details = borrowDetailRepository.findAllById(distinctIds);
+        if (details.size() != distinctIds.size()) {
+            throw new BadRequestException("Có cuốn sách không tồn tại trong danh sách đang mượn");
+        }
+
+        for (BorrowDetail detail : details) {
+            if (detail.getBorrowOrder() == null
+                    || detail.getBorrowOrder().getUser() == null
+                    || !detail.getBorrowOrder().getUser().getId().equals(currentUser.getId())) {
+                throw new BadRequestException("Bạn không có quyền gia hạn cuốn sách của người khác");
+            }
+            if (detail.getBorrowOrder().getStatus() != BorrowOrderStatus.BORROWED) {
+                throw new BadRequestException("Chỉ có thể gia hạn sách đang ở trạng thái Đang mượn");
+            }
+            if (returnDetailRepository.existsByBorrowDetailIdAndReturnTicketStatus(
+                    detail.getId(), ReturnTicketStatus.PENDING_RETURN)) {
+                throw new BadRequestException("Sách '" + detail.getBook().getTitle()
+                        + "' đang nằm trong phiếu hẹn trả chờ quét. Vui lòng hủy phiếu trước nếu muốn gia hạn online");
+            }
+            boolean inGraceWindow = detail.getStatus() == BorrowDetailStatus.OVERDUE && detail.isOverdueGraceActive(now);
+            if (detail.getStatus() != BorrowDetailStatus.BORROWING && !inGraceWindow) {
+                throw new BadRequestException("Sách '" + detail.getBook().getTitle() + "' không ở trạng thái có thể gia hạn");
+            }
+            if (detail.getDueDate() != null && detail.getDueDate().isBefore(today) && !detail.isOverdueGraceActive(now)) {
+                throw new BadRequestException("Sách '" + detail.getBook().getTitle() + "' đã quá hạn trả, vui lòng đóng phạt trước");
+            }
+            if (detail.getRenewalCount() >= MAX_RENEWAL_COUNT) {
+                throw new BadRequestException("Sách '" + detail.getBook().getTitle()
+                        + "' đã đạt giới hạn gia hạn tối đa (" + MAX_RENEWAL_COUNT + " lần)");
+            }
+        }
+        return details;
+    }
+
+    /**
+     * Hoàn tất gia hạn online sau khi đã nhận thanh toán VietQR/SePay (10.000đ/cuốn -> +45 ngày, cập nhật ngày mượn mới & ngày trả mới)
+     */
+    @Transactional
+    public Map<String, Object> completeOnlineRenewalBatch(
+            Long userId,
+            List<Long> borrowDetailIds,
+            String paymentTag
+    ) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+
+        List<BorrowDetail> details = borrowDetailRepository.findAllById(borrowDetailIds).stream()
+                .filter(bd -> bd.getBorrowOrder() != null
+                        && bd.getBorrowOrder().getUser() != null
+                        && bd.getBorrowOrder().getUser().getId().equals(userId)
+                        && bd.getBorrowOrder().getStatus() == BorrowOrderStatus.BORROWED
+                        && (bd.getStatus() == BorrowDetailStatus.BORROWING || bd.getStatus() == BorrowDetailStatus.OVERDUE)
+                        && bd.getRenewalCount() < MAX_RENEWAL_COUNT)
+                .toList();
+
+        if (details.isEmpty()) {
+            throw new BadRequestException("Không có sách hợp lệ để gia hạn hoặc đã được gia hạn trước đó");
+        }
+
+        List<Map<String, Object>> renewedItems = new ArrayList<>();
+        List<String> receiptCodes = new ArrayList<>();
+        BigDecimal totalFee = BigDecimal.ZERO;
+
+        for (BorrowDetail detail : details) {
+            LocalDate oldDueDate = detail.getDueDate() != null ? detail.getDueDate() : today;
+            LocalDate newDueDate = oldDueDate.isBefore(today)
+                    ? today.plusDays(RENEWAL_EXTENSION_DAYS)
+                    : oldDueDate.plusDays(RENEWAL_EXTENSION_DAYS);
+
+            detail.setCreatedAt(now);
+            detail.setDueDate(newDueDate);
+            detail.setRenewalCount(detail.getRenewalCount() + 1);
+            detail.setStatus(BorrowDetailStatus.BORROWING);
+            detail.setOverdueFinePaidAt(null);
+            detail.setOverdueGraceUntil(null);
+            detail.setFinePaidUntilDate(null);
+            borrowDetailRepository.save(detail);
+
+            totalFee = totalFee.add(ONLINE_RENEWAL_FEE_PER_BOOK);
+            String fineCode = generateOnlineFineCode();
+            String bookTitle = detail.getBook() != null ? detail.getBook().getTitle() : "Tài liệu thư viện";
+            Fine feeReceipt = Fine.builder()
+                    .fineCode(fineCode)
+                    .user(detail.getBorrowOrder().getUser())
+                    .borrowDetail(detail)
+                    .overdueDays(0)
+                    .lateFee(BigDecimal.ZERO)
+                    .damageFee(ONLINE_RENEWAL_FEE_PER_BOOK)
+                    .totalAmount(ONLINE_RENEWAL_FEE_PER_BOOK)
+                    .status(FineStatus.PAID)
+                    .paymentMethod(PaymentMethod.TRANSFER)
+                    .paymentDate(now)
+                    .note(paymentTag + " · Phí gia hạn online (+45 ngày) - " + bookTitle)
+                    .build();
+            fineRepository.save(feeReceipt);
+            receiptCodes.add(fineCode);
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("borrowDetailId", detail.getId());
+            item.put("title", bookTitle);
+            item.put("newBorrowDate", today);
+            item.put("oldDueDate", oldDueDate);
+            item.put("newDueDate", newDueDate);
+            item.put("renewalCount", detail.getRenewalCount());
+            item.put("remainingRenewals", Math.max(0, MAX_RENEWAL_COUNT - detail.getRenewalCount()));
+            renewedItems.add(item);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("paidAt", now);
+        result.put("totalAmount", totalFee);
+        result.put("receiptCodes", receiptCodes);
+        result.put("renewedItems", renewedItems);
+        return result;
     }
 
     /**

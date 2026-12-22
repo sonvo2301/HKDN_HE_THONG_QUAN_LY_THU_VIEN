@@ -234,6 +234,15 @@ const returnApi = {
     }
   },
 
+  async renewAtDesk(ticketId, payload = {}) {
+    try {
+      const res = await axiosClient.post(`/returns/${ticketId}/renew-at-desk`, payload)
+      return res?.data || res
+    } catch (error) {
+      throw new Error(error?.response?.data?.message || error.message || 'Không thể gia hạn trực tiếp tại quầy')
+    }
+  },
+
   async cancel(ticketId) {
     try {
       const res = await axiosClient.post(`/returns/${ticketId}/cancel`)

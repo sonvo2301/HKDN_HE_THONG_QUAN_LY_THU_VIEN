@@ -70,6 +70,8 @@ public class PaymentService {
     private final Map<Long, String> keyByTicketId = new ConcurrentHashMap<>();
     private final Map<String, PendingOverdueFinePayment> overdueSessionsById = new ConcurrentHashMap<>();
     private final Map<String, PendingOverdueFinePayment> overdueSessionsByKey = new ConcurrentHashMap<>();
+    private final Map<String, PendingOnlineRenewalPayment> renewalSessionsById = new ConcurrentHashMap<>();
+    private final Map<String, PendingOnlineRenewalPayment> renewalSessionsByKey = new ConcurrentHashMap<>();
 
     @Transactional
     public Map<String, Object> createReturnTicketQr(
@@ -91,6 +93,23 @@ public class PaymentService {
             List<Long> settledFineIds,
             List<Long> settledBorrowDetailIds
     ) {
+        return createReturnTicketQr(
+                ticketId, items, librarianNote, stationCampus, includeAccountFines, settledFineIds, settledBorrowDetailIds, "RETURN"
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> createReturnTicketQr(
+            Long ticketId,
+            List<ReturnItemInspection> items,
+            String librarianNote,
+            String stationCampus,
+            Boolean includeAccountFines,
+            List<Long> settledFineIds,
+            List<Long> settledBorrowDetailIds,
+            String actionType
+    ) {
+        String normalizedAction = "RENEW".equalsIgnoreCase(actionType) ? "RENEW" : "RETURN";
         returnService.autoCancelExpiredReturnTickets();
 
         ReturnTicket ticket = returnTicketRepository.findById(ticketId)
@@ -181,10 +200,18 @@ public class PaymentService {
         for (ReturnDetail rd : ticket.getReturnDetails()) {
             BorrowDetail bd = rd.getBorrowDetail();
             Book book = bd.getBook();
+            if ("RENEW".equals(normalizedAction) && bd.getRenewalCount() >= BorrowService.MAX_RENEWAL_COUNT) {
+                throw new BadRequestException("Cuốn sách '" + book.getTitle()
+                        + "' đã hết lượt gia hạn (tối đa " + BorrowService.MAX_RENEWAL_COUNT + " lần). Vui lòng thực hiện trả sách.");
+            }
             ReturnItemInspection inspection = inspectionMap.get(bd.getId());
             List<BookCondition> borrowConditions = bd.getBorrowConditionList();
             List<BookCondition> selectedConditions = returnService.resolveAndValidateReturnConditions(
                     borrowConditions, inspection, book.getTitle());
+            if ("RENEW".equals(normalizedAction) && selectedConditions.contains(BookCondition.LOST)) {
+                throw new BadRequestException("Không thể gia hạn cuốn sách '" + book.getTitle()
+                        + "' đang đánh dấu Mất sách.");
+            }
             BigDecimal damageFee = (inspection != null && inspection.getDamageFee() != null)
                     ? inspection.getDamageFee()
                     : BookCondition.calculateSetDiffDamageFee(borrowConditions, selectedConditions);
@@ -221,6 +248,7 @@ public class PaymentService {
         session.setIncludeAccountFines(includeAccountFines);
         session.setSettledFineIds(settledFineIds != null ? new ArrayList<>(settledFineIds) : null);
         session.setSettledBorrowDetailIds(settledBorrowDetailIds != null ? new ArrayList<>(settledBorrowDetailIds) : null);
+        session.setActionType(normalizedAction);
         session.setExpectedAmount(totalFineAmount);
         session.setLateFee(totalLateFee);
         session.setDamageFee(totalDamageFee);
@@ -242,6 +270,7 @@ public class PaymentService {
         result.put("sessionId", session.getSessionId());
         result.put("ticketId", ticket.getId());
         result.put("ticketCode", ticket.getTicketCode());
+        result.put("actionType", normalizedAction);
         result.put("status", session.getStatus());
         result.put("bankId", bankId);
         result.put("bankName", bankName);
@@ -596,6 +625,27 @@ public class PaymentService {
                 return completeOverdueFineSession(matchedOverdue, referenceCode, false);
             }
 
+            PendingOnlineRenewalPayment matchedRenewal = null;
+            for (PendingOnlineRenewalPayment renewalSession : renewalSessionsByKey.values()) {
+                if (!"WAITING_PAYMENT".equals(renewalSession.getStatus())) {
+                    continue;
+                }
+                if (LocalDateTime.now().isAfter(renewalSession.getExpiresAt())) {
+                    renewalSession.setStatus("EXPIRED");
+                    continue;
+                }
+                if (normalizedContent.contains(renewalSession.getNormalizedMatchKey())
+                        && transferAmount != null
+                        && transferAmount.compareTo(renewalSession.getExpectedAmount()) >= 0) {
+                    matchedRenewal = renewalSession;
+                    break;
+                }
+            }
+
+            if (matchedRenewal != null) {
+                return completeOnlineRenewalSession(matchedRenewal, referenceCode, false);
+            }
+
             return Map.of(
                     "success", true,
                     "matched", false,
@@ -620,16 +670,27 @@ public class PaymentService {
                     + (referenceCode != null && !referenceCode.isBlank() ? " (Ref: " + referenceCode + ")" : "");
             String finalNote = baseNote.isEmpty() ? paymentTag : baseNote + " | " + paymentTag;
 
-            Map<String, Object> completionResult = returnService.completeReturnTicket(
-                    matchedSession.getTicketId(),
-                    matchedSession.getItems(),
-                    finalNote,
-                    "TRANSFER",
-                    matchedSession.getStationCampus(),
-                    matchedSession.getIncludeAccountFines(),
-                    matchedSession.getSettledFineIds(),
-                    matchedSession.getSettledBorrowDetailIds()
-            );
+            Map<String, Object> completionResult = "RENEW".equalsIgnoreCase(matchedSession.getActionType())
+                    ? returnService.renewAtDeskFromReturnTicket(
+                            matchedSession.getTicketId(),
+                            matchedSession.getItems(),
+                            finalNote,
+                            "TRANSFER",
+                            matchedSession.getStationCampus(),
+                            matchedSession.getIncludeAccountFines(),
+                            matchedSession.getSettledFineIds(),
+                            matchedSession.getSettledBorrowDetailIds()
+                    )
+                    : returnService.completeReturnTicket(
+                            matchedSession.getTicketId(),
+                            matchedSession.getItems(),
+                            finalNote,
+                            "TRANSFER",
+                            matchedSession.getStationCampus(),
+                            matchedSession.getIncludeAccountFines(),
+                            matchedSession.getSettledFineIds(),
+                            matchedSession.getSettledBorrowDetailIds()
+                    );
 
             matchedSession.setStatus("PAID");
             matchedSession.setPaidAt(LocalDateTime.now());
@@ -708,11 +769,187 @@ public class PaymentService {
         }
     }
 
+    // ==================== GIA HẠN ONLINE CÓ PHÍ 10.000đ/CUỐN QUA VIETQR + SEPAY ====================
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> createOnlineRenewalQr(User currentUser, List<Long> borrowDetailIds) {
+        List<BorrowDetail> targets = borrowService.validateOnlineRenewalCandidates(currentUser, borrowDetailIds);
+        LocalDate today = LocalDate.now();
+        BigDecimal feePerBook = BorrowService.ONLINE_RENEWAL_FEE_PER_BOOK;
+        BigDecimal totalAmount = feePerBook.multiply(BigDecimal.valueOf(targets.size()));
+
+        List<Map<String, Object>> itemsSummary = new ArrayList<>();
+        List<Long> validIds = new ArrayList<>();
+        for (BorrowDetail bd : targets) {
+            validIds.add(bd.getId());
+            LocalDate oldDue = bd.getDueDate() != null ? bd.getDueDate() : today;
+            LocalDate nextDue = oldDue.isBefore(today)
+                    ? today.plusDays(BorrowService.RENEWAL_EXTENSION_DAYS)
+                    : oldDue.plusDays(BorrowService.RENEWAL_EXTENSION_DAYS);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("borrowDetailId", bd.getId());
+            item.put("title", bd.getBook() != null ? bd.getBook().getTitle() : "Tài liệu thư viện");
+            item.put("orderCode", bd.getBorrowOrder() != null ? bd.getBorrowOrder().getOrderCode() : "");
+            item.put("oldDueDate", oldDue.toString());
+            item.put("newDueDate", nextDue.toString());
+            item.put("renewalCount", bd.getRenewalCount());
+            item.put("feeAmount", feePerBook);
+            itemsSummary.add(item);
+        }
+
+        String shortSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
+        String cleanUser = normalizeAlnum(currentUser.getUsername());
+        if (cleanUser.length() > 8) {
+            cleanUser = cleanUser.substring(cleanUser.length() - 8);
+        }
+        String transferContent = "UTHGIAHAN " + cleanUser + shortSuffix;
+        String matchKey = "UTHGIAHAN" + cleanUser + shortSuffix;
+        String sessionId = UUID.randomUUID().toString();
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(30);
+
+        PendingOnlineRenewalPayment session = new PendingOnlineRenewalPayment();
+        session.setSessionId(sessionId);
+        session.setUserId(currentUser.getId());
+        session.setUsername(currentUser.getUsername());
+        session.setBorrowDetailIds(validIds);
+        session.setItems(itemsSummary);
+        session.setExpectedAmount(totalAmount);
+        session.setTransferContent(transferContent);
+        session.setNormalizedMatchKey(matchKey);
+        session.setStatus("WAITING_PAYMENT");
+        session.setExpiresAt(expiresAt);
+
+        renewalSessionsById.put(sessionId, session);
+        renewalSessionsByKey.put(matchKey, session);
+
+        String qrUrl = buildVietQrUrl(totalAmount, transferContent);
+        boolean allowManualConfirm = (sepayApiKey == null || sepayApiKey.isBlank());
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", sessionId);
+        result.put("status", session.getStatus());
+        result.put("bankId", bankId);
+        result.put("bankName", bankName);
+        result.put("accountNo", accountNo);
+        result.put("accountName", accountDisplayName);
+        result.put("amount", totalAmount);
+        result.put("feePerBook", feePerBook);
+        result.put("extensionDays", BorrowService.RENEWAL_EXTENSION_DAYS);
+        result.put("transferContent", transferContent);
+        result.put("qrUrl", qrUrl);
+        result.put("items", itemsSummary);
+        result.put("allowManualConfirm", allowManualConfirm);
+        result.put("expiresAt", expiresAt);
+        return result;
+    }
+
+    public Map<String, Object> getOnlineRenewalStatus(String sessionId, User currentUser) {
+        PendingOnlineRenewalPayment session = renewalSessionsById.get(sessionId);
+        if (session == null) {
+            throw new ResourceNotFoundException("Phiên gia hạn online", "sessionId", sessionId);
+        }
+        if (currentUser != null && currentUser.getRole() == Role.STUDENT
+                && !session.getUserId().equals(currentUser.getId())) {
+            throw new BadRequestException("Bạn không có quyền xem phiên thanh toán của người khác");
+        }
+        if ("WAITING_PAYMENT".equals(session.getStatus()) && LocalDateTime.now().isAfter(session.getExpiresAt())) {
+            session.setStatus("EXPIRED");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", session.getSessionId());
+        result.put("status", session.getStatus());
+        result.put("amount", session.getExpectedAmount());
+        result.put("transferContent", session.getTransferContent());
+        result.put("paidAt", session.getPaidAt());
+        result.put("renewedItems", session.getRenewedItems());
+        result.put("receiptCodes", session.getReceiptCodes());
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> confirmOnlineRenewalManually(String sessionId, User currentUser) {
+        PendingOnlineRenewalPayment session = renewalSessionsById.get(sessionId);
+        if (session == null) {
+            throw new ResourceNotFoundException("Phiên gia hạn online", "sessionId", sessionId);
+        }
+        if (currentUser != null && currentUser.getRole() == Role.STUDENT
+                && !session.getUserId().equals(currentUser.getId())) {
+            throw new BadRequestException("Bạn không có quyền xác nhận phiên của người khác");
+        }
+        if (sepayApiKey != null && !sepayApiKey.isBlank() && currentUser != null && currentUser.getRole() == Role.STUDENT) {
+            throw new BadRequestException("Hệ thống đang bật xác nhận tự động qua SePay. Vui lòng chuyển khoản đúng mã QR để tự động hoàn tất.");
+        }
+        return completeOnlineRenewalSession(session, "QR-GH-" + (currentUser != null ? currentUser.getUsername() : "DEMO"), true);
+    }
+
+    private Map<String, Object> completeOnlineRenewalSession(
+            PendingOnlineRenewalPayment session,
+            String referenceCode,
+            boolean isManual
+    ) {
+        synchronized (session) {
+            if ("PAID".equals(session.getStatus())) {
+                Map<String, Object> existing = new LinkedHashMap<>();
+                existing.put("success", true);
+                existing.put("matched", true);
+                existing.put("alreadyProcessed", true);
+                existing.put("sessionId", session.getSessionId());
+                existing.put("status", "PAID");
+                existing.put("paidAt", session.getPaidAt());
+                existing.put("amount", session.getExpectedAmount());
+                existing.put("renewedItems", session.getRenewedItems());
+                existing.put("receiptCodes", session.getReceiptCodes());
+                return existing;
+            }
+
+            String paymentTag = (isManual ? "Xác nhận chuyển khoản gia hạn online " : "SePay VietQR gia hạn online ")
+                    + bankName
+                    + (referenceCode != null && !referenceCode.isBlank() ? " (Ref: " + referenceCode + ")" : "");
+
+            Map<String, Object> renewed = borrowService.completeOnlineRenewalBatch(
+                    session.getUserId(),
+                    session.getBorrowDetailIds(),
+                    paymentTag
+            );
+
+            LocalDateTime paidAt = (LocalDateTime) renewed.get("paidAt");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> renewedItems = (List<Map<String, Object>>) renewed.getOrDefault("renewedItems", List.of());
+            @SuppressWarnings("unchecked")
+            List<String> receiptCodes = (List<String>) renewed.getOrDefault("receiptCodes", List.of());
+
+            session.setStatus("PAID");
+            session.setPaidAt(paidAt);
+            session.setTransactionRef(referenceCode);
+            session.setRenewedItems(renewedItems);
+            session.setReceiptCodes(receiptCodes);
+
+            Map<String, Object> wsEvent = new LinkedHashMap<>();
+            wsEvent.put("event", "ONLINE_RENEWAL_PAID");
+            wsEvent.put("sessionId", session.getSessionId());
+            wsEvent.put("userId", session.getUserId());
+            wsEvent.put("totalAmount", session.getExpectedAmount());
+            messagingTemplate.convertAndSend("/topic/orders", wsEvent);
+
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("success", true);
+            response.put("matched", true);
+            response.put("sessionId", session.getSessionId());
+            response.put("status", "PAID");
+            response.put("amount", session.getExpectedAmount());
+            response.put("paidAt", paidAt);
+            response.put("renewedItems", renewedItems);
+            response.put("receiptCodes", receiptCodes);
+            return response;
+        }
+    }
+
     @Data
     private static class PendingReturnPayment {
         private String sessionId;
         private Long ticketId;
         private String ticketCode;
+        private String actionType = "RETURN";
         private List<ReturnItemInspection> items;
         private String librarianNote;
         private String stationCampus;
@@ -749,5 +986,23 @@ public class PaymentService {
         private LocalDateTime graceUntil;
         private LocalDateTime expiresAt;
         private List<String> fineCodes;
+    }
+
+    @Data
+    private static class PendingOnlineRenewalPayment {
+        private String sessionId;
+        private Long userId;
+        private String username;
+        private List<Long> borrowDetailIds;
+        private List<Map<String, Object>> items;
+        private BigDecimal expectedAmount;
+        private String transferContent;
+        private String normalizedMatchKey;
+        private String status;
+        private LocalDateTime expiresAt;
+        private String transactionRef;
+        private LocalDateTime paidAt;
+        private List<Map<String, Object>> renewedItems;
+        private List<String> receiptCodes;
     }
 }

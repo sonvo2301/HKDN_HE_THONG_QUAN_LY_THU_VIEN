@@ -92,9 +92,12 @@ public class SecurityConfig {
                 .requestMatchers("/swagger.json", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/books/**").permitAll()
 
-                // 2. Endpoint tra cứu phạt và đóng phạt quá hạn online qua QR cho cả STUDENT, LIBRARIAN và ADMIN
-                .requestMatchers("/api/operations/fines/my-fines", "/api/payments/overdue-fine/**")
-                    .hasAnyRole("STUDENT", "LIBRARIAN", "ADMIN")
+                // 2. Endpoint tra cứu phạt, đóng phạt quá hạn & gia hạn online qua QR cho cả STUDENT, LIBRARIAN và ADMIN
+                .requestMatchers(
+                        "/api/operations/fines/my-fines",
+                        "/api/payments/overdue-fine/**",
+                        "/api/payments/online-renewal/**"
+                ).hasAnyRole("STUDENT", "LIBRARIAN", "ADMIN")
 
                 // 3. Các Endpoint quản lý Thủ thư & Phân quyền (CHỈ DÀNH RIÊNG CHO ADMIN)
                 .requestMatchers("/api/admin/librarians/**", "/api/admin/users/*/role").hasRole("ADMIN")

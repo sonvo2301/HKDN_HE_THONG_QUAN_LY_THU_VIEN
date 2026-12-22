@@ -243,7 +243,11 @@ export default function VietQrPaymentBox({
                 onClick={onManualConfirm}
               >
                 <CheckCircle2 size={14} />
-                {submitting ? 'Đang xử lý...' : 'Đã nhận chuyển khoản & Hoàn tất trả'}
+                {submitting
+                  ? 'Đang xử lý...'
+                  : session?.actionType === 'RENEW'
+                  ? 'Đã nhận chuyển khoản & Gia hạn (+45d)'
+                  : 'Đã nhận chuyển khoản & Hoàn tất trả'}
               </button>
             )}
           </div>

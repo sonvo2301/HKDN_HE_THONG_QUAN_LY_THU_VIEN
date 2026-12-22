@@ -40,6 +40,7 @@ public class PaymentController {
         Boolean includeAccountFines = (request != null) ? request.getIncludeAccountFines() : null;
         List<Long> settledFineIds = (request != null) ? request.getSettledFineIds() : null;
         List<Long> settledBorrowDetailIds = (request != null) ? request.getSettledBorrowDetailIds() : null;
+        String actionType = (request != null) ? request.getActionType() : null;
 
         Map<String, Object> data = paymentService.createReturnTicketQr(
                 ticketId,
@@ -48,7 +49,8 @@ public class PaymentController {
                 stationCampus,
                 includeAccountFines,
                 settledFineIds,
-                settledBorrowDetailIds
+                settledBorrowDetailIds,
+                actionType
         );
         return ResponseEntity.ok(ApiResponse.success("Đã tạo mã QR chuyển khoản MB Bank", data));
     }
@@ -118,6 +120,46 @@ public class PaymentController {
                 "Thanh toán phạt thành công! Bạn có 24 giờ để gia hạn hoặc tạo lịch hẹn trả sách.",
                 data
         ));
+    }
+
+    /**
+     * Sinh viên tạo mã QR chuyển khoản MB Bank gia hạn sách online (+45 ngày, phí 10.000đ/cuốn)
+     */
+    @PostMapping("/online-renewal/qr")
+    @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> createOnlineRenewalQr(
+            @AuthenticationPrincipal User currentUser,
+            @RequestBody(required = false) OverdueFineQrRequest request
+    ) {
+        List<Long> ids = (request != null) ? request.getBorrowDetailIds() : null;
+        Map<String, Object> data = paymentService.createOnlineRenewalQr(currentUser, ids);
+        return ResponseEntity.ok(ApiResponse.success("Đã tạo mã QR thanh toán gia hạn online", data));
+    }
+
+    /**
+     * Kiểm tra trạng thái phiên thanh toán QR gia hạn online (SePay tự cập nhật PAID)
+     */
+    @GetMapping("/online-renewal/{sessionId}/status")
+    @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getOnlineRenewalStatus(
+            @PathVariable String sessionId,
+            @AuthenticationPrincipal User currentUser
+    ) {
+        Map<String, Object> status = paymentService.getOnlineRenewalStatus(sessionId, currentUser);
+        return ResponseEntity.ok(ApiResponse.success("Trạng thái thanh toán gia hạn online", status));
+    }
+
+    /**
+     * Xác nhận thủ công gia hạn online (chỉ dùng khi chưa gắn SEPAY_API_KEY để test/demo)
+     */
+    @PostMapping("/online-renewal/{sessionId}/confirm")
+    @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> confirmOnlineRenewal(
+            @PathVariable String sessionId,
+            @AuthenticationPrincipal User currentUser
+    ) {
+        Map<String, Object> data = paymentService.confirmOnlineRenewalManually(sessionId, currentUser);
+        return ResponseEntity.ok(ApiResponse.success("Thanh toán & gia hạn sách (+45 ngày) thành công!", data));
     }
 
     @Data

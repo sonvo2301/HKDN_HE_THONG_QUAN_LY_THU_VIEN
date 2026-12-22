@@ -396,7 +396,7 @@ export default function ReturnWorkflowPage() {
     setSelectedAccountFineKeys(allSelected ? [] : allKeys)
   }
 
-  async function handleGenerateQrPayment() {
+  async function handleGenerateQrPayment(actionType = 'RETURN') {
     if (!selectedTicket) return
     if (stationCampus !== selectedTicket.returnCampus) {
       showToast(
@@ -405,6 +405,7 @@ export default function ReturnWorkflowPage() {
       )
       return
     }
+    const normalizedAction = actionType === 'RENEW' ? 'RENEW' : 'RETURN'
     setQrLoading(true)
     try {
       const settledFineIds = selectedAccountFineItems
@@ -429,10 +430,11 @@ export default function ReturnWorkflowPage() {
         stationCampus,
         includeAccountFines: selectedAccountFineItems.length > 0,
         settledFineIds,
-        settledBorrowDetailIds
+        settledBorrowDetailIds,
+        actionType: normalizedAction
       }
       const session = await paymentApi.createReturnTicketQr(selectedTicket.id, payload)
-      setQrPaymentSession(session)
+      setQrPaymentSession({ ...session, actionType: normalizedAction })
     } catch (err) {
       showToast(err.message || 'Không thể tạo mã QR thanh toán', 'error')
     } finally {
@@ -442,12 +444,81 @@ export default function ReturnWorkflowPage() {
 
   function handlePaymentAutoConfirmed() {
     if (!selectedTicket) return
+    const isRenew = qrPaymentSession?.actionType === 'RENEW'
     showToast(
-      `Đã nhận chuyển khoản thành công! Tự động đóng phạt và hoàn tất trả phiếu ${selectedTicket.ticketCode}.`
+      isRenew
+        ? `Đã nhận chuyển khoản thành công! Tự động đóng phạt & gia hạn trực tiếp (+45 ngày) cho phiếu ${selectedTicket.ticketCode}.`
+        : `Đã nhận chuyển khoản thành công! Tự động đóng phạt và hoàn tất trả phiếu ${selectedTicket.ticketCode}.`
     )
     setQrPaymentSession(null)
     setSelectedTicket(null)
     fetchTickets()
+  }
+
+  async function handleRenewAtDesk(overrideMethod = null) {
+    if (!selectedTicket) return
+    if (stationCampus !== selectedTicket.returnCampus) {
+      showToast(
+        `Sai cơ sở! Phiếu ${selectedTicket.ticketCode} bắt buộc xử lý tại đúng ${selectedTicket.campusLabel}`,
+        'error'
+      )
+      return
+    }
+    const hasLostBook = inspectionItems.some(
+      (item) => item.bookCondition === 'LOST' || (item.bookConditions || []).includes('LOST')
+    )
+    if (hasLostBook) {
+      showToast('Không thể gia hạn khi có sách bị đánh dấu Mất sách. Vui lòng hoàn tất trả & bồi thường.', 'error')
+      return
+    }
+
+    const effectiveMethod = overrideMethod || paymentMethod
+    if (modalGrandTotalFine > 0 && effectiveMethod === 'TRANSFER' && !overrideMethod) {
+      handleGenerateQrPayment('RENEW')
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const settledFineIds = selectedAccountFineItems
+        .map((fi) => fi.fineId)
+        .filter((id) => id != null)
+      const settledBorrowDetailIds = selectedAccountFineItems
+        .filter((fi) => fi.sourceType === 'OVERDUE_BORROW_DETAIL' && fi.borrowDetailId != null)
+        .map((fi) => fi.borrowDetailId)
+
+      const payload = {
+        items: inspectionItems.map((item) => ({
+          borrowDetailId: item.borrowDetailId,
+          bookCondition: item.bookCondition || 'NORMAL',
+          bookConditions: normalizeReturnConditions(
+            item.borrowConditions || item.borrowCondition,
+            item.bookConditions || [item.bookCondition]
+          ),
+          damageFee: Number(item.damageFee || 0),
+          note: item.note?.trim() || null
+        })),
+        librarianNote: librarianNote.trim() || null,
+        paymentMethod: modalGrandTotalFine > 0 ? effectiveMethod : null,
+        stationCampus,
+        includeAccountFines: selectedAccountFineItems.length > 0,
+        settledFineIds,
+        settledBorrowDetailIds
+      }
+      await returnApi.renewAtDesk(selectedTicket.id, payload)
+      showToast(
+        modalGrandTotalFine > 0
+          ? `Đã thu ${formatCurrency(modalGrandTotalFine)} và gia hạn trực tiếp (+45 ngày) thành công cho phiếu ${selectedTicket.ticketCode}!`
+          : `Đã gia hạn trực tiếp (+45 ngày) và cập nhật ngày mượn mới cho phiếu ${selectedTicket.ticketCode}!`
+      )
+      setQrPaymentSession(null)
+      setSelectedTicket(null)
+      fetchTickets()
+    } catch (err) {
+      showToast(err.message || 'Không thể gia hạn sách trực tiếp tại quầy', 'error')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   async function handleCompleteReturn(overrideMethod = null) {
@@ -2494,16 +2565,28 @@ export default function ReturnWorkflowPage() {
                             <span style={{ fontSize: '11.5px', color: '#1e3a8a' }}>
                               Tạo mã VietQR MB Bank (<strong>0000679240256 · Võ Tùng Sơn</strong>) tự điền sẵn số tiền &amp; nội dung đối soát.
                             </span>
-                            <button
-                              type="button"
-                              className="button button--primary"
-                              style={{ whiteSpace: 'nowrap' }}
-                              disabled={qrLoading || isWrongStation}
-                              onClick={handleGenerateQrPayment}
-                            >
-                              <QrCode size={14} />
-                              {qrLoading ? 'Đang tạo mã QR...' : `Tạo mã QR (${formatCurrency(modalGrandTotalFine)})`}
-                            </button>
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="button button--secondary"
+                                style={{ whiteSpace: 'nowrap', borderColor: '#0f766e', color: '#0f766e' }}
+                                disabled={qrLoading || isWrongStation}
+                                onClick={() => handleGenerateQrPayment('RENEW')}
+                              >
+                                <QrCode size={14} />
+                                {qrLoading ? 'Đang tạo...' : `QR thu phí & Gia hạn (${formatCurrency(modalGrandTotalFine)})`}
+                              </button>
+                              <button
+                                type="button"
+                                className="button button--primary"
+                                style={{ whiteSpace: 'nowrap' }}
+                                disabled={qrLoading || isWrongStation}
+                                onClick={() => handleGenerateQrPayment('RETURN')}
+                              >
+                                <QrCode size={14} />
+                                {qrLoading ? 'Đang tạo mã QR...' : `QR thu phí & Trả (${formatCurrency(modalGrandTotalFine)})`}
+                              </button>
+                            </div>
                           </div>
                         )}
 
@@ -2513,9 +2596,13 @@ export default function ReturnWorkflowPage() {
                             currentAmount={modalGrandTotalFine}
                             disabled={isWrongStation}
                             submitting={submitting || qrLoading}
-                            onRefreshQr={handleGenerateQrPayment}
+                            onRefreshQr={() => handleGenerateQrPayment(qrPaymentSession.actionType || 'RETURN')}
                             onPaymentAutoConfirmed={handlePaymentAutoConfirmed}
-                            onManualConfirm={() => handleCompleteReturn('TRANSFER')}
+                            onManualConfirm={() =>
+                              qrPaymentSession.actionType === 'RENEW'
+                                ? handleRenewAtDesk('TRANSFER')
+                                : handleCompleteReturn('TRANSFER')
+                            }
                           />
                         )}
                       </>
@@ -2588,29 +2675,63 @@ export default function ReturnWorkflowPage() {
                 {selectedTicket.status === 'PENDING_RETURN' &&
                   (modalGrandTotalFine > 0 && paymentMethod === 'TRANSFER' ? (
                     !qrPaymentSession && (
+                      <>
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          style={{ borderColor: '#0f766e', color: '#0f766e', fontWeight: 700 }}
+                          disabled={qrLoading || isWrongStation}
+                          onClick={() => handleGenerateQrPayment('RENEW')}
+                        >
+                          <QrCode size={14} />
+                          {qrLoading ? 'Đang tạo QR...' : 'Thanh toán QR & Gia hạn (+45d)'}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--primary"
+                          disabled={qrLoading || isWrongStation}
+                          onClick={() => handleGenerateQrPayment('RETURN')}
+                        >
+                          <QrCode size={14} />
+                          {qrLoading ? 'Đang tạo mã QR...' : 'Tạo mã QR & Hoàn tất trả'}
+                        </button>
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        style={{
+                          borderColor: '#0f766e',
+                          color: '#0f766e',
+                          background: '#f0fdfa',
+                          fontWeight: 700
+                        }}
+                        disabled={submitting || isWrongStation}
+                        onClick={() => handleRenewAtDesk()}
+                        title="Gia hạn trực tiếp tại quầy (+45 ngày, tối đa 2 lần; tự cập nhật ngày mượn mới và ngày trả mới)"
+                      >
+                        <RefreshCw size={14} />
+                        {submitting
+                          ? 'Đang xử lý...'
+                          : modalGrandTotalFine > 0
+                          ? 'Thu tiền mặt & Gia hạn (+45d)'
+                          : 'Gia hạn trực tiếp (+45d)'}
+                      </button>
                       <button
                         type="button"
                         className="button button--primary"
-                        disabled={qrLoading || isWrongStation}
-                        onClick={handleGenerateQrPayment}
+                        disabled={submitting || isWrongStation}
+                        onClick={() => handleCompleteReturn()}
                       >
-                        <QrCode size={14} />
-                        {qrLoading ? 'Đang tạo mã QR...' : 'Tạo mã QR chuyển khoản'}
+                        {submitting
+                          ? 'Đang xử lý...'
+                          : modalGrandTotalFine > 0
+                          ? 'Xác nhận thu tiền mặt & Hoàn tất trả'
+                          : 'Xác nhận hoàn tất trả'}
                       </button>
-                    )
-                  ) : (
-                    <button
-                      type="button"
-                      className="button button--primary"
-                      disabled={submitting || isWrongStation}
-                      onClick={() => handleCompleteReturn()}
-                    >
-                      {submitting
-                        ? 'Đang xử lý...'
-                        : modalGrandTotalFine > 0
-                        ? 'Xác nhận thu tiền mặt & Hoàn tất trả'
-                        : 'Xác nhận hoàn tất trả'}
-                    </button>
+                    </>
                   ))}
               </div>
             </div>

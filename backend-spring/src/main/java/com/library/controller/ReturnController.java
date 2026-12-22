@@ -153,6 +153,37 @@ public class ReturnController {
     }
 
     /**
+     * Thủ thư đối soát tình trạng sách vật lý tại quầy và thực hiện GIA HẠN TRỰC TIẾP (+45 ngày, tối đa 2 lần).
+     * Nếu có phát sinh phí (quá hạn / hư hại / nợ tài khoản) thì bắt buộc thanh toán trước rồi gia hạn.
+     */
+    @PostMapping("/{ticketId}/renew-at-desk")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> renewAtDeskFromReturnTicket(
+            @PathVariable Long ticketId,
+            @RequestBody(required = false) CompleteReturnRequest request
+    ) {
+        List<ReturnItemInspection> items = (request != null) ? request.getItems() : null;
+        String librarianNote = (request != null) ? request.getLibrarianNote() : null;
+        String paymentMethod = (request != null) ? request.getPaymentMethod() : null;
+        String stationCampus = (request != null) ? request.getStationCampus() : null;
+        Boolean includeAccountFines = (request != null) ? request.getIncludeAccountFines() : null;
+        List<Long> settledFineIds = (request != null) ? request.getSettledFineIds() : null;
+        List<Long> settledBorrowDetailIds = (request != null) ? request.getSettledBorrowDetailIds() : null;
+
+        Map<String, Object> responseData = returnService.renewAtDeskFromReturnTicket(
+                ticketId,
+                items,
+                librarianNote,
+                paymentMethod,
+                stationCampus,
+                includeAccountFines,
+                settledFineIds,
+                settledBorrowDetailIds
+        );
+        return ResponseEntity.ok(ApiResponse.success("Gia hạn sách trực tiếp tại quầy (+45 ngày) thành công", responseData));
+    }
+
+    /**
      * Hủy phiếu hẹn trả khi đang ở trạng thái PENDING_RETURN
      */
     @PostMapping("/{ticketId}/cancel")
@@ -186,5 +217,6 @@ public class ReturnController {
         private Boolean includeAccountFines;
         private List<Long> settledFineIds;
         private List<Long> settledBorrowDetailIds;
+        private String actionType;
     }
 }

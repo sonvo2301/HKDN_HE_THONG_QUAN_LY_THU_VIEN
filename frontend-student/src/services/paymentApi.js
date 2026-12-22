@@ -37,6 +37,40 @@ export const paymentApi = {
     const response = await axiosClient.post(`/payments/overdue-fine/${sessionId}/confirm`);
     return response?.data || response;
   },
+
+  /**
+   * Tạo mã VietQR MB Bank thanh toán gia hạn online (+45 ngày, 10.000đ/cuốn/lần).
+   * @param {Array<number>} borrowDetailIds
+   */
+  async createOnlineRenewalQr(borrowDetailIds = []) {
+    const ids = Array.isArray(borrowDetailIds)
+      ? borrowDetailIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
+      : [];
+    const response = await axiosClient.post('/payments/online-renewal/qr', {
+      borrowDetailIds: ids,
+    });
+    return response?.data || response;
+  },
+
+  /**
+   * Kiểm tra trạng thái thanh toán QR gia hạn online (SePay tự cập nhật PAID).
+   */
+  async getOnlineRenewalStatus(sessionId) {
+    if (!sessionId) return null;
+    const response = await axiosClient.get(`/payments/online-renewal/${sessionId}/status`);
+    return response?.data || response;
+  },
+
+  /**
+   * Xác nhận thủ công gia hạn online (chỉ bật khi chưa cấu hình SePay webhook key).
+   */
+  async confirmOnlineRenewal(sessionId) {
+    if (!sessionId) {
+      throw new Error('Mã phiên gia hạn không hợp lệ');
+    }
+    const response = await axiosClient.post(`/payments/online-renewal/${sessionId}/confirm`);
+    return response?.data || response;
+  },
 };
 
 export default paymentApi;
