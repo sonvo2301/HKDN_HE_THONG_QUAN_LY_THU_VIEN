@@ -35,6 +35,7 @@ import {
   getCampusInfo,
 } from '../../utils/campusStock';
 import LoanCardSkeleton from './LoanCardSkeleton';
+import DataLoadError from '../common/DataLoadError';
 import OverdueFineQrModal from '../common/OverdueFineQrModal';
 import RenewBooksModal from '../common/RenewBooksModal';
 
