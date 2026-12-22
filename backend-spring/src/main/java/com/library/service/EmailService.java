@@ -28,12 +28,91 @@ public class EmailService {
     private final JavaMailSender mailSender;
     private final EmailTemplateHelper emailTemplateHelper;
 
-    @Value("${spring.mail.username:thuvien@ut.edu.vn}")
-    private String fromEmail = DEFAULT_FROM_EMAIL;
+    @Value("${spring.mail.username:}")
+    private String fromEmail = "";
+
+    @Value("${spring.mail.password:}")
+    private String mailPassword = "";
 
     public EmailService(JavaMailSender mailSender, EmailTemplateHelper emailTemplateHelper) {
         this.mailSender = mailSender;
         this.emailTemplateHelper = emailTemplateHelper;
+    }
+
+    public boolean isMailConfigured() {
+        return fromEmail != null && !fromEmail.isBlank()
+                && mailPassword != null && !mailPassword.isBlank();
+    }
+
+    /*
+     * Gửi email HTML đồng bộ (dùng cho email xác nhận đăng ký để báo lỗi rõ nếu SMTP chưa cấu hình).
+     */
+    public void sendHtmlEmailSync(String to, String subject, String htmlContent) {
+        if (!isMailConfigured()) {
+            throw new IllegalStateException(
+                    "Máy chủ chưa cấu hình Gmail SMTP (MAIL_USERNAME / MAIL_PASSWORD trong file .env).");
+        }
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            String effectiveFrom = fromEmail.trim();
+            helper.setFrom(effectiveFrom);
+            helper.setTo(to);
+            helper.setSubject(subject);
+            helper.setText(htmlContent, true);
+
+            mailSender.send(message);
+            log.info("Đã gửi email xác nhận thành công tới: {}", to);
+        } catch (MessagingException | MailException e) {
+            log.error("Lỗi khi gửi email tới {}: {}", to, e.getMessage());
+            throw new IllegalStateException("Không thể gửi email tới " + to + ": " + e.getMessage(), e);
+        }
+    }
+
+    /*
+     * Gửi email xác nhận đăng ký tài khoản sinh viên Thư viện UTH.
+     */
+    public void sendRegistrationVerificationEmail(
+            String toEmail,
+            String studentName,
+            String studentId,
+            String verifyUrl) {
+        String subject = "Xác nhận đăng ký tài khoản Thư viện UTH";
+        String safeName = escapeHtml(studentName != null ? studentName : "Sinh viên");
+        String safeId = escapeHtml(studentId != null ? studentId : "");
+        String safeUrl = escapeHtml(verifyUrl);
+
+        String html = """
+                <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;">
+                  <div style="background: #00666B; padding: 24px 28px; color: #ffffff;">
+                    <h2 style="margin: 0; font-size: 20px;">Thư viện Đại học GTVT TP.HCM (UTH)</h2>
+                    <p style="margin: 6px 0 0; font-size: 13px; color: #ccfbf1;">Xác nhận đăng ký tài khoản sinh viên</p>
+                  </div>
+                  <div style="padding: 28px; color: #1e293b; font-size: 14px; line-height: 1.65;">
+                    <p style="margin-top: 0;">Xin chào <strong>%s</strong> (MSSV: <strong>%s</strong>),</p>
+                    <p>Cảm ơn bạn đã đăng ký tài khoản tại <strong>Hệ thống Thư viện Trực tuyến UTH</strong>. Vui lòng nhấn vào nút bên dưới để xác nhận địa chỉ email và hoàn tất đăng ký:</p>
+                    <div style="text-align: center; margin: 28px 0;">
+                      <a href="%s" style="display: inline-block; background: #00666B; color: #ffffff; text-decoration: none; font-weight: bold; padding: 13px 28px; border-radius: 10px; font-size: 15px;">
+                        Xác nhận đăng ký tài khoản
+                      </a>
+                    </div>
+                    <p style="font-size: 12.5px; color: #64748b;">Liên kết xác nhận có hiệu lực trong vòng <strong>30 phút</strong>. Nếu nút trên không hoạt động, bạn có thể sao chép đường dẫn sau vào trình duyệt:</p>
+                    <p style="font-size: 12px; word-break: break-all; color: #0f766e; background: #f0fdfa; padding: 10px 12px; border-radius: 8px; border: 1px solid #99f6e4;">%s</p>
+                    <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Nếu bạn không thực hiện đăng ký này, vui lòng bỏ qua email.</p>
+                  </div>
+                </div>
+                """.formatted(safeName, safeId, safeUrl, safeUrl);
+
+        sendHtmlEmailSync(toEmail, subject, html);
+    }
+
+    private String escapeHtml(String input) {
+        if (input == null) return "";
+        return input.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     /*
@@ -41,6 +120,10 @@ public class EmailService {
      */
     @Async
     public void sendHtmlEmail(String to, String subject, String htmlContent) {
+        if (!isMailConfigured()) {
+            log.warn("Bỏ qua gửi email tới {} vì chưa cấu hình MAIL_USERNAME / MAIL_PASSWORD trong .env", to);
+            return;
+        }
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");

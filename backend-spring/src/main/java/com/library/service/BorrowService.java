@@ -19,8 +19,10 @@ import com.library.repository.BorrowDetailRepository;
 import com.library.repository.BorrowOrderRepository;
 import com.library.repository.FineRepository;
 import com.library.repository.ReturnDetailRepository;
+import com.library.util.EmailTemplateHelper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -61,6 +63,9 @@ public class BorrowService {
     private final BookService bookService;
     private final QrService qrService;
     private final SimpMessagingTemplate messagingTemplate;
+
+    @Autowired(required = false)
+    private EmailService emailService;
 
     /**
      * Tạo đơn đặt mượn sách trực tuyến cho Sinh viên
@@ -747,6 +752,46 @@ public class BorrowService {
                 "event", "ORDER_STATUS_UPDATED",
                 "orderCode", updated.getOrderCode(),
                 "status", updated.getStatus().name()));
+
+        // Tự động gửi email thông báo khi thủ thư soạn xong sách (READY_FOR_PICKUP)
+        if (status == BorrowOrderStatus.READY_FOR_PICKUP
+                && previousStatus != BorrowOrderStatus.READY_FOR_PICKUP
+                && emailService != null
+                && updated.getUser() != null
+                && updated.getUser().getEmail() != null
+                && !updated.getUser().getEmail().isBlank()) {
+            try {
+                List<EmailTemplateHelper.BookItem> bookItems = (updated.getBorrowDetails() != null)
+                        ? updated.getBorrowDetails().stream()
+                                .map(d -> {
+                                    Book b = d.getBook();
+                                    String title = b != null ? b.getTitle() : "Tài liệu thư viện";
+                                    String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
+                                    return new EmailTemplateHelper.BookItem(title, code, 1);
+                                })
+                                .toList()
+                        : List.of();
+                List<String> bookTitles = bookItems.stream()
+                        .map(EmailTemplateHelper.BookItem::getTitle)
+                        .toList();
+                String pickupInfo = (updated.getPickupDate() != null ? updated.getPickupDate().toString() : "Trong 48 giờ tới")
+                        + " · " + CampusCode.getFullAddress(campus);
+                String qrDataUri = "data:image/png;base64," + qrService.generateBorrowQrBase64(
+                        updated.getOrderCode(),
+                        updated.getUser().getUsername(),
+                        bookTitles);
+                emailService.sendOrderReadyNotice(
+                        updated.getUser().getEmail(),
+                        updated.getUser().getFullName(),
+                        updated.getUser().getUsername(),
+                        updated.getId(),
+                        pickupInfo,
+                        bookItems,
+                        qrDataUri);
+            } catch (Exception ignored) {
+                // Không làm gián đoạn thao tác duyệt đơn nếu gửi mail lỗi
+            }
+        }
 
         return updated;
     }

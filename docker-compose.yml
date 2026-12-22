@@ -60,6 +60,11 @@ services:
       JWT_SECRET: "${JWT_SECRET:-c21hcnQtbGlicmFyeS1tYW5hZ2VtZW50LXN5c3RlbS1zZWNyZXQta2V5LTIwMjY=}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://*.vercel.app,https://*.onrender.com,https://*.up.railway.app,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok-free.dev,https://*.ngrok.io,http://192.168.*:*}"
       SEPAY_API_KEY: "${SEPAY_API_KEY:-}"
+      MAIL_HOST: "${MAIL_HOST:-smtp.gmail.com}"
+      MAIL_PORT: "${MAIL_PORT:-587}"
+      MAIL_USERNAME: "${MAIL_USERNAME:-}"
+      MAIL_PASSWORD: "${MAIL_PASSWORD:-}"
+      APP_STUDENT_URL: "${APP_STUDENT_URL:-https://uth-library-student.vercel.app}"
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     restart: unless-stopped
