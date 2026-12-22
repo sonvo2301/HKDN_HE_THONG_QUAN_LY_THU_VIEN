@@ -43,6 +43,7 @@ public class ReturnService {
     private final ReturnDetailRepository returnDetailRepository;
     private final BorrowDetailRepository borrowDetailRepository;
     private final BorrowOrderRepository borrowOrderRepository;
+    private final BookCopyRepository bookCopyRepository;
     private final FineRepository fineRepository;
     private final BookService bookService;
     private final QrService qrService;
@@ -412,6 +413,38 @@ public class ReturnService {
 
             // Cập nhật trạng thái chi tiết mượn & hoàn trả sách vào đúng kho cơ sở đã mượn
             boolean isLost = selectedConditions.contains(BookCondition.LOST);
+            if (bd.getBookCopy() != null) {
+                if (!isLost) {
+                    String expectedCode = bd.getBookCopy().getCopyCode();
+                    String providedCode = (inspection != null && inspection.getScannedCopyCode() != null)
+                            ? inspection.getScannedCopyCode().trim()
+                            : "";
+                    if (!expectedCode.equalsIgnoreCase(providedCode)) {
+                        throw new BadRequestException(String.format(
+                                "Sai bản sách khi trả! Sinh viên đang mượn Bản #%d (%s) của cuốn '%s', mã đối chiếu '%s' không khớp.",
+                                bd.getBookCopy().getCopyNumber(),
+                                expectedCode,
+                                book.getTitle(),
+                                providedCode.isEmpty() ? "(chưa quét)" : providedCode
+                        ));
+                    }
+                }
+                BookCopy lockedCopy = bookCopyRepository.findByIdForUpdate(bd.getBookCopy().getId())
+                        .orElse(bd.getBookCopy());
+                if (isLost) {
+                    lockedCopy.setStatus(BookCopyStatus.LOST);
+                } else {
+                    lockedCopy.setStatus(BookCopyStatus.AVAILABLE);
+                    lockedCopy.setCurrentCondition(condition);
+                    lockedCopy.setCurrentConditions(BookCondition.toStorageString(selectedConditions));
+                    String resolvedCopyNote = (note != null && !note.isBlank())
+                            ? note.trim()
+                            : (condition != BookCondition.NORMAL ? bd.getBorrowConditionNote() : null);
+                    lockedCopy.setConditionNote(resolvedCopyNote);
+                }
+                bookCopyRepository.save(lockedCopy);
+            }
+
             bd.setStatus(isLost ? BorrowDetailStatus.LOST : BorrowDetailStatus.RETURNED);
             bd.setActualReturnDate(now);
             bd.setOverdueGraceUntil(null);
@@ -732,13 +765,12 @@ public class ReturnService {
                     ? inspection.getNote()
                     : "Gia hạn trực tiếp tại quầy (+45 ngày)");
 
-            // Cập nhật ngày mượn mới, ngày trả mới (+45 ngày), tình trạng sách mới nhất và tăng lượt gia hạn
+            // Hướng 3B: giữ nguyên ngày mượn ban đầu, cộng dồn +45 ngày từ hạn trả cũ
             LocalDate oldDueDate = bd.getDueDate() != null ? bd.getDueDate() : today;
             LocalDate newDueDate = oldDueDate.isBefore(today)
                     ? today.plusDays(BorrowService.RENEWAL_EXTENSION_DAYS)
                     : oldDueDate.plusDays(BorrowService.RENEWAL_EXTENSION_DAYS);
 
-            bd.setCreatedAt(now);
             bd.setDueDate(newDueDate);
             bd.setRenewalCount(bd.getRenewalCount() + 1);
             bd.setStatus(BorrowDetailStatus.BORROWING);
@@ -1604,6 +1636,7 @@ public class ReturnService {
     @Data
     public static class ReturnItemInspection {
         private Long borrowDetailId;
+        private String scannedCopyCode;
         private BookCondition bookCondition;
         private List<BookCondition> bookConditions;
         private BigDecimal damageFee;

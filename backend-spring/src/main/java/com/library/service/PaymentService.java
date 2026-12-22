@@ -72,6 +72,8 @@ public class PaymentService {
     private final Map<String, PendingOverdueFinePayment> overdueSessionsByKey = new ConcurrentHashMap<>();
     private final Map<String, PendingOnlineRenewalPayment> renewalSessionsById = new ConcurrentHashMap<>();
     private final Map<String, PendingOnlineRenewalPayment> renewalSessionsByKey = new ConcurrentHashMap<>();
+    private final Map<String, PendingDeskRenewalPayment> deskRenewalSessionsById = new ConcurrentHashMap<>();
+    private final Map<String, PendingDeskRenewalPayment> deskRenewalSessionsByKey = new ConcurrentHashMap<>();
 
     @Transactional
     public Map<String, Object> createReturnTicketQr(
@@ -169,6 +171,7 @@ public class PaymentService {
                     inspectionMap.put(item.getBorrowDetailId(), item);
                     ReturnItemInspection copy = new ReturnItemInspection();
                     copy.setBorrowDetailId(item.getBorrowDetailId());
+                    copy.setScannedCopyCode(item.getScannedCopyCode());
                     copy.setBookCondition(item.getBookCondition());
                     copy.setBookConditions(
                             item.getBookConditions() != null ? new ArrayList<>(item.getBookConditions()) : null);
@@ -208,6 +211,21 @@ public class PaymentService {
             List<BookCondition> borrowConditions = bd.getBorrowConditionList();
             List<BookCondition> selectedConditions = returnService.resolveAndValidateReturnConditions(
                     borrowConditions, inspection, book.getTitle());
+            if (bd.getBookCopy() != null && !selectedConditions.contains(BookCondition.LOST)) {
+                String expectedCode = bd.getBookCopy().getCopyCode();
+                String providedCode = (inspection != null && inspection.getScannedCopyCode() != null)
+                        ? inspection.getScannedCopyCode().trim()
+                        : "";
+                if (!expectedCode.equalsIgnoreCase(providedCode)) {
+                    throw new BadRequestException(String.format(
+                            "Sai bản sách khi trả! Sinh viên đang mượn Bản #%d (%s) của cuốn '%s', mã đối chiếu '%s' không khớp.",
+                            bd.getBookCopy().getCopyNumber(),
+                            expectedCode,
+                            book.getTitle(),
+                            providedCode.isEmpty() ? "(chưa quét)" : providedCode
+                    ));
+                }
+            }
             if ("RENEW".equals(normalizedAction) && selectedConditions.contains(BookCondition.LOST)) {
                 throw new BadRequestException("Không thể gia hạn cuốn sách '" + book.getTitle()
                         + "' đang đánh dấu Mất sách.");
@@ -646,6 +664,27 @@ public class PaymentService {
                 return completeOnlineRenewalSession(matchedRenewal, referenceCode, false);
             }
 
+            PendingDeskRenewalPayment matchedDeskRenewal = null;
+            for (PendingDeskRenewalPayment deskSession : deskRenewalSessionsByKey.values()) {
+                if (!"WAITING_PAYMENT".equals(deskSession.getStatus())) {
+                    continue;
+                }
+                if (LocalDateTime.now().isAfter(deskSession.getExpiresAt())) {
+                    deskSession.setStatus("EXPIRED");
+                    continue;
+                }
+                if (normalizedContent.contains(deskSession.getNormalizedMatchKey())
+                        && transferAmount != null
+                        && transferAmount.compareTo(deskSession.getExpectedAmount()) >= 0) {
+                    matchedDeskRenewal = deskSession;
+                    break;
+                }
+            }
+
+            if (matchedDeskRenewal != null) {
+                return completeDeskRenewalSession(matchedDeskRenewal, referenceCode, false);
+            }
+
             return Map.of(
                     "success", true,
                     "matched", false,
@@ -942,6 +981,178 @@ public class PaymentService {
             response.put("receiptCodes", receiptCodes);
             return response;
         }
+    }
+
+    // ==================== GIA HẠN TRỰC TIẾP TẠI QUẦY CÓ PHÍ QUÁ HẠN QUA VIETQR + SEPAY ====================
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> createDeskRenewalQr(
+            Long studentId,
+            List<BorrowService.DeskRenewalItem> items,
+            String note,
+            User currentUser
+    ) {
+        BorrowService.DeskRenewalValidationResult validated =
+                borrowService.validateDeskRenewalItems(studentId, items, currentUser);
+        BigDecimal totalAmount = validated.getTotalLateFee();
+        if (totalAmount == null || totalAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException("Danh sách gia hạn này không có phí quá hạn (0 đ). Vui lòng xác nhận gia hạn miễn phí trực tiếp.");
+        }
+
+        String shortSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
+        String cleanUser = normalizeAlnum(validated.getStudent().getUsername());
+        if (cleanUser.length() > 8) {
+            cleanUser = cleanUser.substring(cleanUser.length() - 8);
+        }
+        String transferContent = "UTHDESKRENEW " + cleanUser + shortSuffix;
+        String matchKey = "UTHDESKRENEW" + cleanUser + shortSuffix;
+        String sessionId = UUID.randomUUID().toString();
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(30);
+
+        PendingDeskRenewalPayment session = new PendingDeskRenewalPayment();
+        session.setSessionId(sessionId);
+        session.setStudentId(validated.getStudent().getId());
+        session.setStudentCode(validated.getStudent().getUsername());
+        session.setItems(items);
+        session.setNote(note);
+        session.setStaffUser(currentUser);
+        session.setExpectedAmount(totalAmount);
+        session.setTransferContent(transferContent);
+        session.setNormalizedMatchKey(matchKey);
+        session.setStatus("WAITING_PAYMENT");
+        session.setExpiresAt(expiresAt);
+
+        deskRenewalSessionsById.put(sessionId, session);
+        deskRenewalSessionsByKey.put(matchKey, session);
+
+        String qrUrl = buildVietQrUrl(totalAmount, transferContent);
+        boolean allowManualConfirm = (sepayApiKey == null || sepayApiKey.isBlank());
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", sessionId);
+        result.put("status", session.getStatus());
+        result.put("bankId", bankId);
+        result.put("bankName", bankName);
+        result.put("accountNo", accountNo);
+        result.put("accountName", accountDisplayName);
+        result.put("amount", totalAmount);
+        result.put("transferContent", transferContent);
+        result.put("qrUrl", qrUrl);
+        result.put("allowManualConfirm", allowManualConfirm);
+        result.put("expiresAt", expiresAt);
+        return result;
+    }
+
+    public Map<String, Object> getDeskRenewalStatus(String sessionId) {
+        PendingDeskRenewalPayment session = deskRenewalSessionsById.get(sessionId);
+        if (session == null) {
+            throw new ResourceNotFoundException("Phiên QR gia hạn tại quầy", "sessionId", sessionId);
+        }
+        if ("WAITING_PAYMENT".equals(session.getStatus()) && LocalDateTime.now().isAfter(session.getExpiresAt())) {
+            session.setStatus("EXPIRED");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", session.getSessionId());
+        result.put("status", session.getStatus());
+        result.put("amount", session.getExpectedAmount());
+        result.put("transferContent", session.getTransferContent());
+        result.put("paidAt", session.getPaidAt());
+        result.put("completionResult", session.getCompletionResult());
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> confirmDeskRenewalManually(String sessionId, User currentUser) {
+        PendingDeskRenewalPayment session = deskRenewalSessionsById.get(sessionId);
+        if (session == null) {
+            throw new ResourceNotFoundException("Phiên QR gia hạn tại quầy", "sessionId", sessionId);
+        }
+        if ("EXPIRED".equals(session.getStatus())
+                || ("WAITING_PAYMENT".equals(session.getStatus()) && LocalDateTime.now().isAfter(session.getExpiresAt()))) {
+            session.setStatus("EXPIRED");
+            throw new BadRequestException("Phiên mã QR gia hạn tại quầy đã hết hạn. Vui lòng tạo lại mã QR mới.");
+        }
+        borrowService.validateDeskRenewalItems(session.getStudentId(), session.getItems(), currentUser);
+        return completeDeskRenewalSession(
+                session,
+                "QR-DESK-" + (currentUser != null ? currentUser.getUsername() : "STAFF"),
+                true
+        );
+    }
+
+    private Map<String, Object> completeDeskRenewalSession(
+            PendingDeskRenewalPayment session,
+            String referenceCode,
+            boolean isManual
+    ) {
+        synchronized (session) {
+            if ("PAID".equals(session.getStatus())) {
+                Map<String, Object> existing = new LinkedHashMap<>();
+                existing.put("success", true);
+                existing.put("matched", true);
+                existing.put("alreadyProcessed", true);
+                existing.put("sessionId", session.getSessionId());
+                existing.put("status", "PAID");
+                existing.put("paidAt", session.getPaidAt());
+                existing.put("amount", session.getExpectedAmount());
+                existing.put("completionResult", session.getCompletionResult());
+                return existing;
+            }
+
+            String baseNote = session.getNote() != null ? session.getNote().trim() : "";
+            String paymentTag = (isManual ? "Xác nhận chuyển khoản gia hạn tại quầy " : "SePay VietQR gia hạn tại quầy ")
+                    + bankName
+                    + (referenceCode != null && !referenceCode.isBlank() ? " (Ref: " + referenceCode + ")" : "");
+            String finalNote = baseNote.isEmpty() ? paymentTag : baseNote + " | " + paymentTag;
+
+            Map<String, Object> completionResult = borrowService.confirmDeskRenewal(
+                    session.getStudentId(),
+                    session.getItems(),
+                    "TRANSFER",
+                    finalNote,
+                    session.getStaffUser()
+            );
+
+            session.setStatus("PAID");
+            session.setPaidAt(LocalDateTime.now());
+            session.setTransactionRef(referenceCode);
+            session.setCompletionResult(completionResult);
+
+            Map<String, Object> wsEvent = new LinkedHashMap<>();
+            wsEvent.put("event", "DESK_RENEWAL_PAID");
+            wsEvent.put("sessionId", session.getSessionId());
+            wsEvent.put("studentCode", session.getStudentCode());
+            wsEvent.put("totalAmount", session.getExpectedAmount());
+            messagingTemplate.convertAndSend("/topic/orders", wsEvent);
+
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("success", true);
+            response.put("matched", true);
+            response.put("sessionId", session.getSessionId());
+            response.put("status", "PAID");
+            response.put("amount", session.getExpectedAmount());
+            response.put("paidAt", session.getPaidAt());
+            response.put("completionResult", completionResult);
+            return response;
+        }
+    }
+
+    @Data
+    private static class PendingDeskRenewalPayment {
+        private String sessionId;
+        private Long studentId;
+        private String studentCode;
+        private List<BorrowService.DeskRenewalItem> items;
+        private String note;
+        private User staffUser;
+        private BigDecimal expectedAmount;
+        private String transferContent;
+        private String normalizedMatchKey;
+        private String status;
+        private LocalDateTime expiresAt;
+        private String transactionRef;
+        private LocalDateTime paidAt;
+        private Map<String, Object> completionResult;
     }
 
     @Data

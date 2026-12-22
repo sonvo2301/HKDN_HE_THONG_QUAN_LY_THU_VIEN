@@ -146,10 +146,11 @@ public class BorrowController {
     public ResponseEntity<ApiResponse<BorrowOrder>> updateOrderStatus(
             @PathVariable Long orderId,
             @RequestParam BorrowOrderStatus status,
-            @RequestBody(required = false) UpdateBorrowConditionsRequest request
+            @RequestBody(required = false) UpdateBorrowConditionsRequest request,
+            @AuthenticationPrincipal User currentUser
     ) {
         List<BorrowService.BorrowConditionItem> items = (request != null) ? request.getItems() : null;
-        BorrowOrder updated = borrowService.updateOrderStatus(orderId, status, items);
+        BorrowOrder updated = borrowService.updateOrderStatus(orderId, status, items, currentUser);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái đơn mượn thành công", updated));
     }
 
@@ -160,11 +161,62 @@ public class BorrowController {
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<BorrowOrder>> updateBorrowConditions(
             @PathVariable Long orderId,
-            @RequestBody(required = false) UpdateBorrowConditionsRequest request
+            @RequestBody(required = false) UpdateBorrowConditionsRequest request,
+            @AuthenticationPrincipal User currentUser
     ) {
         List<BorrowService.BorrowConditionItem> items = (request != null) ? request.getItems() : null;
-        BorrowOrder updated = borrowService.updateBorrowConditions(orderId, items);
+        BorrowOrder updated = borrowService.updateBorrowConditions(orderId, items, currentUser);
         return ResponseEntity.ok(ApiResponse.success("Đã lưu tình trạng sách lúc mượn", updated));
+    }
+
+    /**
+     * Tra cứu sinh viên (theo MSSV hoặc mã QR STU|...) và danh sách sách đang mượn cho màn hình Gia hạn tại quầy
+     */
+    @GetMapping("/desk-renewal/student/{studentCode}")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> lookupStudentForDeskRenewal(
+            @PathVariable String studentCode,
+            @AuthenticationPrincipal User currentUser
+    ) {
+        Map<String, Object> data = borrowService.lookupStudentForDeskRenewal(studentCode, currentUser);
+        return ResponseEntity.ok(ApiResponse.success("Đã tải danh sách sách đang mượn của sinh viên", data));
+    }
+
+    /**
+     * Đối chiếu mã QR bản sao sách sinh viên mang lên quầy gia hạn
+     */
+    @PostMapping("/desk-renewal/verify-copy")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> verifyCopyForDeskRenewal(
+            @RequestBody DeskRenewalVerifyCopyRequest request,
+            @AuthenticationPrincipal User currentUser
+    ) {
+        Map<String, Object> data = borrowService.verifyCopyForDeskRenewal(
+                request != null ? request.getStudentId() : null,
+                request != null ? request.getCopyCode() : null,
+                currentUser
+        );
+        return ResponseEntity.ok(ApiResponse.success("Kết quả đối chiếu bản sách", data));
+    }
+
+    /**
+     * Xác nhận gia hạn trực tiếp tại quầy (+45 ngày theo hướng 3B, miễn phí gia hạn;
+     * thu phí quá hạn nếu có và tự động gỡ sách khỏi phiếu trả đang chờ)
+     */
+    @PostMapping("/desk-renewal/confirm")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> confirmDeskRenewal(
+            @RequestBody DeskRenewalConfirmRequest request,
+            @AuthenticationPrincipal User currentUser
+    ) {
+        Map<String, Object> data = borrowService.confirmDeskRenewal(
+                request != null ? request.getStudentId() : null,
+                request != null ? request.getItems() : null,
+                request != null ? request.getPaymentMethod() : null,
+                request != null ? request.getNote() : null,
+                currentUser
+        );
+        return ResponseEntity.ok(ApiResponse.success("Gia hạn sách trực tiếp tại quầy (+45 ngày) thành công", data));
     }
 
     // ==================== DTO Request Classes ====================
@@ -187,5 +239,19 @@ public class BorrowController {
     @Data
     public static class UpdateBorrowConditionsRequest {
         private List<BorrowService.BorrowConditionItem> items;
+    }
+
+    @Data
+    public static class DeskRenewalVerifyCopyRequest {
+        private Long studentId;
+        private String copyCode;
+    }
+
+    @Data
+    public static class DeskRenewalConfirmRequest {
+        private Long studentId;
+        private List<BorrowService.DeskRenewalItem> items;
+        private String paymentMethod;
+        private String note;
     }
 }

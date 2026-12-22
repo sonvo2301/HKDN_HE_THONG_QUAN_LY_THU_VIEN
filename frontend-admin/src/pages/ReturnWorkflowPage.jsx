@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import returnApi from '../services/returnApi'
 import paymentApi from '../services/paymentApi'
+import bookCopyApi from '../services/bookCopyApi'
 import socketClient from '../services/socketClient'
 import VietQrPaymentBox from '../components/VietQrPaymentBox'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
@@ -135,6 +136,12 @@ export default function ReturnWorkflowPage() {
   const [qrPaymentSession, setQrPaymentSession] = useState(null)
   const [qrLoading, setQrLoading] = useState(false)
   const [selectedAccountFineKeys, setSelectedAccountFineKeys] = useState([])
+  const [returnCopyScanInput, setReturnCopyScanInput] = useState('')
+  const [returnCopyScanError, setReturnCopyScanError] = useState('')
+  const selectedTicketRef = useRef(null)
+  selectedTicketRef.current = selectedTicket
+  const inspectionItemsRef = useRef([])
+  inspectionItemsRef.current = inspectionItems
 
   /* Modal tra cuu nhanh bang ma QR */
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
@@ -316,6 +323,12 @@ export default function ReturnWorkflowPage() {
         const lateFee = Number(item.estimatedLateFee || 0)
         return {
           borrowDetailId: item.borrowDetailId,
+          bookId: item.bookId,
+          bookCopyId: item.bookCopyId || null,
+          copyCode: item.copyCode || '',
+          copyNumber: item.copyNumber ?? null,
+          copyVerified: !item.bookCopyId,
+          scannedCopyCode: '',
           title: item.title,
           code: item.code,
           shelfLocation: item.shelfLocation,
@@ -333,7 +346,68 @@ export default function ReturnWorkflowPage() {
         }
       })
     )
+    setReturnCopyScanInput('')
+    setReturnCopyScanError('')
   }
+
+  async function handleVerifyReturnCopyCode(rawCode) {
+    const ticket = selectedTicketRef.current
+    if (!ticket || ticket.status !== 'PENDING_RETURN') return
+    const clean = String(rawCode || '').trim().toUpperCase()
+    if (!clean) return
+
+    setReturnCopyScanError('')
+    const items = inspectionItemsRef.current
+    const exactMatch = items.find(
+      (it) => it.copyCode && it.copyCode.toUpperCase() === clean
+    )
+    if (exactMatch) {
+      if (exactMatch.copyVerified) {
+        showToast(`Bản #${exactMatch.copyNumber} (${exactMatch.copyCode}) đã được xác nhận khớp rồi`)
+        setReturnCopyScanInput('')
+        return
+      }
+      setInspectionItems((prev) =>
+        prev.map((it) =>
+          it.borrowDetailId === exactMatch.borrowDetailId
+            ? { ...it, copyVerified: true, scannedCopyCode: exactMatch.copyCode }
+            : it
+        )
+      )
+      setReturnCopyScanInput('')
+      showToast(`Đã đối chiếu khớp Bản #${exactMatch.copyNumber} (${exactMatch.copyCode})`)
+      return
+    }
+
+    try {
+      const scannedCopy = await bookCopyApi.lookup(clean)
+      const sameTitleItem = items.find(
+        (it) => it.bookCopyId && Number(it.bookId) === Number(scannedCopy.bookId)
+      )
+      if (sameTitleItem) {
+        const msg = `Sai bản sách khi trả! Sinh viên mượn Bản #${sameTitleItem.copyNumber} (${sameTitleItem.copyCode}) của cuốn "${sameTitleItem.title}", nhưng bạn vừa quét Bản #${scannedCopy.copyNumber} (${scannedCopy.copyCode}).`
+        setReturnCopyScanError(msg)
+        showToast(msg, 'error')
+        return
+      }
+      const msg = `Bản sao ${scannedCopy.copyCode} ("${scannedCopy.bookTitle}") không nằm trong phiếu trả ${ticket.ticketCode}.`
+      setReturnCopyScanError(msg)
+      showToast(msg, 'error')
+    } catch (err) {
+      const msg = err.message || `Mã bản sao ${clean} không hợp lệ hoặc không khớp phiếu trả này.`
+      setReturnCopyScanError(msg)
+      showToast(msg, 'error')
+    }
+  }
+
+  useEffect(() => {
+    const unsub = socketClient.subscribe('/topic/book-copy-scan', (event) => {
+      const ticket = selectedTicketRef.current
+      if (!ticket || ticket.status !== 'PENDING_RETURN' || !event?.copyCode) return
+      handleVerifyReturnCopyCode(event.copyCode)
+    })
+    return () => unsub?.()
+  }, [])
 
   function updateInspectionItem(borrowDetailId, field, value) {
     setQrPaymentSession(null)
@@ -418,6 +492,7 @@ export default function ReturnWorkflowPage() {
       const payload = {
         items: inspectionItems.map((item) => ({
           borrowDetailId: item.borrowDetailId,
+          scannedCopyCode: item.scannedCopyCode || null,
           bookCondition: item.bookCondition || 'NORMAL',
           bookConditions: normalizeReturnConditions(
             item.borrowConditions || item.borrowCondition,
@@ -544,6 +619,7 @@ export default function ReturnWorkflowPage() {
       const payload = {
         items: inspectionItems.map((item) => ({
           borrowDetailId: item.borrowDetailId,
+          scannedCopyCode: item.scannedCopyCode || null,
           bookCondition: item.bookCondition || 'NORMAL',
           bookConditions: normalizeReturnConditions(
             item.borrowConditions || item.borrowCondition,
@@ -1874,6 +1950,66 @@ export default function ReturnWorkflowPage() {
                 </div>
               )}
 
+              {selectedTicket.status === 'PENDING_RETURN' &&
+                inspectionItems.some((it) => it.bookCopyId) && (
+                <div
+                  style={{
+                    marginBottom: '10px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    background: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px'
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <QrCode size={15} color="#1d4ed8" />
+                    <strong style={{ fontSize: '12px', color: '#0f172a' }}>
+                      Quét QR đối chiếu đúng bản sách trả:
+                    </strong>
+                    <input
+                      type="text"
+                      className="date-input"
+                      style={{ flex: '1 1 220px', padding: '6px 9px', fontSize: '12px', fontFamily: 'monospace' }}
+                      placeholder="Quét QR dán trên sách hoặc nhập mã BC-..."
+                      value={returnCopyScanInput}
+                      onChange={(e) => setReturnCopyScanInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          handleVerifyReturnCopyCode(e.currentTarget.value)
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      style={{ padding: '6px 12px', fontSize: '11.5px' }}
+                      onClick={() => handleVerifyReturnCopyCode(returnCopyScanInput)}
+                    >
+                      Đối chiếu bản sách
+                    </button>
+                  </div>
+                  {returnCopyScanError && (
+                    <div
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: '6px',
+                        background: '#fef2f2',
+                        border: '1px solid #fca5a5',
+                        color: '#991b1b',
+                        fontSize: '11.5px',
+                        fontWeight: 600
+                      }}
+                    >
+                      ⚠ {returnCopyScanError}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
                 {selectedTicket.status === 'PENDING_RETURN' ? (
                   <table
@@ -1912,6 +2048,41 @@ export default function ReturnWorkflowPage() {
                                 Mã: {item.code} · Kệ: <strong style={{ color: '#1d4ed8' }}>{item.shelfLocation}</strong>
                                 {item.dueDate ? ` · Hạn: ${item.dueDate}` : ''}
                               </div>
+                              {item.bookCopyId ? (
+                                <div style={{ marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
+                                  <span
+                                    style={{
+                                      fontFamily: 'monospace',
+                                      fontSize: '10.5px',
+                                      fontWeight: 700,
+                                      padding: '1px 6px',
+                                      borderRadius: '4px',
+                                      background: '#eff6ff',
+                                      color: '#1d4ed8',
+                                      border: '1px solid #bfdbfe'
+                                    }}
+                                  >
+                                    Bản #{item.copyNumber} · {item.copyCode}
+                                  </span>
+                                  {item.bookCondition === 'LOST' || (item.bookConditions || []).includes('LOST') ? (
+                                    <span style={{ fontSize: '10px', fontWeight: 700, color: '#9f1239' }}>
+                                      Báo mất (không cần quét)
+                                    </span>
+                                  ) : item.copyVerified ? (
+                                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#15803d' }}>
+                                      ✓ Đã khớp bản #{item.copyNumber}
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#d97706' }}>
+                                      Chờ quét đối chiếu
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>
+                                  Đơn cũ (chưa gắn mã bản)
+                                </div>
+                              )}
                               {item.overdueDays > 0 && (
                                 <span
                                   style={{
@@ -2568,19 +2739,19 @@ export default function ReturnWorkflowPage() {
                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                               <button
                                 type="button"
-                                className="button button--secondary"
-                                style={{ whiteSpace: 'nowrap', borderColor: '#0f766e', color: '#0f766e' }}
-                                disabled={qrLoading || isWrongStation}
-                                onClick={() => handleGenerateQrPayment('RENEW')}
-                              >
-                                <QrCode size={14} />
-                                {qrLoading ? 'Đang tạo...' : `QR thu phí & Gia hạn (${formatCurrency(modalGrandTotalFine)})`}
-                              </button>
-                              <button
-                                type="button"
                                 className="button button--primary"
                                 style={{ whiteSpace: 'nowrap' }}
-                                disabled={qrLoading || isWrongStation}
+                                disabled={
+                                  qrLoading ||
+                                  isWrongStation ||
+                                  inspectionItems.some(
+                                    (it) =>
+                                      it.bookCopyId &&
+                                      !it.copyVerified &&
+                                      it.bookCondition !== 'LOST' &&
+                                      !(it.bookConditions || []).includes('LOST')
+                                  )
+                                }
                                 onClick={() => handleGenerateQrPayment('RETURN')}
                               >
                                 <QrCode size={14} />
@@ -2675,63 +2846,60 @@ export default function ReturnWorkflowPage() {
                 {selectedTicket.status === 'PENDING_RETURN' &&
                   (modalGrandTotalFine > 0 && paymentMethod === 'TRANSFER' ? (
                     !qrPaymentSession && (
-                      <>
-                        <button
-                          type="button"
-                          className="button button--secondary"
-                          style={{ borderColor: '#0f766e', color: '#0f766e', fontWeight: 700 }}
-                          disabled={qrLoading || isWrongStation}
-                          onClick={() => handleGenerateQrPayment('RENEW')}
-                        >
-                          <QrCode size={14} />
-                          {qrLoading ? 'Đang tạo QR...' : 'Thanh toán QR & Gia hạn (+45d)'}
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--primary"
-                          disabled={qrLoading || isWrongStation}
-                          onClick={() => handleGenerateQrPayment('RETURN')}
-                        >
-                          <QrCode size={14} />
-                          {qrLoading ? 'Đang tạo mã QR...' : 'Tạo mã QR & Hoàn tất trả'}
-                        </button>
-                      </>
-                    )
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        style={{
-                          borderColor: '#0f766e',
-                          color: '#0f766e',
-                          background: '#f0fdfa',
-                          fontWeight: 700
-                        }}
-                        disabled={submitting || isWrongStation}
-                        onClick={() => handleRenewAtDesk()}
-                        title="Gia hạn trực tiếp tại quầy (+45 ngày, tối đa 2 lần; tự cập nhật ngày mượn mới và ngày trả mới)"
-                      >
-                        <RefreshCw size={14} />
-                        {submitting
-                          ? 'Đang xử lý...'
-                          : modalGrandTotalFine > 0
-                          ? 'Thu tiền mặt & Gia hạn (+45d)'
-                          : 'Gia hạn trực tiếp (+45d)'}
-                      </button>
                       <button
                         type="button"
                         className="button button--primary"
-                        disabled={submitting || isWrongStation}
-                        onClick={() => handleCompleteReturn()}
+                        disabled={
+                          qrLoading ||
+                          isWrongStation ||
+                          inspectionItems.some(
+                            (it) =>
+                              it.bookCopyId &&
+                              !it.copyVerified &&
+                              it.bookCondition !== 'LOST' &&
+                              !(it.bookConditions || []).includes('LOST')
+                          )
+                        }
+                        onClick={() => handleGenerateQrPayment('RETURN')}
                       >
-                        {submitting
-                          ? 'Đang xử lý...'
-                          : modalGrandTotalFine > 0
-                          ? 'Xác nhận thu tiền mặt & Hoàn tất trả'
-                          : 'Xác nhận hoàn tất trả'}
+                        <QrCode size={14} />
+                        {qrLoading ? 'Đang tạo mã QR...' : 'Tạo mã QR & Hoàn tất trả'}
                       </button>
-                    </>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      disabled={
+                        submitting ||
+                        isWrongStation ||
+                        inspectionItems.some(
+                          (it) =>
+                            it.bookCopyId &&
+                            !it.copyVerified &&
+                            it.bookCondition !== 'LOST' &&
+                            !(it.bookConditions || []).includes('LOST')
+                        )
+                      }
+                      title={
+                        inspectionItems.some(
+                          (it) =>
+                            it.bookCopyId &&
+                            !it.copyVerified &&
+                            it.bookCondition !== 'LOST' &&
+                            !(it.bookConditions || []).includes('LOST')
+                        )
+                          ? 'Vui lòng quét QR đối chiếu đủ mã bản sách trước khi hoàn tất trả'
+                          : 'Xác nhận hoàn tất nhận trả sách và cập nhật tình trạng bản sao'
+                      }
+                      onClick={() => handleCompleteReturn()}
+                    >
+                      {submitting
+                        ? 'Đang xử lý...'
+                        : modalGrandTotalFine > 0
+                        ? 'Xác nhận thu tiền mặt & Hoàn tất trả'
+                        : 'Xác nhận hoàn tất trả'}
+                    </button>
                   ))}
               </div>
             </div>

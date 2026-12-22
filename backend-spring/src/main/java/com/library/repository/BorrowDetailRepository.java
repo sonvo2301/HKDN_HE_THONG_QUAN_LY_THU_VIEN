@@ -22,14 +22,26 @@ import java.util.List;
 @Repository
 public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long> {
 
-    @EntityGraph(attributePaths = {"book", "borrowOrder"})
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder"})
     List<BorrowDetail> findByBorrowOrderId(Long borrowOrderId);
 
-    @EntityGraph(attributePaths = {"book", "borrowOrder"})
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder"})
     List<BorrowDetail> findByBorrowOrderUserIdAndStatus(Long userId, BorrowDetailStatus status);
 
-    @EntityGraph(attributePaths = {"book", "borrowOrder"})
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder"})
     List<BorrowDetail> findByBorrowOrderUserIdOrderByCreatedAtDesc(Long userId);
+
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder", "borrowOrder.user"})
+    List<BorrowDetail> findByBookCopyIdInAndStatusIn(
+            Collection<Long> bookCopyIds,
+            Collection<BorrowDetailStatus> statuses
+    );
+
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder", "borrowOrder.user"})
+    List<BorrowDetail> findByBorrowOrderUserIdAndStatusIn(
+            Long userId,
+            Collection<BorrowDetailStatus> statuses
+    );
 
     /**
      * Đếm tổng số cuốn sách sinh viên đang giữ hoặc đang đặt mượn (chưa trả/chưa hủy)

@@ -48,6 +48,7 @@ public class BookService {
 
     private final BookRepository bookRepository;
     private final BorrowDetailRepository borrowDetailRepository;
+    private final BookCopyService bookCopyService;
 
     /**
      * Tra cứu sách đa điều kiện kết hợp phân trang và sắp xếp
@@ -628,7 +629,9 @@ public class BookService {
         }
 
         syncCampusQuantities(bookRequest, bookRequest.getAvailableQuantity());
-        return bookRepository.save(bookRequest);
+        Book saved = bookRepository.save(bookRequest);
+        bookCopyService.ensureCopiesForNewBook(saved);
+        return saved;
     }
 
     /**
@@ -692,13 +695,24 @@ public class BookService {
         existingBook.setPublishYear(bookRequest.getPublishYear());
         existingBook.setDescription(bookRequest.getDescription());
         existingBook.setCoverImage(bookRequest.getCoverImage());
+        int oldCs1 = existingBook.getCampusQuantity("CS1");
+        int oldCs2 = existingBook.getCampusQuantity("CS2");
+        int oldCs3 = existingBook.getCampusQuantity("CS3");
+
         existingBook.setTotalQuantity(newTotal);
         existingBook.setAvailableQuantity(newAvailable);
         if (bookRequest.getCs1Quantity() != null) existingBook.setCs1Quantity(Math.max(0, bookRequest.getCs1Quantity()));
         if (bookRequest.getCs2Quantity() != null) existingBook.setCs2Quantity(Math.max(0, bookRequest.getCs2Quantity()));
         if (bookRequest.getCs3Quantity() != null) existingBook.setCs3Quantity(Math.max(0, bookRequest.getCs3Quantity()));
 
-        return bookRepository.save(existingBook);
+        int deltaCs1 = existingBook.getCampusQuantity("CS1") - oldCs1;
+        int deltaCs2 = existingBook.getCampusQuantity("CS2") - oldCs2;
+        int deltaCs3 = existingBook.getCampusQuantity("CS3") - oldCs3;
+        Book saved = bookRepository.save(existingBook);
+        if (deltaCs1 != 0 || deltaCs2 != 0 || deltaCs3 != 0) {
+            bookCopyService.syncCopiesForBookUpdate(saved, deltaCs1, deltaCs2, deltaCs3);
+        }
+        return saved;
     }
 
     /**

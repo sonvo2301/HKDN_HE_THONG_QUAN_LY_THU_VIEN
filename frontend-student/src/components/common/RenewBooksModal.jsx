@@ -46,6 +46,8 @@ export default function RenewBooksModal({
   const [session, setSession] = useState(null);
   const [paidResult, setPaidResult] = useState(null);
   const [copiedField, setCopiedField] = useState('');
+  const [studentQr, setStudentQr] = useState(null);
+  const [loadingStudentQr, setLoadingStudentQr] = useState(false);
   const confirmedRef = useRef(false);
   const successCbRef = useRef(onRenewalSuccess);
   successCbRef.current = onRenewalSuccess;
@@ -62,6 +64,7 @@ export default function RenewBooksModal({
       setSelectedIds([]);
       setSession(null);
       setPaidResult(null);
+      setStudentQr(null);
       setErrorMsg('');
       confirmedRef.current = false;
       return;
@@ -72,6 +75,27 @@ export default function RenewBooksModal({
     setErrorMsg('');
     confirmedRef.current = false;
   }, [isOpen]);
+
+  // Tự động tải mã QR sinh viên (STU|MSSV) khi mở tab Gia hạn trực tiếp tại quầy
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'desk' || studentQr) return undefined;
+    let cancelled = false;
+    setLoadingStudentQr(true);
+    paymentApi
+      .getMyStudentCardQr()
+      .then((data) => {
+        if (!cancelled) setStudentQr(data);
+      })
+      .catch(() => {
+        /* Giữ fallback hiển thị MSSV nếu không tải được ảnh QR */
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingStudentQr(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab, studentQr]);
 
   // Tự động kiểm tra webhook SePay mỗi 2.5 giây khi đang hiển thị mã QR
   useEffect(() => {
@@ -87,7 +111,7 @@ export default function RenewBooksModal({
           setPaidResult(res);
           window.dispatchEvent(new Event('uth-orders-changed'));
           if (onShowToast) {
-            onShowToast('Thanh toán thành công! Đã gia hạn sách (+45 ngày) và cập nhật ngày mượn mới.');
+            onShowToast('Thanh toán thành công! Đã gia hạn sách (+45 ngày cộng dồn từ hạn trả cũ).');
           }
           successCbRef.current?.(res);
         } else if (!cancelled && res?.status === 'EXPIRED') {
@@ -249,49 +273,57 @@ export default function RenewBooksModal({
           {activeTab === 'desk' ? (
             /* TAB 2: GIA HẠN TRỰC TIẾP TẠI QUẦY */
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-teal-50/80 border border-teal-200 text-teal-950 space-y-3">
+              <div className="p-4 rounded-2xl bg-teal-50/80 border border-teal-200 text-teal-950 space-y-3.5">
                 <div className="flex items-start gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-[#00666B] text-white flex items-center justify-center shrink-0 mt-0.5">
                     <Building2 className="w-5 h-5" />
                   </div>
                   <div>
                     <h4 className="text-sm font-extrabold text-[#004f53]">
-                      Hướng dẫn gia hạn trực tiếp tại quầy thư viện (Miễn phí 10.000đ/cuốn)
+                      Gia hạn trực tiếp tại quầy thư viện (Miễn phí 10.000đ/cuốn)
                     </h4>
                     <p className="text-xs text-teal-900/90 mt-1 leading-relaxed">
-                      Để gia hạn trực tiếp tại thư viện, bạn cần{' '}
-                      <strong>tạo Phiếu hẹn trả sách</strong> (chọn các cuốn muốn gia hạn) và mang
-                      sách kèm <strong>mã QR phiếu trả</strong> đến trực tiếp đúng cơ sở thư viện đã mượn.
+                      Bạn <strong>không cần tạo phiếu hẹn trả</strong>. Chỉ cần cầm trực tiếp các cuốn
+                      sách cần gia hạn đến đúng cơ sở thư viện đã mượn và đưa mã QR sinh viên bên dưới
+                      (hoặc đọc MSSV) cho thủ thư.
                     </p>
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-white border border-teal-200/80 p-3.5 space-y-2 text-xs text-slate-700">
-                  <div className="flex items-start gap-2">
-                    <span className="w-5 h-5 rounded-full bg-teal-100 text-[#00666B] font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                      1
-                    </span>
-                    <span>
-                      Bấm nút <strong>Tạo phiếu trả sách</strong> bên dưới và chọn những cuốn sách cần gia hạn.
-                    </span>
+                {/* Mã QR thẻ sinh viên để thủ thư quét nhanh tại quầy */}
+                <div className="rounded-xl bg-white border border-teal-200/80 p-3.5 flex flex-col sm:flex-row items-center gap-4">
+                  <div className="w-36 h-36 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0 overflow-hidden">
+                    {loadingStudentQr ? (
+                      <Loader2 className="w-6 h-6 text-[#00666B] animate-spin" />
+                    ) : studentQr?.dataUri ? (
+                      <img
+                        src={studentQr.dataUri}
+                        alt="Mã QR thẻ sinh viên"
+                        className="w-full h-full object-contain p-1.5"
+                      />
+                    ) : (
+                      <QrCode className="w-10 h-10 text-slate-300" />
+                    )}
                   </div>
-                  <div className="flex items-start gap-2">
-                    <span className="w-5 h-5 rounded-full bg-teal-100 text-[#00666B] font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                      2
-                    </span>
-                    <span>
-                      Mang sách và mã QR đến quầy trực của cơ sở đã mượn để thủ thư quét mã QR và kiểm tra tình trạng sách vật lý.
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <span className="w-5 h-5 rounded-full bg-teal-100 text-[#00666B] font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                      3
-                    </span>
-                    <span>
-                      Nếu sách không phát sinh phí trễ hạn/hư hại, thủ thư bấm{' '}
-                      <strong>Gia hạn (+45 ngày)</strong> miễn phí và hệ thống tự động cập nhật{' '}
-                      <strong>ngày mượn mới &amp; ngày trả mới</strong> cho bạn. Nếu có phát sinh phí, bạn thanh toán phí đó tại quầy rồi hoàn tất gia hạn.
-                    </span>
+                  <div className="flex-1 text-center sm:text-left space-y-1.5 min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#00666B]">
+                      Mã QR sinh viên (Đưa cho thủ thư quét)
+                    </div>
+                    {studentQr?.fullName && (
+                      <div className="text-sm font-extrabold text-slate-900 truncate">
+                        {studentQr.fullName}
+                      </div>
+                    )}
+                    {studentQr?.studentCode && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 font-mono text-xs font-bold text-[#004f53]">
+                        MSSV: {studentQr.studentCode}
+                      </div>
+                    )}
+                    <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                      Thủ thư sẽ quét mã QR trên từng cuốn sách bạn mang lên để xác nhận đúng bản đã
+                      mượn và thực hiện gia hạn (+45 ngày cộng dồn từ hạn trả cũ, tối đa 2 lần). Nếu
+                      sách đã quá hạn, bạn chỉ cần thanh toán phí trễ hạn tại quầy.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -300,21 +332,9 @@ export default function RenewBooksModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold cursor-pointer shadow-xs"
                 >
-                  Đóng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose?.();
-                    onOpenReturnSchedule?.();
-                  }}
-                  className="px-4 py-2.5 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  <QrCode className="w-4 h-4" />
-                  <span>Tạo phiếu trả để đến thư viện gia hạn</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  Đã hiểu · Đóng
                 </button>
               </div>
             </div>
@@ -330,8 +350,8 @@ export default function RenewBooksModal({
                 </h4>
                 <p className="text-xs text-emerald-800">
                   Đã nhận thanh toán{' '}
-                  <strong>{formatCurrency(paidResult.amount || session?.amount)}</strong> và cập nhật
-                  ngày mượn mới cùng hạn trả mới cho{' '}
+                  <strong>{formatCurrency(paidResult.amount || session?.amount)}</strong> và cộng dồn
+                  +45 ngày vào hạn trả mới (giữ nguyên ngày mượn ban đầu) cho{' '}
                   <strong>{paidResult.renewedItems?.length || selectedIds.length} cuốn sách</strong>.
                 </p>
               </div>

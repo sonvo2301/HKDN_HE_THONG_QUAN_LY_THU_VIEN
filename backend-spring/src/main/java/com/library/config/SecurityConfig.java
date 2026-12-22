@@ -87,6 +87,7 @@ public class SecurityConfig {
                         "/api/auth/register/status",
                         "/api/auth/register/resend"
                 ).permitAll()
+                .requestMatchers("/api/qr/my-student-card").authenticated()
                 .requestMatchers("/api/qr/**", "/api/scanner/**", "/api/payments/webhook/**").permitAll()
                 .requestMatchers("/ws/**", "/ws-qr/**", "/ws-raw/**").permitAll()
                 .requestMatchers("/swagger.json", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
@@ -106,6 +107,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
+                .requestMatchers("/api/book-copies/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers("/api/admin/**", "/api/dashboard/**", "/api/operations/**", "/api/payments/**").hasAnyRole("LIBRARIAN", "ADMIN")
 
                 // 5. Các Endpoint nghiệp vụ Mượn / Trả / Tiền phạt (STUDENT, LIBRARIAN và ADMIN)

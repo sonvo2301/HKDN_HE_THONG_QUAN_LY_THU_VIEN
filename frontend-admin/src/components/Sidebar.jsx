@@ -2,6 +2,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import {
   BookOpen,
   Boxes,
+  CalendarClock,
   ClipboardList,
   FileClock,
   LayoutDashboard,
@@ -18,6 +19,7 @@ const navItems = [
   { to: '/inventory', label: 'Kho sách', icon: Boxes },
   { to: '/orders', label: 'Luồng đơn mượn', icon: ClipboardList },
   { to: '/returns', label: 'Luồng đơn trả', icon: RotateCcw },
+  { to: '/desk-renewal', label: 'Gia hạn tại quầy', icon: CalendarClock },
   { to: '/scan-station', label: 'Trạm quét QR', icon: QrCode },
   { to: '/fines', label: 'Tiền phạt', icon: ReceiptText },
   { to: '/users', label: 'Người dùng', icon: Users, adminOnly: true },

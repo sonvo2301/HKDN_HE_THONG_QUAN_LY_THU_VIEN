@@ -71,6 +71,14 @@ export const paymentApi = {
     const response = await axiosClient.post(`/payments/online-renewal/${sessionId}/confirm`);
     return response?.data || response;
   },
+
+  /**
+   * Lấy mã QR thẻ sinh viên (STU|{MSSV}) để thủ thư quét khi gia hạn trực tiếp tại quầy.
+   */
+  async getMyStudentCardQr() {
+    const response = await axiosClient.get('/qr/my-student-card');
+    return response?.data || response;
+  },
 };
 
 export default paymentApi;

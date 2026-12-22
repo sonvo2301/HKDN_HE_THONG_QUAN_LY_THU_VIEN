@@ -212,19 +212,25 @@ const adminApi = {
   },
 
   /*
-   * Cập nhật số lượng nhập kho cho một đầu sách (cộng thêm số bản sách nhập mới vào DB).
+   * Cập nhật số lượng nhập kho cho một đầu sách (cộng thêm số bản sách nhập mới vào DB theo cơ sở).
    */
-  async stockInBook(id, { quantity, note = '' }) {
+  async stockInBook(id, { quantity, stockCampus = '', note = '' }) {
     const current = await this.getBookById(id)
     const added = Number(quantity) || 0
     const newTotal = (Number(current.totalCopies ?? current.totalQuantity) || 0) + added
     const newAvailable = (Number(current.availableCopies ?? current.availableQuantity) || 0) + added
-    return this.updateBook(id, {
+    const payload = {
       ...current,
       totalCopies: newTotal,
       availableCopies: newAvailable,
+      stockCampus: stockCampus || undefined,
       note
-    })
+    }
+    // Bỏ qua các trường csXQuantity cũ để Backend tự cộng dồn đúng vào stockCampus (hoặc chia đều) và sinh thêm book_copies
+    delete payload.cs1Quantity
+    delete payload.cs2Quantity
+    delete payload.cs3Quantity
+    return this.updateBook(id, payload)
   },
 
   /*

@@ -2,6 +2,7 @@ package com.library.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.library.enums.BookCondition;
 import com.library.enums.BorrowDetailStatus;
 import jakarta.persistence.*;
@@ -21,6 +22,7 @@ import java.util.List;
 @Table(name = "borrow_details", indexes = {
     @Index(name = "idx_borrow_detail_order", columnList = "borrow_order_id"),
     @Index(name = "idx_borrow_detail_book", columnList = "book_id"),
+    @Index(name = "idx_borrow_detail_book_copy", columnList = "book_copy_id"),
     @Index(name = "idx_borrow_detail_status", columnList = "status"),
     @Index(name = "idx_borrow_detail_due_date", columnList = "due_date")
 })
@@ -46,6 +48,11 @@ public class BorrowDetail {
     @JoinColumn(name = "book_id", nullable = false)
     @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private Book book;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "book_copy_id")
+    @JsonIgnore
+    private BookCopy bookCopy;
 
     @Column(name = "due_date")
     private LocalDate dueDate;
@@ -110,6 +117,30 @@ public class BorrowDetail {
     @Transient
     public List<BookCondition> getBorrowConditionList() {
         return BookCondition.parseStorageString(this.borrowConditions, this.getBorrowCondition());
+    }
+
+    @Transient
+    @JsonProperty("bookCopyId")
+    public Long getBookCopyId() {
+        return this.bookCopy != null ? this.bookCopy.getId() : null;
+    }
+
+    @Transient
+    @JsonProperty("copyCode")
+    public String getCopyCode() {
+        return this.bookCopy != null ? this.bookCopy.getCopyCode() : null;
+    }
+
+    @Transient
+    @JsonProperty("copyNumber")
+    public Integer getCopyNumber() {
+        return this.bookCopy != null ? this.bookCopy.getCopyNumber() : null;
+    }
+
+    @Transient
+    @JsonProperty("copyCampus")
+    public String getCopyCampus() {
+        return this.bookCopy != null ? this.bookCopy.getCampus() : null;
     }
 
     public boolean isOverdueByDate(LocalDate today) {

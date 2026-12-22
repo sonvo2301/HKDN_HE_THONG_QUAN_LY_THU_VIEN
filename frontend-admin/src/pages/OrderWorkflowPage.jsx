@@ -25,6 +25,8 @@ import {
   XCircle
 } from 'lucide-react'
 import orderApi from '../services/orderApi'
+import bookCopyApi from '../services/bookCopyApi'
+import socketClient from '../services/socketClient'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
 import {
   getBookConditionMeta,
@@ -117,6 +119,10 @@ export default function OrderWorkflowPage() {
   const stageSectionRefs = useRef({})
   const highlightTimerRef = useRef(null)
   const lastScanTriggerRef = useRef(null)
+  const selectedOrderRef = useRef(null)
+  selectedOrderRef.current = selectedOrder
+  const borrowConditionsRef = useRef([])
+  borrowConditionsRef.current = borrowConditions
 
   function scrollToStage(stageId) {
     const el = stageSectionRefs.current[stageId]
@@ -295,27 +301,181 @@ export default function OrderWorkflowPage() {
   function openOrderDetail(order) {
     setSelectedOrder(order)
     const items = order?.items || order?.books || []
+    const isHandoverStage = order?.status === 'READY_FOR_PICKUP'
     setBorrowConditions(
       items.map((item) => {
-        const conds = normalizeBorrowConditions(
-          Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
-            ? item.borrowConditions
-            : [item.borrowCondition || 'NORMAL']
-        )
+        const hasAssignedCopy = Boolean(item.bookCopyId)
+        const conds = hasAssignedCopy || !isHandoverStage
+          ? normalizeBorrowConditions(
+              Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
+                ? item.borrowConditions
+                : [item.borrowCondition || 'NORMAL']
+            )
+          : []
         return {
           borrowDetailId: item.borrowDetailId,
+          bookId: item.bookId || item.id,
           title: item.title,
           author: item.author,
           code: item.code,
           shelfLocation: item.shelfLocation,
           quantity: item.quantity || 1,
+          bookCopyId: item.bookCopyId || null,
+          copyCodeInput: item.copyCode || '',
+          copyNumber: item.copyNumber || null,
+          copyVerified: hasAssignedCopy,
+          copyError: '',
+          lookingUpCopy: false,
           borrowConditions: conds,
-          borrowCondition: getHighestSeverityCondition(conds),
-          borrowConditionNote: item.borrowConditionNote || ''
+          borrowCondition: conds.length > 0 ? getHighestSeverityCondition(conds) : null,
+          borrowConditionNote: hasAssignedCopy || !isHandoverStage ? (item.borrowConditionNote || '') : ''
         }
       })
     )
   }
+
+  async function verifyCopyCodeForRow(borrowDetailId, rawCode) {
+    const order = selectedOrderRef.current
+    if (!order || order.status !== 'READY_FOR_PICKUP') return
+    const clean = String(rawCode || '').trim().toUpperCase()
+    if (!clean) {
+      setBorrowConditions((prev) =>
+        prev.map((row) =>
+          row.borrowDetailId === borrowDetailId
+            ? {
+                ...row,
+                copyCodeInput: '',
+                bookCopyId: null,
+                copyNumber: null,
+                copyVerified: false,
+                copyError: '',
+                lookingUpCopy: false,
+                borrowConditions: [],
+                borrowCondition: null,
+                borrowConditionNote: ''
+              }
+            : row
+        )
+      )
+      return
+    }
+
+    const currentRows = borrowConditionsRef.current
+    const targetRow = currentRows.find((r) => r.borrowDetailId === borrowDetailId)
+    if (!targetRow) return
+
+    setBorrowConditions((prev) =>
+      prev.map((row) =>
+        row.borrowDetailId === borrowDetailId
+          ? { ...row, copyCodeInput: clean, lookingUpCopy: true, copyError: '' }
+          : row
+      )
+    )
+
+    try {
+      const copy = await bookCopyApi.lookup(clean)
+      const orderCampus = order.pickupCampus || 'CS1'
+
+      if (Number(copy.bookId) !== Number(targetRow.bookId)) {
+        throw new Error(`Bản sao ${copy.copyCode} thuộc đầu sách "${copy.bookTitle}", không khớp dòng này`)
+      }
+      if (String(copy.campus || '').toUpperCase() !== String(orderCampus).toUpperCase()) {
+        throw new Error(`Sai cơ sở! Bản sao thuộc ${copy.campus}, đơn mượn ở ${orderCampus}`)
+      }
+      if (copy.status !== 'AVAILABLE') {
+        throw new Error(
+          `Bản sao ${copy.copyCode} đang ở trạng thái ${copy.status === 'BORROWED' ? 'Đang mượn' : 'Báo mất'}`
+        )
+      }
+      const duplicateRow = borrowConditionsRef.current.find(
+        (r) => r.borrowDetailId !== borrowDetailId && r.bookCopyId && Number(r.bookCopyId) === Number(copy.id)
+      )
+      if (duplicateRow) {
+        throw new Error(`Mã bản sao ${copy.copyCode} đã được gắn cho một dòng khác trong đơn`)
+      }
+
+      const savedConds = normalizeBorrowConditions(
+        Array.isArray(copy.currentConditions) && copy.currentConditions.length > 0
+          ? copy.currentConditions
+          : [copy.currentCondition || 'NORMAL']
+      )
+      setBorrowConditions((prev) =>
+        prev.map((row) =>
+          row.borrowDetailId === borrowDetailId
+            ? {
+                ...row,
+                copyCodeInput: copy.copyCode,
+                bookCopyId: copy.id,
+                copyNumber: copy.copyNumber,
+                copyVerified: true,
+                copyError: '',
+                lookingUpCopy: false,
+                borrowConditions: savedConds,
+                borrowCondition: getHighestSeverityCondition(savedConds),
+                borrowConditionNote: copy.conditionNote || ''
+              }
+            : row
+        )
+      )
+      showToast(`Đã nhận Bản #${copy.copyNumber} (${copy.copyCode}) và tự nạp tình trạng đã lưu`)
+    } catch (err) {
+      const msg = err.message || 'Mã bản sao không hợp lệ'
+      setBorrowConditions((prev) =>
+        prev.map((row) =>
+          row.borrowDetailId === borrowDetailId
+            ? {
+                ...row,
+                bookCopyId: null,
+                copyNumber: null,
+                copyVerified: false,
+                copyError: msg,
+                lookingUpCopy: false,
+                borrowConditions: [],
+                borrowCondition: null,
+                borrowConditionNote: ''
+              }
+            : row
+        )
+      )
+      showToast(msg, 'error')
+    }
+  }
+
+  /* Lang nghe quet QR ban sao sach (/topic/book-copy-scan) khi dang mo modal Ban giao */
+  useEffect(() => {
+    const unsub = socketClient.subscribe('/topic/book-copy-scan', async (event) => {
+      const order = selectedOrderRef.current
+      if (!order || order.status !== 'READY_FOR_PICKUP' || !event?.copyCode) return
+      const clean = String(event.copyCode).trim().toUpperCase()
+      if (!clean) return
+
+      try {
+        const copy = await bookCopyApi.lookup(clean)
+        const rows = borrowConditionsRef.current
+        const alreadyAssigned = rows.find((r) => r.bookCopyId && Number(r.bookCopyId) === Number(copy.id))
+        if (alreadyAssigned) {
+          showToast(`Bản sao ${copy.copyCode} đã được quét trong đơn này rồi`, 'error')
+          return
+        }
+        const matchRow = rows.find(
+          (r) => Number(r.bookId) === Number(copy.bookId) && !r.copyVerified
+        )
+        if (!matchRow) {
+          const sameBookAny = rows.find((r) => Number(r.bookId) === Number(copy.bookId))
+          if (sameBookAny) {
+            showToast(`Đầu sách "${copy.bookTitle}" trong đơn này đã đủ mã bản sao`, 'error')
+          } else {
+            showToast(`Bản sao ${copy.copyCode} ("${copy.bookTitle}") không nằm trong đơn mượn hiện tại`, 'error')
+          }
+          return
+        }
+        await verifyCopyCodeForRow(matchRow.borrowDetailId, copy.copyCode)
+      } catch (err) {
+        showToast(err.message || `Không nhận diện được mã bản sao ${clean}`, 'error')
+      }
+    })
+    return () => unsub?.()
+  }, [])
 
   function updateBorrowConditionItem(borrowDetailId, field, value) {
     setBorrowConditions((prev) =>
@@ -394,6 +554,8 @@ export default function OrderWorkflowPage() {
             const normalized = normalizeBorrowConditions(item.borrowConditions || [item.borrowCondition])
             return {
               borrowDetailId: item.borrowDetailId,
+              bookCopyId: item.bookCopyId || null,
+              copyCode: item.copyCodeInput || item.copyCode || null,
               borrowCondition: getHighestSeverityCondition(normalized),
               borrowConditions: normalized,
               borrowConditionNote: item.borrowConditionNote || ''
@@ -407,21 +569,33 @@ export default function OrderWorkflowPage() {
       if (selectedOrder && selectedOrder.id === order.id) {
         const updatedItems = (selectedOrder.items || selectedOrder.books || []).map((item) => {
           const cond = payloadConditions?.find((c) => c.borrowDetailId === item.borrowDetailId)
+          const srcRow = Array.isArray(conditionItems)
+            ? conditionItems.find((r) => r.borrowDetailId === item.borrowDetailId)
+            : null
           return cond
             ? {
                 ...item,
+                bookCopyId: cond.bookCopyId ?? item.bookCopyId,
+                copyCode: cond.copyCode || item.copyCode,
+                copyNumber: srcRow?.copyNumber ?? item.copyNumber,
                 borrowCondition: cond.borrowCondition,
+                borrowConditions: cond.borrowConditions,
                 borrowConditionNote: cond.borrowConditionNote
               }
             : item
         })
-        setSelectedOrder({
+        const nextOrder = {
           ...selectedOrder,
           status: newStatus,
           statusLabel: actionName,
           items: updatedItems,
           books: updatedItems
-        })
+        }
+        if (newStatus === 'READY_FOR_PICKUP') {
+          openOrderDetail(nextOrder)
+        } else {
+          setSelectedOrder(nextOrder)
+        }
       }
     } catch (err) {
       alert('Lỗi cập nhật trạng thái đơn: ' + err.message)
@@ -1424,29 +1598,28 @@ export default function OrderWorkflowPage() {
                 {(selectedOrder.items || selectedOrder.books)?.length || 0})
               </div>
 
-              {['NEW', 'PENDING', 'PROCESSING', 'READY_FOR_PICKUP'].includes(selectedOrder.status) ? (
+              {['NEW', 'PENDING', 'PROCESSING'].includes(selectedOrder.status) ? (
                 <>
                   <div
                     style={{
                       padding: '9px 12px',
                       marginBottom: '10px',
                       borderRadius: '8px',
-                      background: '#eff6ff',
-                      border: '1px solid #bfdbfe',
+                      background: '#fffbeb',
+                      border: '1px solid #fde68a',
                       fontSize: '11.5px',
-                      color: '#1e40af'
+                      color: '#92400e'
                     }}
                   >
-                    Xác nhận tình trạng ban đầu của từng cuốn sách trước khi bàn giao để làm cơ sở đối chiếu khi sinh viên trả sách.
+                    Đơn đang ở trạng thái <strong>Chờ soạn sách</strong>. Thủ thư chỉ cần gom đúng đầu sách theo vị trí kệ rồi bấm <strong>Xác nhận đã soạn xong</strong>. Việc quét mã bản sao và kiểm tra tình trạng sẽ thực hiện ở bước Bàn giao.
                   </div>
                   <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
                     <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}>
                       <thead style={{ background: '#f8fafc' }}>
                         <tr>
-                          <th style={{ width: '36%', padding: '8px 12px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
-                          <th style={{ width: '11%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>VỊ TRÍ KỆ</th>
-                          <th style={{ width: '27%', padding: '8px 8px', textAlign: 'left' }}>TÌNH TRẠNG LÚC MƯỢN</th>
-                          <th style={{ width: '26%', padding: '8px 10px', textAlign: 'left' }}>GHI CHÚ BAN ĐẦU</th>
+                          <th style={{ width: '60%', padding: '8px 12px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
+                          <th style={{ width: '24%', padding: '8px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>MÃ TÀI LIỆU</th>
+                          <th style={{ width: '16%', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>VỊ TRÍ KỆ</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1455,8 +1628,11 @@ export default function OrderWorkflowPage() {
                             <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
                               <strong>{item.title}</strong>
                               <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                {item.code}{item.author ? ` · ${item.author}` : ''}
+                                {item.author || 'Chưa cập nhật tác giả'}
                               </div>
+                            </td>
+                            <td style={{ padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap' }}>
+                              {item.code}
                             </td>
                             <td style={{ padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                               <span
@@ -1472,26 +1648,181 @@ export default function OrderWorkflowPage() {
                                 <MapPin size={12} /> {item.shelfLocation}
                               </span>
                             </td>
-                            <td style={{ padding: '8px 8px' }}>
-                              <ReturnConditionMultiSelect
-                                mode="borrow"
-                                selectedConditions={item.borrowConditions}
-                                onChange={(nextConds) =>
-                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowConditions', nextConds)
-                                }
-                              />
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : selectedOrder.status === 'READY_FOR_PICKUP' ? (
+                <>
+                  <div
+                    style={{
+                      padding: '9px 12px',
+                      marginBottom: '10px',
+                      borderRadius: '8px',
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      fontSize: '11.5px',
+                      color: '#1e40af'
+                    }}
+                  >
+                    Quét mã QR dán trên từng cuốn sách (hoặc tự nhập mã bản sao vào ô <strong>Mã bản sao</strong> nếu QR không hoạt động). Sau khi nhận mã hợp lệ, hệ thống tự động hiển thị tình trạng đã lưu của bản sao đó; nếu thực tế khác bạn có thể chọn lại trước khi xác nhận bàn giao.
+                  </div>
+                  <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                    <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}>
+                      <thead style={{ background: '#f8fafc' }}>
+                        <tr>
+                          <th style={{ width: '27%', padding: '8px 10px', textAlign: 'left' }}>TÊN ĐẦU SÁCH</th>
+                          <th style={{ width: '21%', padding: '8px 8px', textAlign: 'left' }}>MÃ BẢN SAO</th>
+                          <th style={{ width: '9%', padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>KỆ</th>
+                          <th style={{ width: '23%', padding: '8px 8px', textAlign: 'left' }}>TÌNH TRẠNG LÚC MƯỢN</th>
+                          <th style={{ width: '20%', padding: '8px 8px', textAlign: 'left' }}>GHI CHÚ BAN ĐẦU</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {borrowConditions.map((item, idx) => (
+                          <tr key={item.borrowDetailId || idx} style={{ borderTop: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '8px 10px', wordBreak: 'break-word' }}>
+                              <strong>{item.title}</strong>
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                {item.code}{item.author ? ` · ${item.author}` : ''}
+                              </div>
                             </td>
-                            <td style={{ padding: '8px 10px' }}>
+                            <td style={{ padding: '8px 8px' }}>
                               <input
                                 type="text"
                                 className="date-input"
-                                style={{ width: '100%', padding: '6px 8px', fontSize: '11px', boxSizing: 'border-box' }}
-                                placeholder="Ví dụ: Bìa hơi quăn góc..."
-                                value={item.borrowConditionNote}
-                                onChange={(e) =>
-                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowConditionNote', e.target.value)
-                                }
+                                style={{
+                                  width: '100%',
+                                  padding: '6px 8px',
+                                  fontSize: '11.5px',
+                                  fontFamily: 'monospace',
+                                  boxSizing: 'border-box',
+                                  borderColor: item.copyError
+                                    ? '#dc2626'
+                                    : item.copyVerified
+                                      ? '#16a34a'
+                                      : undefined,
+                                  background: item.copyVerified ? '#f0fdf4' : '#ffffff'
+                                }}
+                                placeholder="Quét QR hoặc nhập mã..."
+                                value={item.copyCodeInput || ''}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                  setBorrowConditions((prev) =>
+                                    prev.map((row) =>
+                                      row.borrowDetailId === item.borrowDetailId
+                                        ? {
+                                            ...row,
+                                            copyCodeInput: val,
+                                            copyVerified: false,
+                                            bookCopyId: null,
+                                            copyNumber: null,
+                                            copyError: '',
+                                            borrowConditions: [],
+                                            borrowCondition: null,
+                                            borrowConditionNote: ''
+                                          }
+                                        : row
+                                    )
+                                  )
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    verifyCopyCodeForRow(item.borrowDetailId, e.currentTarget.value)
+                                  }
+                                }}
+                                onBlur={(e) => {
+                                  const val = e.currentTarget.value.trim()
+                                  if (val && !item.copyVerified) {
+                                    verifyCopyCodeForRow(item.borrowDetailId, val)
+                                  } else if (!val) {
+                                    verifyCopyCodeForRow(item.borrowDetailId, '')
+                                  }
+                                }}
                               />
+                              {item.lookingUpCopy && (
+                                <div style={{ fontSize: '10.5px', color: '#2563eb', marginTop: '3px' }}>
+                                  Đang kiểm tra bản sao...
+                                </div>
+                              )}
+                              {item.copyVerified && item.copyNumber != null && (
+                                <div style={{ fontSize: '10.5px', color: '#15803d', fontWeight: 600, marginTop: '3px' }}>
+                                  ✓ Bản #{item.copyNumber} hợp lệ
+                                </div>
+                              )}
+                              {item.copyError && (
+                                <div style={{ fontSize: '10.5px', color: '#dc2626', marginTop: '3px', lineHeight: 1.35 }}>
+                                  {item.copyError}
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '3px',
+                                  color: '#1d4ed8',
+                                  fontWeight: 600
+                                }}
+                              >
+                                <MapPin size={12} /> {item.shelfLocation}
+                              </span>
+                            </td>
+                            <td style={{ padding: '8px 8px' }}>
+                              {item.copyVerified ? (
+                                <ReturnConditionMultiSelect
+                                  mode="borrow"
+                                  selectedConditions={item.borrowConditions}
+                                  onChange={(nextConds) =>
+                                    updateBorrowConditionItem(item.borrowDetailId, 'borrowConditions', nextConds)
+                                  }
+                                />
+                              ) : (
+                                <div
+                                  style={{
+                                    padding: '6px 8px',
+                                    borderRadius: '6px',
+                                    border: '1px dashed #cbd5e1',
+                                    background: '#f8fafc',
+                                    fontSize: '11px',
+                                    color: '#94a3b8'
+                                  }}
+                                >
+                                  Chờ quét / nhập mã bản sao...
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: '8px 8px' }}>
+                              {item.copyVerified ? (
+                                <input
+                                  type="text"
+                                  className="date-input"
+                                  style={{ width: '100%', padding: '6px 8px', fontSize: '11px', boxSizing: 'border-box' }}
+                                  placeholder="Ví dụ: Bìa hơi quăn góc..."
+                                  value={item.borrowConditionNote}
+                                  onChange={(e) =>
+                                    updateBorrowConditionItem(item.borrowDetailId, 'borrowConditionNote', e.target.value)
+                                  }
+                                />
+                              ) : (
+                                <div
+                                  style={{
+                                    padding: '6px 8px',
+                                    borderRadius: '6px',
+                                    border: '1px dashed #cbd5e1',
+                                    background: '#f8fafc',
+                                    fontSize: '11px',
+                                    color: '#94a3b8'
+                                  }}
+                                >
+                                  —
+                                </div>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -1559,6 +1890,24 @@ export default function OrderWorkflowPage() {
                             <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
                               <strong>{item.title}</strong>
                               <div style={{ fontSize: '11px', color: '#64748b' }}>{item.author}</div>
+                              {item.copyCode && (
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    marginTop: '3px',
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    background: '#eff6ff',
+                                    color: '#1d4ed8',
+                                    border: '1px solid #bfdbfe',
+                                    fontSize: '10.5px',
+                                    fontFamily: 'monospace',
+                                    fontWeight: 700
+                                  }}
+                                >
+                                  Bản #{item.copyNumber ?? '?'} · {item.copyCode}
+                                </span>
+                              )}
                             </td>
                             <td style={{ padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap' }}>{item.code}</td>
                             <td style={{ padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
@@ -1660,23 +2009,12 @@ export default function OrderWorkflowPage() {
                 Đóng
               </button>
 
-              {['NEW', 'PENDING', 'PROCESSING', 'READY_FOR_PICKUP'].includes(selectedOrder.status) && (
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={savingConditions}
-                  onClick={handleSaveBorrowConditions}
-                >
-                  {savingConditions ? 'Đang lưu...' : 'Lưu tình trạng'}
-                </button>
-              )}
-
               {(selectedOrder.status === 'NEW' || selectedOrder.status === 'PENDING') && (
                 <button
                   type="button"
                   className="button button--primary"
                   onClick={() =>
-                    handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng lấy sách', borrowConditions)
+                    handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng lấy sách')
                   }
                 >
                   Xác nhận đã soạn xong
@@ -1687,17 +2025,36 @@ export default function OrderWorkflowPage() {
                 <button
                   type="button"
                   className="button button--primary"
-                  onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng', borrowConditions)}
+                  onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP', 'Sẵn sàng lấy sách')}
                 >
                   Xác nhận gom xong (Sẵn sàng)
                 </button>
               )}
 
-              {['NEW', 'PENDING', 'PROCESSING', 'READY_FOR_PICKUP'].includes(selectedOrder.status) && (
+              {selectedOrder.status === 'READY_FOR_PICKUP' && (
                 <button
                   type="button"
                   className="button button--primary"
-                  style={{ background: '#16a34a', borderColor: '#16a34a' }}
+                  disabled={borrowConditions.length === 0 || borrowConditions.some((row) => !row.copyVerified)}
+                  style={{
+                    background:
+                      borrowConditions.length > 0 && borrowConditions.every((row) => row.copyVerified)
+                        ? '#16a34a'
+                        : '#94a3b8',
+                    borderColor:
+                      borrowConditions.length > 0 && borrowConditions.every((row) => row.copyVerified)
+                        ? '#16a34a'
+                        : '#94a3b8',
+                    cursor:
+                      borrowConditions.length > 0 && borrowConditions.every((row) => row.copyVerified)
+                        ? 'pointer'
+                        : 'not-allowed'
+                  }}
+                  title={
+                    borrowConditions.some((row) => !row.copyVerified)
+                      ? 'Vui lòng quét hoặc nhập đủ mã bản sao hợp lệ cho tất cả sách trong đơn'
+                      : 'Xác nhận bàn giao sách và lưu tình trạng bản sao'
+                  }
                   onClick={() => handleAdvanceStatus(selectedOrder, 'BORROWED', 'Đang mượn', borrowConditions)}
                 >
                   Xác nhận bàn giao sách

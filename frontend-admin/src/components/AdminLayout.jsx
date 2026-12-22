@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import Sidebar from './Sidebar'
 import { useGlobalQrScanner } from '../hooks/useGlobalQrScanner'
+import socketClient from '../services/socketClient'
 import {
   appendScanStationHistory,
   getStoredStationCampus,
@@ -21,6 +22,7 @@ const pageTitles = {
   '/inventory': 'Quản lý kho sách',
   '/orders': 'Quản lý đơn mượn',
   '/returns': 'Quản lý đơn trả',
+  '/desk-renewal': 'Gia hạn trực tiếp tại quầy',
   '/scan-station': 'Trạm quét tại quầy',
   '/fines': 'Quản lý tiền phạt',
   '/users': 'Quản lý người dùng',
@@ -99,6 +101,47 @@ export default function AdminLayout() {
       openOrderId: parsed.type === 'BORROW_ORDER' ? (parsed.orderId || null) : null,
       openTicketCode: parsed.type === 'RETURN_TICKET' ? (parsed.code || null) : null,
       scanNonce: Date.now() + Math.random(),
+    }
+
+    if (parsed.type === 'BOOK_COPY') {
+      appendScanStationHistory({
+        code: displayCode,
+        type: 'BOOK_COPY',
+        label: 'Quét mã bản sao sách',
+        student: formatScanSourceLabel(source),
+        source: formatScanSourceLabel(source),
+        campus: stationCampus,
+        status: 'SUCCESS',
+      })
+      const nonce = Date.now() + Math.random()
+      socketClient.publishLocal('/topic/book-copy-scan', {
+        copyCode: displayCode,
+        raw: parsed.raw,
+        source,
+        nonce,
+      })
+      showGlobalScanToast(`Đã quét bản sao sách ${displayCode}`)
+      return
+    }
+
+    if (parsed.type === 'STUDENT_CARD') {
+      appendScanStationHistory({
+        code: displayCode,
+        type: 'STUDENT_CARD',
+        label: 'Quét mã QR sinh viên',
+        student: `MSSV: ${displayCode}`,
+        source: formatScanSourceLabel(source),
+        campus: stationCampus,
+        status: 'SUCCESS',
+      })
+      showGlobalScanToast(`Đã quét QR sinh viên ${displayCode} — Đang mở Gia hạn tại quầy...`)
+      navigate('/desk-renewal', {
+        state: {
+          scannedStudentCode: displayCode,
+          scanNonce: Date.now() + Math.random(),
+        },
+      })
+      return
     }
 
     if (parsed.type === 'RETURN_TICKET') {
