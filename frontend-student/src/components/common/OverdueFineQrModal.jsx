@@ -186,7 +186,7 @@ export default function OverdueFineQrModal({
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center text-slate-500 gap-3">
               <Loader2 className="w-8 h-8 animate-spin text-[#00666B]" />
-              <span className="text-xs font-bold">Đang khởi tạo mã VietQR Techcombank...</span>
+              <span className="text-xs font-bold">Đang khởi tạo mã VietQR MB Bank...</span>
             </div>
           ) : errorMsg && !session ? (
             <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 space-y-3">
@@ -299,7 +299,7 @@ export default function OverdueFineQrModal({
                 <div className="space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <strong className="text-sm text-slate-900">
-                      {session.bankName || 'Techcombank'} · VietQR
+                      {session.bankName || 'MB Bank'} · VietQR
                     </strong>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -309,7 +309,7 @@ export default function OverdueFineQrModal({
 
                   <div className="p-3 rounded-xl bg-white border border-slate-200 grid grid-cols-[95px_1fr] gap-y-2 gap-x-2 items-center">
                     <span className="text-slate-500">Ngân hàng:</span>
-                    <strong className="text-slate-900">{session.bankName || 'Techcombank'}</strong>
+                    <strong className="text-slate-900">{session.bankName || 'MB Bank'}</strong>
 
                     <span className="text-slate-500">Số tài khoản:</span>
                     <div className="flex items-center gap-2">

@@ -78,7 +78,9 @@ export function useGlobalQrScanner({ onQrDetected }) {
           if (
             norm.startsWith('BORROW|') ||
             norm.startsWith('RETURN|') ||
-            norm.startsWith('RETURN_TICKET|')
+            norm.startsWith('RETURN_TICKET|') ||
+            norm.startsWith('STU|') ||
+            norm.startsWith('STUDENT|')
           ) {
             const parsed = parseAdminQrScan(val)
             if (parsed) {

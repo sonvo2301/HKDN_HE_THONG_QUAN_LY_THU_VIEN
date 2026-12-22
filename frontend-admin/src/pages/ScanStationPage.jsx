@@ -263,27 +263,17 @@ export default function ScanStationPage() {
     })
   }
 
-  /* Xac nhan ban giao sach cho sinh vien tai quay (< 30 giay) */
+  /* Dieu huong sang Luong don muon de quet QR ban sao va xac nhan ban giao */
   async function handleConfirmHandover() {
     if (!pendingHandoverOrder) return
-    setHandoverSubmitting(true)
-    try {
-      const conditionItems = (pendingHandoverOrder.books || [])
-        .filter((b) => b.borrowDetailId)
-        .map((b) => ({
-          borrowDetailId: b.borrowDetailId,
-          borrowCondition: b.borrowCondition || 'NORMAL',
-          borrowConditionNote: b.borrowConditionNote || ''
-        }))
-      const res = await scanApi.handoverBorrowOrder(pendingHandoverOrder.orderCode, conditionItems)
-      setHandoverSuccess(res)
-      showToast(`Bàn giao thành công đơn ${pendingHandoverOrder.orderCode}!`, 'success')
-      setPendingHandoverOrder(null)
-    } catch (err) {
-      showToast(`Lỗi bàn giao: ${err.message}`, 'error')
-    } finally {
-      setHandoverSubmitting(false)
-    }
+    const code = pendingHandoverOrder.orderCode || pendingHandoverOrder.id
+    setPendingHandoverOrder(null)
+    navigate('/orders', {
+      state: {
+        openOrderCode: code,
+        scanNonce: Date.now() + Math.random()
+      }
+    })
   }
 
   return (

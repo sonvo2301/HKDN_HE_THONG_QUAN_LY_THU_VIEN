@@ -40,6 +40,7 @@ public class DashboardService {
     private final ReturnTicketRepository returnTicketRepository;
     private final FineRepository fineRepository;
     private final PasswordEncoder passwordEncoder;
+    private final BookCopyService bookCopyService;
 
     // ==================== 1. DASHBOARD OVERVIEW & ANALYTICS ====================
 
@@ -202,6 +203,11 @@ public class DashboardService {
 
     @Transactional
     public Map<String, Object> createInventoryBook(InventoryBookRequest request) {
+        return createInventoryBook(request, null);
+    }
+
+    @Transactional
+    public Map<String, Object> createInventoryBook(InventoryBookRequest request, User currentUser) {
         if (request.getTitle() == null || request.getTitle().isBlank()) {
             throw new BadRequestException("Tên đầu sách không được để trống");
         }
@@ -227,6 +233,17 @@ public class DashboardService {
                 ? request.getDocumentType().trim()
                 : "Giáo trình chính";
 
+        int c1 = request.getCs1Quantity() != null ? Math.max(0, request.getCs1Quantity()) : 0;
+        int c2 = request.getCs2Quantity() != null ? Math.max(0, request.getCs2Quantity()) : 0;
+        int c3 = request.getCs3Quantity() != null ? Math.max(0, request.getCs3Quantity()) : 0;
+
+        String requestedCampus = resolveRequestedStockCampus(request.getStockCampus(), currentUser);
+        if (c1 == 0 && c2 == 0 && c3 == 0 && available > 0 && requestedCampus != null) {
+            if ("CS1".equals(requestedCampus)) c1 = available;
+            else if ("CS2".equals(requestedCampus)) c2 = available;
+            else if ("CS3".equals(requestedCampus)) c3 = available;
+        }
+
         Book book = Book.builder()
                 .title(request.getTitle().trim())
                 .author(request.getAuthor() != null && !request.getAuthor().isBlank() ? request.getAuthor().trim() : "Chưa rõ")
@@ -240,20 +257,31 @@ public class DashboardService {
                 .coverImage(request.getCoverImage())
                 .totalQuantity(total)
                 .availableQuantity(available)
-                .cs1Quantity(request.getCs1Quantity() != null ? Math.max(0, request.getCs1Quantity()) : 0)
-                .cs2Quantity(request.getCs2Quantity() != null ? Math.max(0, request.getCs2Quantity()) : 0)
-                .cs3Quantity(request.getCs3Quantity() != null ? Math.max(0, request.getCs3Quantity()) : 0)
+                .cs1Quantity(c1)
+                .cs2Quantity(c2)
+                .cs3Quantity(c3)
                 .build();
 
         BookService.syncCampusQuantities(book, available);
         Book saved = bookRepository.save(book);
+        bookCopyService.ensureCopiesForNewBook(saved);
         return toInventoryDto(saved);
     }
 
     @Transactional
     public Map<String, Object> updateInventoryBook(Long id, InventoryBookRequest request) {
+        return updateInventoryBook(id, request, null);
+    }
+
+    @Transactional
+    public Map<String, Object> updateInventoryBook(Long id, InventoryBookRequest request, User currentUser) {
         Book book = bookRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Sách", "id", id));
+
+        int oldTotal = book.getTotalQuantity() != null ? book.getTotalQuantity() : 0;
+        int oldCs1 = book.getCampusQuantity("CS1");
+        int oldCs2 = book.getCampusQuantity("CS2");
+        int oldCs3 = book.getCampusQuantity("CS3");
 
         if (request.getTitle() != null && !request.getTitle().isBlank()) {
             book.setTitle(request.getTitle().trim());
@@ -279,15 +307,83 @@ public class DashboardService {
         if (request.getAvailableCopies() != null || request.getAvailableQuantity() != null) {
             book.setAvailableQuantity(request.getAvailableCopies() != null ? request.getAvailableCopies() : request.getAvailableQuantity());
         }
-        if (request.getCs1Quantity() != null) book.setCs1Quantity(Math.max(0, request.getCs1Quantity()));
-        if (request.getCs2Quantity() != null) book.setCs2Quantity(Math.max(0, request.getCs2Quantity()));
-        if (request.getCs3Quantity() != null) book.setCs3Quantity(Math.max(0, request.getCs3Quantity()));
+
+        boolean explicitCampusQty = request.getCs1Quantity() != null
+                || request.getCs2Quantity() != null
+                || request.getCs3Quantity() != null;
+
+        if (explicitCampusQty) {
+            if (request.getCs1Quantity() != null) book.setCs1Quantity(Math.max(0, request.getCs1Quantity()));
+            if (request.getCs2Quantity() != null) book.setCs2Quantity(Math.max(0, request.getCs2Quantity()));
+            if (request.getCs3Quantity() != null) book.setCs3Quantity(Math.max(0, request.getCs3Quantity()));
+        } else {
+            int newTotal = book.getTotalQuantity() != null ? book.getTotalQuantity() : oldTotal;
+            int totalDelta = newTotal - oldTotal;
+            if (totalDelta > 0) {
+                String targetCampus = resolveRequestedStockCampus(request.getStockCampus(), currentUser);
+                if (targetCampus != null) {
+                    book.setCampusQuantity(targetCampus, book.getCampusQuantity(targetCampus) + totalDelta);
+                } else {
+                    int base = totalDelta / 3;
+                    int rem = totalDelta % 3;
+                    book.setCs1Quantity(oldCs1 + base + (rem >= 1 ? 1 : 0));
+                    book.setCs2Quantity(oldCs2 + base + (rem >= 2 ? 1 : 0));
+                    book.setCs3Quantity(oldCs3 + base);
+                }
+            } else if (totalDelta < 0) {
+                int toRemove = Math.abs(totalDelta);
+                String targetCampus = resolveRequestedStockCampus(request.getStockCampus(), currentUser);
+                if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN && targetCampus != null) {
+                    int ownQty = book.getCampusQuantity(targetCampus);
+                    if (ownQty < toRemove) {
+                        throw new BadRequestException(String.format(
+                                "Không thể giảm %d bản vì %s hiện chỉ còn %d bản khả dụng",
+                                toRemove, CampusCode.getLabel(targetCampus), ownQty
+                        ));
+                    }
+                    book.setCampusQuantity(targetCampus, ownQty - toRemove);
+                } else if (targetCampus != null && book.getCampusQuantity(targetCampus) >= toRemove) {
+                    book.setCampusQuantity(targetCampus, book.getCampusQuantity(targetCampus) - toRemove);
+                } else {
+                    int c1 = oldCs1;
+                    int c2 = oldCs2;
+                    int c3 = oldCs3;
+                    while (toRemove > 0 && (c1 > 0 || c2 > 0 || c3 > 0)) {
+                        if (c1 >= c2 && c1 >= c3 && c1 > 0) c1--;
+                        else if (c2 >= c3 && c2 > 0) c2--;
+                        else if (c3 > 0) c3--;
+                        toRemove--;
+                    }
+                    book.setCs1Quantity(c1);
+                    book.setCs2Quantity(c2);
+                    book.setCs3Quantity(c3);
+                }
+            }
+        }
+
         if (book.getAvailableQuantity() > book.getTotalQuantity()) {
             throw new BadRequestException("Số lượng khả dụng không được vượt quá tổng số lượng trong kho");
         }
 
+        int deltaCs1 = book.getCampusQuantity("CS1") - oldCs1;
+        int deltaCs2 = book.getCampusQuantity("CS2") - oldCs2;
+        int deltaCs3 = book.getCampusQuantity("CS3") - oldCs3;
+
         Book saved = bookRepository.save(book);
+        if (deltaCs1 != 0 || deltaCs2 != 0 || deltaCs3 != 0) {
+            bookCopyService.syncCopiesForBookUpdate(saved, deltaCs1, deltaCs2, deltaCs3);
+        }
         return toInventoryDto(saved);
+    }
+
+    private String resolveRequestedStockCampus(String stockCampus, User currentUser) {
+        if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+            return CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+        }
+        if (stockCampus != null && !stockCampus.isBlank() && !"SPLIT".equalsIgnoreCase(stockCampus.trim()) && !"ALL".equalsIgnoreCase(stockCampus.trim())) {
+            return CampusCode.normalize(stockCampus);
+        }
+        return null;
     }
 
     @Transactional
@@ -548,6 +644,7 @@ public class DashboardService {
         private Integer cs1Quantity;
         private Integer cs2Quantity;
         private Integer cs3Quantity;
+        private String stockCampus;
     }
 
     @Data

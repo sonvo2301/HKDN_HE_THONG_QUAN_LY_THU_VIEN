@@ -16,9 +16,12 @@ import {
   Building2,
   Calendar,
   Barcode,
-  Image
+  Image,
+  QrCode
 } from 'lucide-react'
 import adminApi, { resolveShelfByCategory } from '../services/adminApi'
+import BookCopiesModal from '../components/BookCopiesModal'
+import { getLockedLibrarianCampus, isAdminUser } from '../utils/qrScanParser'
 
 /*
   Trang quan ly kho sach thu vien UTH.
@@ -26,6 +29,8 @@ import adminApi, { resolveShelfByCategory } from '../services/adminApi'
   va modal cap nhat so luong nhap kho nhanh cho tung dau sach.
 */
 export default function InventoryManagementPage() {
+  const isAdmin = isAdminUser()
+  const lockedCampus = getLockedLibrarianCampus()
   const [books, setBooks] = useState([])
   const [categories, setCategories] = useState([])
   const [shelves, setShelves] = useState([])
@@ -61,6 +66,7 @@ export default function InventoryManagementPage() {
     totalCopies: 10,
     availableCopies: 10,
     addStockCopies: 0,
+    stockCampus: 'SPLIT',
     condition: 'Mới 100%'
   })
   const [formErrors, setFormErrors] = useState({})
@@ -75,8 +81,12 @@ export default function InventoryManagementPage() {
   const [isStockModalOpen, setIsStockModalOpen] = useState(false)
   const [stockTargetBook, setStockTargetBook] = useState(null)
   const [stockInQuantity, setStockInQuantity] = useState(5)
+  const [stockInCampus, setStockInCampus] = useState(() => lockedCampus || 'CS1')
   const [stockInNote, setStockInNote] = useState('Nhập bổ sung học kỳ mới')
   const [stockInSubmitting, setStockInSubmitting] = useState(false)
+
+  /* Trang thai modal quan ly ban sao & in tem QR */
+  const [copiesModalBook, setCopiesModalBook] = useState(null)
 
   /* Hien thi thong bao phan hoi trong 3 giay */
   function showToast(text, type = 'success') {
@@ -257,26 +267,31 @@ export default function InventoryManagementPage() {
         const payload = {
           ...formData,
           totalCopies: finalTotal,
-          availableCopies: finalAvailable
+          availableCopies: finalAvailable,
+          stockCampus: lockedCampus || formData.stockCampus || 'SPLIT'
         }
         delete payload.addStockCopies
+        delete payload.cs1Quantity
+        delete payload.cs2Quantity
+        delete payload.cs3Quantity
 
         await adminApi.updateBook(editingBook.id, payload)
         showToast(
           extra > 0
-            ? `Đã cập nhật sách và nhập thêm +${extra} bản vào kho thành công!`
+            ? `Đã cập nhật sách và nhập thêm +${extra} bản vào kho (tự sinh mã QR bản sao)!`
             : `Đã cập nhật thông tin đầu sách "${formData.title}" thành công!`
         )
       } else {
         const payload = {
           ...formData,
           totalCopies: Number(formData.totalCopies),
-          availableCopies: Number(formData.availableCopies)
+          availableCopies: Number(formData.availableCopies),
+          stockCampus: lockedCampus || formData.stockCampus || 'SPLIT'
         }
         delete payload.addStockCopies
 
         await adminApi.createBook(payload)
-        showToast(`Đã thêm mới đầu sách "${formData.title}" vào kho thư viện!`)
+        showToast(`Đã thêm mới đầu sách "${formData.title}" và sinh mã QR bản sao thành công!`)
       }
       setIsBookModalOpen(false)
       fetchBooks()
@@ -289,6 +304,7 @@ export default function InventoryManagementPage() {
   function handleOpenStockInModal(book) {
     setStockTargetBook(book)
     setStockInQuantity(5)
+    setStockInCampus(lockedCampus || 'CS1')
     setStockInNote('Nhập bổ sung đợt mới')
     setIsStockModalOpen(true)
   }
@@ -308,10 +324,11 @@ export default function InventoryManagementPage() {
     try {
       await adminApi.stockInBook(stockTargetBook.id, {
         quantity: qty,
+        stockCampus: lockedCampus || stockInCampus,
         note: stockInNote
       })
       showToast(
-        `Đã nhập thêm +${qty} cuốn vào kho cho sách "${stockTargetBook.title}"!`
+        `Đã nhập thêm +${qty} cuốn (tự sinh mã QR bản sao tại ${lockedCampus || stockInCampus}) cho sách "${stockTargetBook.title}"!`
       )
       setIsStockModalOpen(false)
       fetchBooks()
@@ -552,7 +569,18 @@ export default function InventoryManagementPage() {
                           {isAvailable ? 'Còn sách' : 'Hết sách'}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {/* Nut xem ban sao & in tem QR */}
+                        <button
+                          type="button"
+                          className="icon-button"
+                          title="Quản lý bản sao & In tem QR dán sách"
+                          style={{ color: '#2563eb', marginRight: '4px' }}
+                          onClick={() => setCopiesModalBook(book)}
+                        >
+                          <QrCode size={16} />
+                        </button>
+
                         {/* Nut nhap kho nhanh */}
                         <button
                           type="button"
@@ -1150,6 +1178,38 @@ export default function InventoryManagementPage() {
                   </div>
                 </div>
 
+                {/* Chon co so phan bo ban sao khi them moi / dieu chinh ton kho */}
+                <div style={{ marginTop: '12px' }}>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#334155',
+                      marginBottom: '5px'
+                    }}
+                  >
+                    Cơ sở phân bổ bản sao
+                  </label>
+                  {isAdmin ? (
+                    <select
+                      className="date-input"
+                      style={{ width: '100%', boxSizing: 'border-box' }}
+                      value={formData.stockCampus || 'SPLIT'}
+                      onChange={(e) => setFormData({ ...formData, stockCampus: e.target.value })}
+                    >
+                      <option value="SPLIT">Chia đều 3 cơ sở (CS1 / CS2 / CS3)</option>
+                      <option value="CS1">Cơ sở 1 (CS1 · Bình Thạnh)</option>
+                      <option value="CS2">Cơ sở 2 (CS2 · Thủ Đức)</option>
+                      <option value="CS3">Cơ sở 3 (CS3 · Quận 12)</option>
+                    </select>
+                  ) : (
+                    <div style={{ padding: '7px 10px', borderRadius: '6px', background: '#eff6ff', color: '#1d4ed8', fontSize: '12px', fontWeight: 600 }}>
+                      Tự động phân bổ cho cơ sở của bạn: {lockedCampus}
+                    </div>
+                  )}
+                </div>
+
                 {/* Neu dang chinh sua: Co them o nhap them so luong truc tiep */}
                 {editingBook && (
                   <div
@@ -1396,6 +1456,38 @@ export default function InventoryManagementPage() {
                 </div>
               </div>
 
+              {/* Chon co so nhap kho */}
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    color: '#334155',
+                    marginBottom: '6px'
+                  }}
+                >
+                  Cơ sở nhập bản sao mới
+                </label>
+                {isAdmin ? (
+                  <select
+                    className="date-input"
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                    value={stockInCampus}
+                    onChange={(e) => setStockInCampus(e.target.value)}
+                  >
+                    <option value="CS1">Cơ sở 1 (CS1 · Bình Thạnh)</option>
+                    <option value="CS2">Cơ sở 2 (CS2 · Thủ Đức)</option>
+                    <option value="CS3">Cơ sở 3 (CS3 · Quận 12)</option>
+                    <option value="SPLIT">Chia đều cả 3 cơ sở</option>
+                  </select>
+                ) : (
+                  <div style={{ padding: '8px 10px', borderRadius: '6px', background: '#eff6ff', color: '#1d4ed8', fontSize: '12px', fontWeight: 600 }}>
+                    Tự động nhập vào cơ sở của bạn: {lockedCampus}
+                  </div>
+                )}
+              </div>
+
               {/* Ghi chu / Chung tu nhap kho */}
               <div>
                 <label
@@ -1608,6 +1700,14 @@ export default function InventoryManagementPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {copiesModalBook && (
+        <BookCopiesModal
+          book={copiesModalBook}
+          onClose={() => setCopiesModalBook(null)}
+          onShowToast={(msg) => showToast(msg, 'success')}
+        />
       )}
     </div>
   )

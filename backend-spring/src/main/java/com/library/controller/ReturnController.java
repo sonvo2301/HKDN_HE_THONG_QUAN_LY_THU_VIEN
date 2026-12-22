@@ -129,12 +129,15 @@ public class ReturnController {
     @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> completeReturnTicket(
             @PathVariable Long ticketId,
-            @RequestBody(required = false) CompleteReturnRequest request
+            @RequestBody(required = false) CompleteReturnRequest request,
+            @AuthenticationPrincipal User currentUser
     ) {
         List<ReturnItemInspection> items = (request != null) ? request.getItems() : null;
         String librarianNote = (request != null) ? request.getLibrarianNote() : null;
         String paymentMethod = (request != null) ? request.getPaymentMethod() : null;
-        String stationCampus = (request != null) ? request.getStationCampus() : null;
+        String stationCampus = (currentUser != null && currentUser.getRole() == Role.LIBRARIAN)
+                ? CampusCode.resolveOrDefault(currentUser.getCampus(), null)
+                : ((request != null) ? request.getStationCampus() : null);
         Boolean includeAccountFines = (request != null) ? request.getIncludeAccountFines() : null;
         List<Long> settledFineIds = (request != null) ? request.getSettledFineIds() : null;
         List<Long> settledBorrowDetailIds = (request != null) ? request.getSettledBorrowDetailIds() : null;
@@ -150,6 +153,20 @@ public class ReturnController {
                 settledBorrowDetailIds
         );
         return ResponseEntity.ok(ApiResponse.success("Hoàn tất nhận trả sách và đối soát thành công", responseData));
+    }
+
+    /**
+     * Chuyển luồng gia hạn trực tiếp sang màn hình riêng Gia hạn tại quầy (/api/borrows/desk-renewal/confirm)
+     * để bắt buộc quét QR đối chiếu đúng mã bản sao.
+     */
+    @PostMapping("/{ticketId}/renew-at-desk")
+    @PreAuthorize("hasAnyRole('LIBRARIAN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> renewAtDeskFromReturnTicket(
+            @PathVariable Long ticketId,
+            @RequestBody(required = false) CompleteReturnRequest request
+    ) {
+        throw new com.library.common.exception.BadRequestException(
+                "Chức năng gia hạn trực tiếp tại quầy đã chuyển sang mục 'Gia hạn tại quầy' để quét đối chiếu đúng mã bản sao.");
     }
 
     /**
@@ -186,5 +203,6 @@ public class ReturnController {
         private Boolean includeAccountFines;
         private List<Long> settledFineIds;
         private List<Long> settledBorrowDetailIds;
+        private String actionType;
     }
 }

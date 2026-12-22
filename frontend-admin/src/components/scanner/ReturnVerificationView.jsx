@@ -238,47 +238,10 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     stationCampus && requiredReturnCampus && stationCampus !== requiredReturnCampus
   )
 
+  /* Dieu huong sang Luong don tra de quet QR doi chieu ban sao truoc khi tao QR thanh toan */
   async function handleGenerateQrPayment() {
-    if (isWrongCampus) {
-      setErrorMessage(
-        `Sai cơ sở trả sách! Phiếu ${data.ticketCode} bắt buộc phải trả về ${CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}.`
-      )
-      return
-    }
-    setQrLoading(true)
-    setErrorMessage(null)
-    try {
-      const settledFineIds = selectedAccountFineItems
-        .map((fi) => fi.fineId)
-        .filter((id) => id != null)
-      const settledBorrowDetailIds = selectedAccountFineItems
-        .filter((fi) => fi.sourceType === 'OVERDUE_BORROW_DETAIL' && fi.borrowDetailId != null)
-        .map((fi) => fi.borrowDetailId)
-
-      const payload = {
-        librarianNote: librarianSummaryNote,
-        stationCampus,
-        includeAccountFines: selectedAccountFineItems.length > 0,
-        settledFineIds,
-        settledBorrowDetailIds,
-        items: data.items.map((it) => ({
-          borrowDetailId: it.borrowDetailId,
-          bookCondition: it.condition,
-          bookConditions: normalizeReturnConditions(
-            it.borrowConditions || it.borrowCondition,
-            it.conditions || [it.condition]
-          ),
-          damageFee: it.damageFee,
-          note: it.inspectorNote
-        }))
-      }
-      const session = await paymentApi.createReturnTicketQr(data.ticketId || 1, payload)
-      setQrPaymentSession(session)
-    } catch (err) {
-      setErrorMessage(err.message || 'Không thể tạo mã QR thanh toán.')
-    } finally {
-      setQrLoading(false)
-    }
+    if (!data?.ticketCode) return
+    window.location.href = `/returns?ticketCode=${encodeURIComponent(data.ticketCode)}`
   }
 
   function handlePaymentAutoConfirmed(statusRes) {
@@ -289,55 +252,10 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     }
   }
 
-  /* Xac nhan hoan tat nhan tra sach tai quay */
-  async function handleConfirmReturn(overrideMethod = null) {
-    if (isWrongCampus) {
-      setErrorMessage(
-        `Sai cơ sở trả sách! Phiếu ${data.ticketCode} bắt buộc phải trả về ${CAMPUS_LABELS[requiredReturnCampus] || requiredReturnCampus}.`
-      )
-      return
-    }
-    const effectiveMethod = overrideMethod || paymentMethod
-    setSubmitting(true)
-    setErrorMessage(null)
-    try {
-      const settledFineIds = selectedAccountFineItems
-        .map((fi) => fi.fineId)
-        .filter((id) => id != null)
-      const settledBorrowDetailIds = selectedAccountFineItems
-        .filter((fi) => fi.sourceType === 'OVERDUE_BORROW_DETAIL' && fi.borrowDetailId != null)
-        .map((fi) => fi.borrowDetailId)
-
-      const payload = {
-        librarianNote: librarianSummaryNote,
-        paymentMethod: effectiveTotalFineAmount > 0 ? effectiveMethod : null,
-        stationCampus,
-        includeAccountFines: selectedAccountFineItems.length > 0,
-        settledFineIds,
-        settledBorrowDetailIds,
-        items: data.items.map((it) => ({
-          borrowDetailId: it.borrowDetailId,
-          bookCondition: it.condition,
-          bookConditions: normalizeReturnConditions(
-            it.borrowConditions || it.borrowCondition,
-            it.conditions || [it.condition]
-          ),
-          damageFee: it.damageFee,
-          note: it.inspectorNote
-        }))
-      }
-
-      const res = await scanApi.completeReturn(data.ticketId || 1, payload)
-      setQrPaymentSession(null)
-      setSuccessResult(res)
-      if (onComplete) {
-        onComplete(res)
-      }
-    } catch (err) {
-      setErrorMessage(err.message || 'Lỗi khi hoàn tất trả sách. Vui lòng thử lại.')
-    } finally {
-      setSubmitting(false)
-    }
+  /* Dieu huong sang Luong don tra de quet QR doi chieu dung ban sao truoc khi hoan tat tra */
+  async function handleConfirmReturn() {
+    if (!data?.ticketCode) return
+    window.location.href = `/returns?ticketCode=${encodeURIComponent(data.ticketCode)}`
   }
 
   /* Hien thi ket qua sau khi hoan tat thanh cong */

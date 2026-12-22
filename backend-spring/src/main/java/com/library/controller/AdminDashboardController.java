@@ -68,17 +68,21 @@ public class AdminDashboardController {
     }
 
     @PostMapping("/inventory")
-    public ResponseEntity<Map<String, Object>> createInventoryBook(@RequestBody InventoryBookRequest request) {
+    public ResponseEntity<Map<String, Object>> createInventoryBook(
+            @RequestBody InventoryBookRequest request,
+            @AuthenticationPrincipal User currentUser
+    ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(dashboardService.createInventoryBook(request));
+                .body(dashboardService.createInventoryBook(request, currentUser));
     }
 
     @PutMapping("/inventory/{id}")
     public ResponseEntity<Map<String, Object>> updateInventoryBook(
             @PathVariable Long id,
-            @RequestBody InventoryBookRequest request
+            @RequestBody InventoryBookRequest request,
+            @AuthenticationPrincipal User currentUser
     ) {
-        return ResponseEntity.ok(dashboardService.updateInventoryBook(id, request));
+        return ResponseEntity.ok(dashboardService.updateInventoryBook(id, request, currentUser));
     }
 
     @DeleteMapping("/inventory/{id}")

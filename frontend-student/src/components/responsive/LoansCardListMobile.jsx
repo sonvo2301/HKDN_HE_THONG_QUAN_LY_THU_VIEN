@@ -36,7 +36,7 @@ import {
 } from '../../utils/campusStock';
 import LoanCardSkeleton from './LoanCardSkeleton';
 import OverdueFineQrModal from '../common/OverdueFineQrModal';
-import DataLoadError from '../common/DataLoadError';
+import RenewBooksModal from '../common/RenewBooksModal';
 
 function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   if (!graceUntil) return '';
@@ -372,6 +372,7 @@ export default function LoansCardListMobile({
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
 
   const [qrFineModal, setQrFineModal] = useState({ open: false, borrowDetailIds: [] });
+  const [isRenewModalOpen, setIsRenewModalOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const expiredGraceReloadedRef = useRef(new Set());
 
@@ -1498,6 +1499,14 @@ export default function LoansCardListMobile({
             <QrCode className="w-4 h-4 shrink-0" />
             <span>Mở QR nhận sách</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setIsRenewModalOpen(true)}
+            className="w-full sm:w-auto shrink-0 px-3.5 py-2.5 rounded-xl bg-teal-900/40 hover:bg-teal-900/60 border border-white/30 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4 shrink-0" />
+            <span>Gia hạn sách</span>
+          </button>
         </div>
       </div>
 
@@ -1973,7 +1982,7 @@ export default function LoansCardListMobile({
           <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={handleBatchRenew}
+              onClick={() => setIsRenewModalOpen(true)}
               className="px-2.5 py-2 rounded-xl bg-white border border-[#00666b] text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-teal-50"
             >
               <RefreshCw className="w-3.5 h-3.5 shrink-0" />
@@ -2206,8 +2215,8 @@ export default function LoansCardListMobile({
                   </div>
                 </div>
 
-                {/* 3 Nút thao tác tối ưu cảm ứng Mobile (chuẩn vùng chạm >= 40px) */}
-                <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                {/* Nút thao tác tối ưu cảm ứng Mobile (bỏ nút gia hạn từng thẻ, cân bằng gọn đẹp) */}
+                <div className={`grid ${isOverdue ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 pt-0.5`}>
                   <button
                     type="button"
                     onClick={() => setSelectedDetailLoan(loan)}
@@ -2225,40 +2234,14 @@ export default function LoansCardListMobile({
                     <QrCode className="w-3.5 h-3.5 shrink-0" />
                     <span>Mã QR</span>
                   </button>
-                  {isOverdue ? (
+                  {isOverdue && (
                     <button
                       type="button"
                       onClick={() => openOverdueFineQrModal([loan.borrowDetailId || loan.id])}
                       className="min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer bg-rose-600 hover:bg-rose-700 text-white shadow-sm"
                     >
                       <QrCode className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Đóng phạt QR</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleRenew(loan.id)}
-                      disabled={!canRenew}
-                      className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors ${
-                        canRenew
-                          ? 'bg-[#00666b] hover:bg-[#005458] text-white cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      {stats.hasBlockingOverdue && !isCompletedItem ? (
-                        <Lock className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">
-                        {isLost
-                          ? 'Báo mất'
-                          : stats.hasBlockingOverdue
-                          ? 'Khóa'
-                          : loan.renewCount >= MAX_RENEWALS_ALLOWED
-                          ? 'Đã hạn'
-                          : 'Gia hạn'}
-                      </span>
+                      <span className="truncate">Đóng phạt</span>
                     </button>
                   )}
                 </div>
@@ -2772,6 +2755,18 @@ export default function LoansCardListMobile({
         isOpen={qrFineModal.open}
         borrowDetailIds={qrFineModal.borrowDetailIds}
         onClose={() => setQrFineModal({ open: false, borrowDetailIds: [] })}
+        onShowToast={onShowToast}
+      />
+
+      <RenewBooksModal
+        isOpen={isRenewModalOpen}
+        renewableLoans={returnableLoans}
+        hasBlockingOverdue={stats.hasBlockingOverdue}
+        onClose={() => setIsRenewModalOpen(false)}
+        onOpenReturnSchedule={handleOpenScheduleModal}
+        onOpenOverdueFineQr={() =>
+          openOverdueFineQrModal(stats.overdueLoans.map((l) => l.borrowDetailId || l.id))
+        }
         onShowToast={onShowToast}
       />
     </div>

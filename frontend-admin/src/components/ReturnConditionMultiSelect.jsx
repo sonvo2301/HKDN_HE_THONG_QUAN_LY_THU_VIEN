@@ -29,7 +29,8 @@ export default function ReturnConditionMultiSelect({
   borrowConditions = null,
   selectedConditions = [],
   onChange,
-  width = '100%'
+  width = '100%',
+  disabled = false
 }) {
   const effectiveBorrowList = normalizeBorrowConditions(borrowConditions ?? borrowCondition)
   const normalizedProp =
@@ -50,6 +51,7 @@ export default function ReturnConditionMultiSelect({
   onChangeRef.current = onChange
 
   function handleOpenToggle() {
+    if (disabled) return
     if (!isOpen) {
       setDraft(normalizedProp)
       setIsOpen(true)
@@ -151,6 +153,7 @@ export default function ReturnConditionMultiSelect({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         className="date-input"
         onClick={handleOpenToggle}
         title={summaryText}
@@ -160,12 +163,13 @@ export default function ReturnConditionMultiSelect({
           fontSize: '11px',
           lineHeight: 1.35,
           boxSizing: 'border-box',
-          background: '#ffffff',
+          background: disabled ? '#f8fafc' : '#ffffff',
+          opacity: disabled ? 0.65 : 1,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '6px',
-          cursor: 'pointer',
+          cursor: disabled ? 'not-allowed' : 'pointer',
           textAlign: 'left',
           borderColor: isOpen ? 'var(--primary, #1d4ed8)' : undefined
         }}

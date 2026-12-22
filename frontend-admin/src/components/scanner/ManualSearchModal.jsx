@@ -96,30 +96,20 @@ export default function ManualSearchModal({
     }
   }
 
-  // Xac nhan xu ly don thu cong tai quay
+  // Xac nhan xu ly don thu cong tai quay -> dieu huong qua modal doi soat ma ban sao
   async function handleConfirmAction(order) {
     try {
       if (onConfirmOrder) {
         await onConfirmOrder(order, manualReason)
       } else {
-        // Neu khong truyen onConfirmOrder thi tu dong cap nhat theo trang thai hien tai
-        if (
-          order.status === 'READY_FOR_PICKUP' ||
-          order.status === 'PENDING' ||
-          order.status === 'NEW' ||
-          order.status === 'PROCESSING'
-        ) {
-          await orderApi.handoverBooks(order.id, `Xác thực thủ công: ${manualReason}`)
-        } else if (order.status === 'BORROWED' || order.status === 'OVERDUE') {
-          await orderApi.returnBooks(order.id, `Xác thực thủ công: ${manualReason}`)
-        }
+        window.location.href = `/orders?orderCode=${encodeURIComponent(order.orderCode || order.id)}`
       }
 
       if (onClose) {
         onClose()
       }
     } catch (err) {
-      alert('Không thể xác nhận đơn: ' + err.message)
+      alert('Không thể mở đơn: ' + err.message)
     }
   }
 
