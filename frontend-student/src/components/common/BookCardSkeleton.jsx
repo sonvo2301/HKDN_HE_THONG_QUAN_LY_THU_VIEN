@@ -7,7 +7,10 @@ import React from 'react';
  */
 export default function BookCardSkeleton() {
   return (
-    <div className="bg-white rounded-3xl border-2 border-slate-100 shadow-sm animate-pulse flex flex-col overflow-hidden">
+    <div
+      data-testid="book-card-skeleton"
+      className="bg-white rounded-3xl border-2 border-slate-100 shadow-sm animate-pulse flex flex-col overflow-hidden"
+    >
       {/* Vùng bìa sách */}
       <div className="bg-slate-200 h-48 sm:h-52 w-full flex items-center justify-center">
         <div className="w-28 h-[9.5rem] rounded-r-lg bg-slate-300" />

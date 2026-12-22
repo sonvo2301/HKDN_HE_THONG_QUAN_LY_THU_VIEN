@@ -75,6 +75,10 @@ export const normalizeBook = (book) => {
   const resolvedDocType =
     book.documentType ||
     (DEFAULT_DOCUMENT_TYPES.includes(book.type) ? book.type : 'Giáo trình chính');
+  const resolvedPhysicalType =
+    ['PRINT', 'ELECTRONIC', 'DIGITAL'].includes(String(book.type || '').toUpperCase())
+      ? String(book.type).toUpperCase()
+      : 'PRINT';
   const campusStock = computeCampusStock(book);
 
   return {
@@ -83,7 +87,7 @@ export const normalizeBook = (book) => {
     author: book.author || 'Chưa rõ tác giả',
     category: book.category || 'TỔNG HỢP',
     documentType: resolvedDocType,
-    type: resolvedDocType,
+    type: resolvedPhysicalType,
     code: book.documentCode || book.code || `UTH-BK-${book.id}`,
     documentCode: book.documentCode || book.code || `UTH-BK-${book.id}`,
     totalQuantity: book.totalQuantity ?? book.quantity ?? 1,

@@ -14,6 +14,7 @@ vi.mock('../services/bookApi', () => {
     getCategoryStats: vi.fn(),
     getFilterStats: vi.fn(),
     getRecommendedBooks: vi.fn(),
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
   };
   return {
     default: mockBookApi,
@@ -37,6 +38,7 @@ vi.mock('../services/borrowApi', () => {
   return {
     default: mockBorrowApi,
     borrowApi: mockBorrowApi,
+    MAX_BOOKS_PER_STUDENT: 20,
   };
 });
 

@@ -27,6 +27,15 @@ vi.mock('../services/returnApi', () => ({
   },
 }));
 
+vi.mock('../services/bookApi', () => ({
+  default: {
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
+  },
+  bookApi: {
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
+  },
+}));
+
 describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
   const sampleItems = [
     {
@@ -34,6 +43,10 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
       title: 'Lập trình Python từ cơ bản đến nâng cao',
       author: 'TS. Nguyễn Văn A',
       code: 'CNTT-PY-001',
+      cs1Quantity: 2,
+      cs2Quantity: 2,
+      cs3Quantity: 1,
+      availableQuantity: 5,
     },
   ];
 
