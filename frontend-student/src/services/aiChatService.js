@@ -170,18 +170,26 @@ async function loadPersonalContext() {
   const student = getAuthenticatedStudent();
   if (!student) return null;
 
-  const [loans, orders, fines, eligibility, returnTickets, recommended] = await Promise.all([
-    borrowApi.getMyLoans().catch(() => []),
-    typeof borrowApi.getMyOrders === 'function' ? borrowApi.getMyOrders().catch(() => []) : Promise.resolve([]),
-    borrowApi.getMyFines().catch(() => []),
-    borrowApi.checkStudentBorrowEligibility({ addingCount: 0 }).catch(() => null),
-    typeof returnApi?.getMyReturnTickets === 'function'
-      ? returnApi.getMyReturnTickets().catch(() => [])
-      : Promise.resolve([]),
-    typeof bookApi?.getRecommendedBooks === 'function'
-      ? bookApi.getRecommendedBooks({ size: 4 }).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  let loans;
+  let orders;
+  let fines;
+  let eligibility;
+  let returnTickets;
+  let recommended;
+  try {
+    [loans, orders, fines, eligibility, returnTickets, recommended] = await Promise.all([
+      borrowApi.getMyLoans(),
+      borrowApi.getMyOrders(),
+      borrowApi.getMyFines(),
+      borrowApi.checkStudentBorrowEligibility({ addingCount: 0 }),
+      returnApi.getMyReturnTickets(),
+      typeof bookApi?.getRecommendedBooks === 'function'
+        ? bookApi.getRecommendedBooks({ size: 4 }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+  } catch {
+    return { student, dataUnavailable: true };
+  }
 
   return {
     student,
@@ -203,6 +211,9 @@ function formatDateVi(value) {
 
 function buildPersonalContext(personalContext) {
   if (!personalContext) return '';
+  if (personalContext.dataUnavailable) {
+    return `DỮ LIỆU TÀI KHOẢN CÁ NHÂN CỦA ${personalContext.student.fullName || 'sinh viên'} HIỆN CHƯA TẢI ĐƯỢC. Không suy đoán rằng sinh viên không có sách đang mượn, đơn chờ, hay khoản phạt; hãy thông báo dữ liệu chưa khả dụng và đề nghị thử lại sau.`;
+  }
 
   const {
     student,
@@ -376,6 +387,9 @@ function classifyQuery(userMessage = '') {
 function buildOfflinePersonalAnswer(personalContext, flags) {
   if (!personalContext) {
     return `🔐 Để mình kiểm tra sách đang mượn, đơn đặt Pick & Go, phiếu hẹn trả hoặc tiền phạt trên tài khoản của bạn, vui lòng **đăng nhập tài khoản sinh viên UTH** tại trang **Đăng nhập** (\`/login\`) trước nhé!`;
+  }
+  if (personalContext.dataUnavailable) {
+    return '⚠️ Hiện chưa thể tải dữ liệu tài khoản của bạn. Mình không thể xác nhận sách đang mượn, đơn chờ hay khoản phạt; vui lòng thử lại sau.';
   }
 
   const { loans = [], orders = [], fines = [], eligibility, returnTickets = [] } = personalContext;

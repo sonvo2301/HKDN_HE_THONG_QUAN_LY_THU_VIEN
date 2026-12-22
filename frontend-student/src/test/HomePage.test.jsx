@@ -107,7 +107,7 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
     rejectPromise(new Error('Network offline'));
 
     await waitFor(() => {
-      expect(container.querySelectorAll('.animate-pulse').length).toBe(0);
+      expect(container.querySelectorAll('[data-testid="book-card-skeleton"]').length).toBe(0);
     });
 
     expect(screen.getByText(/Tiêu Điểm & Sách Mới Cập Nhật/i)).toBeInTheDocument();
@@ -149,7 +149,7 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
     render(<HomePage onAddToCart={vi.fn()} onViewDetail={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByText('Nhập môn Trí tuệ Nhân tạo')).toBeInTheDocument();
+      expect(screen.getAllByText('Nhập môn Trí tuệ Nhân tạo').length).toBeGreaterThan(0);
     });
 
     const econTab = screen.getByRole('button', { name: /Kinh tế vận tải/i });

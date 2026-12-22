@@ -7,6 +7,7 @@ import {
   mapReturnedHistoryItemsFromOrders,
 } from '../../utils/studentSession';
 import useMediaQuery from '../../hooks/useMediaQuery';
+import DataLoadError from '../common/DataLoadError';
 import {
   History,
   Search,
@@ -251,21 +252,21 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
   const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [selectedReceipt, setSelectedReceipt] = useState(null); // Bản ghi đang xem biên nhận
   const [unpaidFineTotal, setUnpaidFineTotal] = useState(0);
+  const [dataLoadError, setDataLoadError] = useState(false);
 
   // Kết nối API lấy danh sách sách đã trả & tiền phạt thực tế (sắp xếp trả gần nhất lên đầu)
   useEffect(() => {
     let cancelled = false;
     const loadHistory = () => {
       Promise.all([
-        borrowApi.getMyOrders().catch(() => []),
-        typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+        borrowApi.getMyOrders(),
+        borrowApi.getMyFines(),
       ])
         .then(([data, finesData]) => {
           if (cancelled) return;
+          setDataLoadError(false);
           const mapped = mapReturnedHistoryItemsFromOrders(data);
-          if (mapped.length > 0 || hasValidAuthToken()) {
-            setHistoryList(mapped);
-          }
+          setHistoryList(mapped.length > 0 || hasValidAuthToken() ? mapped : MOCK_HISTORY_RECORDS);
           if (Array.isArray(finesData)) {
             const totalUnpaid = finesData
               .filter((f) => f.status === 'UNPAID')
@@ -273,7 +274,12 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
             setUnpaidFineTotal(totalUnpaid);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (cancelled) return;
+          setDataLoadError(true);
+          if (hasValidAuthToken()) setHistoryList([]);
+          setUnpaidFineTotal(0);
+        });
     };
 
     loadHistory();
@@ -331,6 +337,9 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
 
   return (
     <div className="space-y-6 select-none font-sans">
+      {dataLoadError && (
+        <DataLoadError message="Không thể tải lịch sử mượn và đối soát tiền phạt." />
+      )}
       {/* 1. HERO BANNER HỌC THUẬT & ĐỐI SOÁT UTH */}
       <section className="relative rounded-3xl overflow-hidden shadow-xl border border-teal-800/40 bg-gradient-to-r from-[#00383b] via-[#004e53] to-[#00282b] text-white p-6 sm:p-8 lg:p-10">
         <div className="absolute -top-20 -right-20 w-72 h-72 bg-teal-400/15 rounded-full blur-3xl pointer-events-none" />

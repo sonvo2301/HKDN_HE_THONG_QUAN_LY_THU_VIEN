@@ -172,17 +172,28 @@ export default function DesktopApp() {
 
   // Danh sách giáo trình & thống kê chuyên ngành động từ Backend (fallback khi offline)
   const [books, setBooks] = useState(mockBooks);
+  const [isCatalogFallback, setIsCatalogFallback] = useState(false);
   const [departmentStats, setDepartmentStats] = useState([]);
   useEffect(() => {
     let cancelled = false;
     bookApi
       .getBooks({ size: 50 })
       .then((res) => {
-        if (!cancelled && Array.isArray(res?.content) && res.content.length > 0 && !res.isFallback) {
+        if (!cancelled) {
+          setIsCatalogFallback(Boolean(res?.isFallback || res?.isOfflineFallback));
+        }
+        if (
+          !cancelled &&
+          Array.isArray(res?.content) &&
+          !res?.isFallback &&
+          !res?.isOfflineFallback
+        ) {
           setBooks(res.content);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setIsCatalogFallback(true);
+      });
 
     const statsLoader =
       typeof bookApi?.getFilterStats === 'function'
@@ -455,6 +466,15 @@ export default function DesktopApp() {
       searchQuery={searchQuery}
       setSearchQuery={setSearchQuery}
     >
+      {isCatalogFallback && (
+        <div
+          role="status"
+          className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800"
+        >
+          <span aria-hidden="true">!</span>
+          <span>Đang hiển thị danh mục mẫu; tồn kho và thông tin mượn chưa được xác minh trực tuyến.</span>
+        </div>
+      )}
       {/* NẾU ĐANG XEM TRANG CHI TIẾT SÁCH (Hiển thị trang riêng biệt theo URL /books/:id, không dùng popup) */}
       {viewingBook ? (
         <BookDetailPage
