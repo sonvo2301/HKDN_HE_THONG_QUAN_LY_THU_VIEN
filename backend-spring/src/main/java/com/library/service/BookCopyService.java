@@ -270,10 +270,17 @@ public class BookCopyService {
         int nextNumber = startNumber;
         if (delta > 0) {
             for (int i = 0; i < delta; i++) {
+                String candidateCode = BookCopy.formatCopyCode(book.getId(), book.getDocumentCode(), nextNumber);
+                if (bookCopyRepository.findByCopyCodeIgnoreCase(candidateCode).isPresent()) {
+                    String fallbackPrefix = (book.getDocumentCode() != null && !book.getDocumentCode().isBlank()
+                            ? book.getDocumentCode().trim().replaceAll("\\s+", "").toUpperCase(Locale.ROOT)
+                            : "UTH") + "-B" + book.getId();
+                    candidateCode = BookCopy.formatCopyCode(book.getId(), fallbackPrefix, nextNumber);
+                }
                 BookCopy copy = BookCopy.builder()
                         .book(book)
                         .copyNumber(nextNumber)
-                        .copyCode(BookCopy.formatCopyCode(book.getId(), campus, nextNumber))
+                        .copyCode(candidateCode)
                         .campus(campus)
                         .status(BookCopyStatus.AVAILABLE)
                         .currentCondition(BookCondition.NORMAL)

@@ -480,7 +480,7 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
                   <th style={{ width: '36px', padding: '9px 8px', textAlign: 'center' }}>
                     <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
                   </th>
-                  <th style={{ width: '18%', padding: '9px 8px', textAlign: 'left' }}>MÃ BẢN SAO (QR)</th>
+                  <th style={{ width: '20%', padding: '9px 8px', textAlign: 'left' }}>MÃ BẢN SAO (QR)</th>
                   <th style={{ width: '8%', padding: '9px 6px', textAlign: 'center' }}>BẢN</th>
                   <th style={{ width: '8%', padding: '9px 6px', textAlign: 'center' }}>CƠ SỞ</th>
                   <th style={{ width: '15%', padding: '9px 8px', textAlign: 'left' }}>TRẠNG THÁI</th>

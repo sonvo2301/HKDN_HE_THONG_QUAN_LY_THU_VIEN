@@ -10,10 +10,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Tự động sinh sẵn bản sao vật lý (dbo.book_copies) cho toàn bộ đầu sách hiện có trong CSDL
- * (bao gồm 10.355+ đầu sách) bằng 1 truy vấn T-SQL tập hợp (set-based), idempotent, chạy trong vài giây.
- *
- * Phân bổ đúng theo tồn kho từng cơ sở (cs1_quantity, cs2_quantity, cs3_quantity) CỘNG thêm số cuốn
- * đang mượn/chờ lấy của đơn cũ tại từng cơ sở để không bao giờ bị thiếu bản sao tại CS2/CS3 khi đơn cũ trả lại.
+ * (10.355+ đầu sách) theo định dạng mã chuẩn {documentCode}-BC{001} (VD: UTH-CNTT-006-BC001),
+ * đồng thời tự động nâng cấp các mã định dạng cũ (BC-...) sang định dạng mới.
  */
 @Component
 @Order(20)
@@ -50,6 +48,69 @@ public class BookCopyBootstrap implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        migrateLegacyCopyCodes();
+        generateMissingBookCopies();
+    }
+
+    /**
+     * Nâng cấp các bản sao đang dùng mã cũ dạng BC-{bookId}-{campus}-{001}
+     * sang định dạng mới {documentCode}-BC{001} (VD: UTH-CNTT-006-BC001) mà không mất trạng thái/lịch sử mượn.
+     */
+    private void migrateLegacyCopyCodes() {
+        long startMs = System.currentTimeMillis();
+        try {
+            Integer legacyCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM dbo.book_copies WHERE copy_code LIKE 'BC-%'",
+                    Integer.class
+            );
+            if (legacyCount == null || legacyCount == 0) {
+                return;
+            }
+
+            String migrateSql = """
+                    WITH CleanBooks AS (
+                        SELECT
+                            b.id AS book_id,
+                            UPPER(REPLACE(LTRIM(RTRIM(COALESCE(b.document_code, ''))), ' ', '')) AS clean_doc
+                        FROM dbo.books b
+                    ),
+                    BookPrefix AS (
+                        SELECT
+                            cb.book_id,
+                            LEFT(
+                                CASE
+                                    WHEN cb.clean_doc = '' THEN 'UTH-' + CAST(cb.book_id AS VARCHAR(20))
+                                    WHEN COUNT(*) OVER (PARTITION BY cb.clean_doc) > 1
+                                        THEN cb.clean_doc + '-B' + CAST(cb.book_id AS VARCHAR(20))
+                                    ELSE cb.clean_doc
+                                END,
+                                45
+                            ) AS prefix
+                        FROM CleanBooks cb
+                    )
+                    UPDATE bc
+                    SET
+                        bc.copy_code = bp.prefix + '-BC' +
+                            CASE
+                                WHEN bc.copy_number >= 1000 THEN CAST(bc.copy_number AS VARCHAR(20))
+                                ELSE RIGHT('000' + CAST(bc.copy_number AS VARCHAR(20)), 3)
+                            END,
+                        bc.updated_at = GETDATE()
+                    FROM dbo.book_copies bc
+                    INNER JOIN BookPrefix bp ON bp.book_id = bc.book_id
+                    WHERE bc.copy_code LIKE 'BC-%';
+                    """;
+
+            int updated = jdbcTemplate.update(migrateSql);
+            long elapsed = System.currentTimeMillis() - startMs;
+            log.info("BookCopyBootstrap: Đã chuyển đổi {} mã bản sao cũ (BC-...) sang định dạng {{documentCode}}-BC001 trong {} ms.",
+                    updated, elapsed);
+        } catch (Exception ex) {
+            log.error("BookCopyBootstrap: Không thể nâng cấp mã bản sao cũ: {}", ex.getMessage(), ex);
+        }
+    }
+
+    private void generateMissingBookCopies() {
         long startMs = System.currentTimeMillis();
         try {
             Integer missingBooks = jdbcTemplate.queryForObject(
@@ -76,6 +137,26 @@ public class BookCopyBootstrap implements ApplicationRunner {
                     Numbers(n) AS (
                         SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM E4
                     ),
+                    CleanBooks AS (
+                        SELECT
+                            b.id AS book_id,
+                            UPPER(REPLACE(LTRIM(RTRIM(COALESCE(b.document_code, ''))), ' ', '')) AS clean_doc
+                        FROM dbo.books b
+                    ),
+                    BookPrefix AS (
+                        SELECT
+                            cb.book_id,
+                            LEFT(
+                                CASE
+                                    WHEN cb.clean_doc = '' THEN 'UTH-' + CAST(cb.book_id AS VARCHAR(20))
+                                    WHEN COUNT(*) OVER (PARTITION BY cb.clean_doc) > 1
+                                        THEN cb.clean_doc + '-B' + CAST(cb.book_id AS VARCHAR(20))
+                                    ELSE cb.clean_doc
+                                END,
+                                45
+                            ) AS prefix
+                        FROM CleanBooks cb
+                    ),
                     ActiveLoans AS (
                         SELECT
                             bd.book_id,
@@ -91,6 +172,7 @@ public class BookCopyBootstrap implements ApplicationRunner {
                     BookTargets AS (
                         SELECT
                             b.id AS book_id,
+                            bp.prefix,
                             (CASE WHEN COALESCE(b.cs1_quantity, 0) > 0 THEN b.cs1_quantity ELSE 0 END)
                               + COALESCE(al.active_cs1, 0)
                               + CASE
@@ -113,12 +195,14 @@ public class BookCopyBootstrap implements ApplicationRunner {
                             (CASE WHEN COALESCE(b.cs3_quantity, 0) > 0 THEN b.cs3_quantity ELSE 0 END)
                               + COALESCE(al.active_cs3, 0) AS t_cs3
                         FROM dbo.books b
+                        INNER JOIN BookPrefix bp ON bp.book_id = b.id
                         LEFT JOIN ActiveLoans al ON al.book_id = b.id
                         WHERE NOT EXISTS (SELECT 1 FROM dbo.book_copies bc WHERE bc.book_id = b.id)
                     ),
                     Expanded AS (
                         SELECT
                             bt.book_id,
+                            bt.prefix,
                             nums.n AS copy_number,
                             CASE
                                 WHEN nums.n <= bt.t_cs1 THEN 'CS1'
@@ -143,7 +227,7 @@ public class BookCopyBootstrap implements ApplicationRunner {
                     )
                     SELECT
                         e.book_id,
-                        'BC-' + CAST(e.book_id AS VARCHAR(20)) + '-' + e.campus + '-' +
+                        e.prefix + '-BC' +
                             CASE
                                 WHEN e.copy_number >= 1000 THEN CAST(e.copy_number AS VARCHAR(20))
                                 ELSE RIGHT('000' + CAST(e.copy_number AS VARCHAR(20)), 3)

@@ -81,7 +81,7 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
 
     let detectedType = 'UNKNOWN'
     const upper = cleanCode.toUpperCase()
-    if (/BC-\d+-CS[123]-\d+/i.test(upper)) {
+    if (/-BC\d{3,}/i.test(upper) || /BC-\d+-CS[123]-\d+/i.test(upper)) {
       detectedType = 'BOOK_COPY'
     } else if (upper.startsWith('STU|') || upper.startsWith('STUDENT|')) {
       detectedType = 'STUDENT_CARD'

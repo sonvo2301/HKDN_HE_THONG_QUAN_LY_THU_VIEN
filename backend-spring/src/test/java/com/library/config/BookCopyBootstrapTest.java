@@ -10,8 +10,9 @@ class BookCopyBootstrapTest {
 
     @Test
     void formatCopyCode_padsUnder1000AndPreservesLargeNumbers() {
-        assertEquals("BC-42-CS1-002", BookCopy.formatCopyCode(42L, "CS1", 2));
-        assertEquals("BC-42-CS2-1005", BookCopy.formatCopyCode(42L, "cs2", 1005));
+        assertEquals("UTH-CNTT-006-BC001", BookCopy.formatCopyCode(42L, "UTH-CNTT-006", 1));
+        assertEquals("UTH-CNTT-006-BC1005", BookCopy.formatCopyCode(42L, "uth-cntt-006", 1005));
+        assertEquals("UTH-42-BC002", BookCopy.formatCopyCode(42L, null, 2));
     }
 
     @Test
