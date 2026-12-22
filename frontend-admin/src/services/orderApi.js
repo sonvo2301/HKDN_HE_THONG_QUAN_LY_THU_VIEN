@@ -28,6 +28,12 @@ function mapBorrowOrderToCard(order) {
     shelfLocation: d.book?.shelfLocation || 'A1',
     quantity: 1,
     borrowCondition: d.borrowCondition || 'NORMAL',
+    borrowConditions:
+      Array.isArray(d.borrowConditionList) && d.borrowConditionList.length > 0
+        ? d.borrowConditionList
+        : typeof d.borrowConditions === 'string' && d.borrowConditions.trim()
+          ? d.borrowConditions.split(',').map((s) => s.trim()).filter(Boolean)
+          : [d.borrowCondition || 'NORMAL'],
     borrowConditionNote: d.borrowConditionNote || ''
   }))
 
@@ -134,10 +140,41 @@ const orderApi = {
 
   /*
     Lay thong tin chi tiet mot don muon theo id hoac ma don.
+    Ho tro kiem tra sai co so tu Backend (/borrows/lookup/{codeOrId}).
   */
   async getById(id) {
-    const list = await this.getAll({ search: String(id) })
-    const found = list.find((item) => String(item.id) === String(id) || item.orderCode === id)
+    const rawKey = String(id || '').trim()
+    const upperKey = rawKey.toUpperCase()
+    try {
+      const res = await axiosClient.get(`/borrows/lookup/${encodeURIComponent(rawKey)}`)
+      const data = res?.data || res
+      if (data?.campusMismatch) {
+        return {
+          campusMismatch: true,
+          orderCode: data.orderCode || upperKey,
+          orderCampus: data.orderCampus,
+          orderCampusLabel: data.orderCampusLabel,
+          librarianCampus: data.librarianCampus,
+          librarianCampusLabel: data.librarianCampusLabel,
+          message: data.message
+        }
+      }
+      if (data?.order) {
+        return mapBorrowOrderToCard(data.order)
+      }
+    } catch (lookupErr) {
+      const status = lookupErr?.response?.status
+      if (status && status !== 404) {
+        throw new Error(lookupErr?.response?.data?.message || lookupErr.message || 'Không thể tra cứu đơn mượn')
+      }
+    }
+
+    const list = await this.getAll({ search: rawKey })
+    const found = list.find(
+      (item) =>
+        String(item.id) === rawKey ||
+        item.orderCode?.toUpperCase() === upperKey
+    )
     if (!found) {
       throw new Error('Không tìm thấy đơn mượn')
     }

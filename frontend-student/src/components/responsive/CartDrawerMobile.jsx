@@ -243,16 +243,14 @@ export default function CartDrawerMobile({
   useEffect(() => {
     let cancelled = false;
     const refreshActiveBorrowCount = () => {
-      borrowApi
-        .getActiveBorrowCount()
+      Promise.resolve(borrowApi.getActiveBorrowCount?.())
         .then((count) => {
           if (!cancelled && Number.isFinite(count)) {
             setFetchedBorrowCount(count);
           }
         })
         .catch(() => {});
-      borrowApi
-        .checkStudentBorrowEligibility({ addingCount: 0 })
+      Promise.resolve(borrowApi.checkStudentBorrowEligibility?.({ addingCount: 0 }))
         .then((elig) => {
           if (cancelled || !elig) return;
           if (elig.blockedByOverdue) {
@@ -1426,7 +1424,10 @@ export default function CartDrawerMobile({
 
         {/* ================= 4. STICKY FOOTER GỌN TRONG TẦM NGÓN CÁI ================= */}
         {currentCount > 0 && (
-          <div className="px-4 pt-3 pb-4 bg-white border-t border-slate-200 shadow-lg shrink-0 space-y-2.5">
+          <div
+            className="px-4 pt-3 bg-white border-t border-slate-200 shadow-lg shrink-0 space-y-2.5"
+            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
+          >
             {overdueBlock.blocked && (
               <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 space-y-1.5">
                 <div className="flex items-start gap-2">

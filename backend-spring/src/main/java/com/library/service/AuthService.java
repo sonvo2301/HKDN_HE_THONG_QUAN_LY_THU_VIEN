@@ -161,6 +161,11 @@ public class AuthService {
         map.put("email", user.getEmail());
         map.put("phone", user.getPhone());
         map.put("major", user.getMajor());
+        String effectiveCampus = user.getCampus();
+        if (user.getRole() == Role.LIBRARIAN && (effectiveCampus == null || effectiveCampus.isBlank())) {
+            effectiveCampus = "CS1";
+        }
+        map.put("campus", effectiveCampus);
         map.put("role", user.getRole().name());
         map.put("status", user.getStatus().name());
         return map;

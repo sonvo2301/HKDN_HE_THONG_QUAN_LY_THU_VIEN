@@ -23,7 +23,7 @@ function parseDateOnlyUtc(dateStr) {
   return Date.UTC(parts[0], parts[1] - 1, parts[2])
 }
 
-function computeOverdueDays(dueDate, ticketStatus, actualReturnDate) {
+function computeOverdueDays(dueDate, ticketStatus, actualReturnDate, scheduledReturnDate) {
   if (!dueDate || ticketStatus === 'CANCELLED') return 0
   const dueUtc = parseDateOnlyUtc(dueDate)
   if (dueUtc === null) return 0
@@ -34,7 +34,9 @@ function computeOverdueDays(dueDate, ticketStatus, actualReturnDate) {
     compareUtc = parseDateOnlyUtc(actualReturnDate)
   } else {
     const now = new Date()
-    compareUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+    const scheduledUtc = parseDateOnlyUtc(scheduledReturnDate)
+    compareUtc = scheduledUtc !== null && scheduledUtc > todayUtc ? scheduledUtc : todayUtc
   }
 
   if (compareUtc === null || compareUtc <= dueUtc) return 0
@@ -54,9 +56,26 @@ function mapReturnTicketToCard(ticket) {
     const bd = rd.borrowDetail || {}
     const book = bd.book || {}
     const dueDate = bd.dueDate || ''
-    const overdueDays = computeOverdueDays(dueDate, status, ticket?.actualReturnDate)
+    const overdueDays =
+      rd.overdueDays != null
+        ? Number(rd.overdueDays)
+        : computeOverdueDays(dueDate, status, ticket?.actualReturnDate, ticket?.scheduledReturnDate)
+    const estimatedLateFee =
+      rd.lateFee != null ? Number(rd.lateFee) : overdueDays * LATE_FEE_PER_DAY
     const isCancelled = status === 'CANCELLED'
     const damageFee = isCancelled ? 0 : Number(rd.damageFee || 0)
+    const borrowConditions =
+      Array.isArray(bd.borrowConditionList) && bd.borrowConditionList.length > 0
+        ? bd.borrowConditionList
+        : typeof bd.borrowConditions === 'string' && bd.borrowConditions.trim()
+          ? bd.borrowConditions.split(',').map((s) => s.trim()).filter(Boolean)
+          : [bd.borrowCondition || 'NORMAL']
+    const rawCondList = Array.isArray(rd.bookConditionList) && rd.bookConditionList.length > 0
+      ? rd.bookConditionList
+      : typeof rd.bookConditions === 'string' && rd.bookConditions.trim()
+        ? rd.bookConditions.split(',').map((s) => s.trim()).filter(Boolean)
+        : (status === 'PENDING_RETURN' ? borrowConditions : [rd.bookCondition || 'NORMAL'])
+    const bookConditions = isCancelled ? [] : rawCondList
 
     return {
       id: rd.id,
@@ -68,18 +87,28 @@ function mapReturnTicketToCard(ticket) {
       shelfLocation: book.shelfLocation || 'A1',
       dueDate,
       borrowCondition: bd.borrowCondition || 'NORMAL',
+      borrowConditions,
       borrowConditionNote: bd.borrowConditionNote || '',
       bookCondition: isCancelled ? null : (rd.bookCondition || 'NORMAL'),
+      bookConditions,
       damageFee,
       note: rd.note || '',
       overdueDays,
-      estimatedLateFee: overdueDays * LATE_FEE_PER_DAY
+      estimatedLateFee
     }
   })
 
   const totalOverdueDays = items.reduce((sum, item) => sum + item.overdueDays, 0)
-  const estimatedLateFee = items.reduce((sum, item) => sum + item.estimatedLateFee, 0)
+  const fallbackLateFee = items.reduce((sum, item) => sum + item.estimatedLateFee, 0)
+  const estimatedLateFee =
+    ticket?.ticketLateFee != null ? Number(ticket.ticketLateFee) : fallbackLateFee
   const totalDamageFee = items.reduce((sum, item) => sum + item.damageFee, 0)
+  const accountFineAmount = Number(ticket?.accountFineAmount || 0)
+  const accountFineItems = Array.isArray(ticket?.accountFineItems) ? ticket.accountFineItems : []
+  const totalPayableAmount =
+    ticket?.totalPayableAmount != null
+      ? Number(ticket.totalPayableAmount)
+      : estimatedLateFee + totalDamageFee + accountFineAmount
 
   const createdMs = ticket?.createdAt ? new Date(ticket.createdAt).getTime() : NaN
   const elapsedHours = !Number.isNaN(createdMs)
@@ -87,6 +116,12 @@ function mapReturnTicketToCard(ticket) {
     : 0
   const isTicketExpired48h =
     status === 'PENDING_RETURN' && elapsedHours > RETURN_TICKET_EXPIRE_HOURS
+  const isAutoCancelledExpired =
+    status === 'CANCELLED' &&
+    String(ticket?.librarianNote || '')
+      .toLowerCase()
+      .includes('tự động hủy')
+  const isExpiredReturn = isAutoCancelledExpired || isTicketExpired48h
 
   return {
     id: ticket.id,
@@ -108,8 +143,13 @@ function mapReturnTicketToCard(ticket) {
     totalOverdueDays,
     estimatedLateFee,
     totalDamageFee,
+    accountFineAmount,
+    accountFineItems,
+    totalPayableAmount,
     hasOverdue: totalOverdueDays > 0,
     isTicketExpired48h,
+    isAutoCancelledExpired,
+    isExpiredReturn,
     hoursSinceCreated: Math.floor(elapsedHours)
   }
 }
@@ -168,6 +208,17 @@ const returnApi = {
       }
       const res = await axiosClient.get(`/returns/code/${encodeURIComponent(cleanCode)}`)
       const data = res?.data || res
+      if (data?.campusMismatch) {
+        return {
+          campusMismatch: true,
+          ticketCode: data.ticketCode || cleanCode.toUpperCase(),
+          returnCampus: data.returnCampus,
+          returnCampusLabel: data.returnCampusLabel,
+          librarianCampus: data.librarianCampus,
+          librarianCampusLabel: data.librarianCampusLabel,
+          message: data.message
+        }
+      }
       return mapReturnTicketToCard(data)
     } catch (error) {
       throw new Error(error?.response?.data?.message || error.message || 'Không tìm thấy phiếu hẹn trả')

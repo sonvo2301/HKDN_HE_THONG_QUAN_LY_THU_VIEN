@@ -61,13 +61,19 @@ public interface BorrowOrderRepository extends JpaRepository<BorrowOrder, Long> 
            "LOWER(bo.orderCode) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "LOWER(bo.user.username) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "LOWER(bo.user.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
-           "AND (:status IS NULL OR bo.status = :status)")
+           "AND (:status IS NULL OR bo.status = :status) " +
+           "AND (:campus IS NULL OR :campus = '' OR UPPER(COALESCE(bo.pickupCampus, 'CS1')) = UPPER(:campus))")
     Page<BorrowOrder> searchBorrowOrders(
             @Param("keyword") String keyword,
             @Param("status") BorrowOrderStatus status,
+            @Param("campus") String campus,
             Pageable pageable
     );
 
     long countByStatus(BorrowOrderStatus status);
+
+    @Query("SELECT COUNT(bo) FROM BorrowOrder bo WHERE bo.status = :status " +
+           "AND (:campus IS NULL OR :campus = '' OR UPPER(COALESCE(bo.pickupCampus, 'CS1')) = UPPER(:campus))")
+    long countByStatusAndCampus(@Param("status") BorrowOrderStatus status, @Param("campus") String campus);
 }
 

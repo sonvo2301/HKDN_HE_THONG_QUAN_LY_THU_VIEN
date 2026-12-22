@@ -25,12 +25,13 @@ import {
 import scanApi from '../../services/scanApi'
 import paymentApi from '../../services/paymentApi'
 import VietQrPaymentBox from '../VietQrPaymentBox'
+import ReturnConditionMultiSelect from '../ReturnConditionMultiSelect'
 import {
-  RETURN_CONDITION_OPTIONS,
-  calculateDefaultDamageFee,
-  formatVnd,
+  calculateSetDiffDamageFee,
   getBookConditionMeta,
-  isReturnConditionAllowed
+  getHighestSeverityCondition,
+  normalizeBorrowConditions,
+  normalizeReturnConditions
 } from '../../utils/bookCondition'
 
 const CAMPUS_LABELS = {
@@ -45,30 +46,58 @@ const CAMPUS_LABELS = {
   Ho tro thu thu kiem tra tinh trang sach, tinh toan tien phat qua han (5.000d/ngay)
   va xac nhan hoan tat nhan tra de tu dong cap nhat lai so luong ton kho.
 */
+function getAccountFineItemKey(item, idx = 0) {
+  if (item?.fineId != null) return `fine:${item.fineId}`
+  if (item?.borrowDetailId != null) return `bd:${item.borrowDetailId}`
+  return `idx:${idx}`
+}
+
 export default function ReturnVerificationView({ verificationData, stationCampus = 'CS1', onComplete, onCancel }) {
   const [data, setData] = useState(() => {
     if (!verificationData) return null
+    const normalizedItems = (verificationData.items || []).map((item) => {
+      const borrowConds = normalizeBorrowConditions(
+        Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
+          ? item.borrowConditions
+          : [item.borrowCondition || 'NORMAL']
+      )
+      const borrowCond = getHighestSeverityCondition(borrowConds)
+      const initialReturnConds = normalizeReturnConditions(
+        borrowConds,
+        Array.isArray(item.bookConditions) && item.bookConditions.length > 0
+          ? item.bookConditions
+          : borrowConds
+      )
+      const initialReturnCond = getHighestSeverityCondition(initialReturnConds)
+      const existingDamage = Number(item.damageFee || 0)
+      const resolvedDamage =
+        existingDamage > 0
+          ? existingDamage
+          : calculateSetDiffDamageFee(borrowConds, initialReturnConds)
+      const overdueFine = Number(item.overdueFine || 0)
+      return {
+        ...item,
+        borrowCondition: borrowCond,
+        borrowConditions: borrowConds,
+        borrowConditionNote: item.borrowConditionNote || '',
+        condition: initialReturnCond,
+        conditions: initialReturnConds,
+        overdueFine,
+        damageFee: resolvedDamage,
+        totalSurcharge: overdueFine + resolvedDamage,
+        inspectorNote: item.note || ''
+      }
+    })
+    const totalOverdueFine = normalizedItems.reduce((sum, item) => sum + Number(item.overdueFine || 0), 0)
+    const totalDamageFee = normalizedItems.reduce((sum, item) => sum + Number(item.damageFee || 0), 0)
+    const totalFineAmount = totalOverdueFine + totalDamageFee
+
     return {
       ...verificationData,
-      items: (verificationData.items || []).map((item) => {
-        const borrowCond = item.borrowCondition || 'NORMAL'
-        const initialReturnCond =
-          item.bookCondition && isReturnConditionAllowed(borrowCond, item.bookCondition)
-            ? item.bookCondition
-            : borrowCond
-        const existingDamage = Number(item.damageFee || 0)
-        return {
-          ...item,
-          borrowCondition: borrowCond,
-          borrowConditionNote: item.borrowConditionNote || '',
-          condition: initialReturnCond,
-          damageFee:
-            existingDamage > 0
-              ? existingDamage
-              : calculateDefaultDamageFee(borrowCond, initialReturnCond),
-          inspectorNote: item.note || ''
-        }
-      })
+      items: normalizedItems,
+      totalOverdueFine,
+      totalDamageFee,
+      totalFineAmount
     }
   })
 
@@ -79,6 +108,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
   const [errorMessage, setErrorMessage] = useState(null)
   const [qrPaymentSession, setQrPaymentSession] = useState(null)
   const [qrLoading, setQrLoading] = useState(false)
+  const [selectedAccountFineKeys, setSelectedAccountFineKeys] = useState([])
   const noteInputId = useId()
 
   if (!data) {
@@ -104,18 +134,22 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     return itemKey === targetKey
   }
 
-  /* Thay doi tinh trang thuc te cua mot cuon sach */
-  function handleConditionChange(detailId, newCondition) {
+  /* Thay doi danh sach tinh trang thuc te cua mot cuon sach */
+  function handleConditionsChange(detailId, nextConditions) {
+    setQrPaymentSession(null)
     setData((prev) => {
       const newItems = prev.items.map((item) => {
         if (matchesItemKey(item, detailId)) {
-          if (!isReturnConditionAllowed(item.borrowCondition, newCondition)) {
-            return item
-          }
+          const borrowScope = item.borrowConditions || item.borrowCondition
+          const normalized = normalizeReturnConditions(borrowScope, nextConditions)
+          const highest = getHighestSeverityCondition(normalized)
+          const nextDamage = calculateSetDiffDamageFee(borrowScope, normalized)
           return {
             ...item,
-            condition: newCondition,
-            damageFee: calculateDefaultDamageFee(item.borrowCondition, newCondition)
+            conditions: normalized,
+            condition: highest,
+            damageFee: nextDamage,
+            totalSurcharge: Number(item.overdueFine || 0) + nextDamage
           }
         }
         return item
@@ -124,15 +158,18 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     })
   }
 
-  /* Thay doi tien den bu hu hai do thu thu nhap thu cong */
-  function handleDamageFeeChange(detailId, newFee) {
-    const parsedFee = Math.max(0, parseInt(newFee, 10) || 0)
+  /* Thay doi tong phu thu (mac dinh = tre han + hu hai) do thu thu nhap thu cong */
+  function handleDamageFeeChange(detailId, newSurcharge) {
+    setQrPaymentSession(null)
     setData((prev) => {
       const newItems = prev.items.map((item) => {
         if (matchesItemKey(item, detailId)) {
+          const overdueFine = Number(item.overdueFine || 0)
+          const parsedTotal = Math.max(overdueFine, parseInt(newSurcharge, 10) || 0)
           return {
             ...item,
-            damageFee: parsedFee
+            totalSurcharge: parsedTotal,
+            damageFee: Math.max(0, parsedTotal - overdueFine)
           }
         }
         return item
@@ -169,6 +206,32 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     }
   }
 
+  const accountFineItems = Array.isArray(data.accountFineItems) ? data.accountFineItems : []
+  const selectedAccountFineItems = accountFineItems.filter((fi, idx) =>
+    selectedAccountFineKeys.includes(getAccountFineItemKey(fi, idx))
+  )
+  const selectedAccountFineAmount = selectedAccountFineItems.reduce(
+    (sum, fi) => sum + Number(fi.amount || 0),
+    0
+  )
+  const effectiveTotalFineAmount =
+    Number(data.totalOverdueFine || 0) + Number(data.totalDamageFee || 0) + selectedAccountFineAmount
+
+  function toggleAccountFineSelection(itemKey) {
+    setQrPaymentSession(null)
+    setSelectedAccountFineKeys((prev) =>
+      prev.includes(itemKey) ? prev.filter((k) => k !== itemKey) : [...prev, itemKey]
+    )
+  }
+
+  function handleToggleAllAccountFines() {
+    if (accountFineItems.length === 0) return
+    setQrPaymentSession(null)
+    const allKeys = accountFineItems.map((fi, idx) => getAccountFineItemKey(fi, idx))
+    const allSelected = allKeys.every((k) => selectedAccountFineKeys.includes(k))
+    setSelectedAccountFineKeys(allSelected ? [] : allKeys)
+  }
+
   const requiredReturnCampus =
     data.returnCampus || data.items?.[0]?.pickupCampus || 'CS1'
   const isWrongCampus = Boolean(
@@ -185,12 +248,26 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     setQrLoading(true)
     setErrorMessage(null)
     try {
+      const settledFineIds = selectedAccountFineItems
+        .map((fi) => fi.fineId)
+        .filter((id) => id != null)
+      const settledBorrowDetailIds = selectedAccountFineItems
+        .filter((fi) => fi.sourceType === 'OVERDUE_BORROW_DETAIL' && fi.borrowDetailId != null)
+        .map((fi) => fi.borrowDetailId)
+
       const payload = {
         librarianNote: librarianSummaryNote,
         stationCampus,
+        includeAccountFines: selectedAccountFineItems.length > 0,
+        settledFineIds,
+        settledBorrowDetailIds,
         items: data.items.map((it) => ({
           borrowDetailId: it.borrowDetailId,
           bookCondition: it.condition,
+          bookConditions: normalizeReturnConditions(
+            it.borrowConditions || it.borrowCondition,
+            it.conditions || [it.condition]
+          ),
           damageFee: it.damageFee,
           note: it.inspectorNote
         }))
@@ -224,13 +301,27 @@ export default function ReturnVerificationView({ verificationData, stationCampus
     setSubmitting(true)
     setErrorMessage(null)
     try {
+      const settledFineIds = selectedAccountFineItems
+        .map((fi) => fi.fineId)
+        .filter((id) => id != null)
+      const settledBorrowDetailIds = selectedAccountFineItems
+        .filter((fi) => fi.sourceType === 'OVERDUE_BORROW_DETAIL' && fi.borrowDetailId != null)
+        .map((fi) => fi.borrowDetailId)
+
       const payload = {
         librarianNote: librarianSummaryNote,
-        paymentMethod: data.totalFineAmount > 0 ? effectiveMethod : null,
+        paymentMethod: effectiveTotalFineAmount > 0 ? effectiveMethod : null,
         stationCampus,
+        includeAccountFines: selectedAccountFineItems.length > 0,
+        settledFineIds,
+        settledBorrowDetailIds,
         items: data.items.map((it) => ({
           borrowDetailId: it.borrowDetailId,
           bookCondition: it.condition,
+          bookConditions: normalizeReturnConditions(
+            it.borrowConditions || it.borrowCondition,
+            it.conditions || [it.condition]
+          ),
           damageFee: it.damageFee,
           note: it.inspectorNote
         }))
@@ -453,8 +544,8 @@ export default function ReturnVerificationView({ verificationData, stationCampus
         </div>
 
         <div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>Trạng thái nợ cũ</div>
-          {data.unpaidPreviousFines > 0 ? (
+          <div style={{ fontSize: '11px', color: '#64748b' }}>Công nợ phạt tài khoản</div>
+          {(data.accountFineAmount ?? data.unpaidPreviousFines ?? 0) > 0 ? (
             <span
               style={{
                 color: '#dc2626',
@@ -465,7 +556,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                 gap: '4px'
               }}
             >
-              <AlertTriangle size={13} /> Nợ {data.unpaidPreviousFines.toLocaleString('vi-VN')} đ
+              <AlertTriangle size={13} /> Thu gộp {Number(data.accountFineAmount ?? data.unpaidPreviousFines ?? 0).toLocaleString('vi-VN')} đ
             </span>
           ) : (
             <span style={{ color: '#16a34a', fontWeight: 600, fontSize: '12px' }}>
@@ -578,26 +669,36 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                     )}
                   </td>
 
-                  <td style={{ padding: '12px 16px' }}>
+                  <td style={{ padding: (item.overdueFine || 0) > 0 ? '12px 16px 30px' : '12px 16px', verticalAlign: 'middle' }}>
                     {(() => {
-                      const borrowMeta = getBookConditionMeta(item.borrowCondition)
+                      const borrowList = normalizeBorrowConditions(
+                        item.borrowConditions || item.borrowCondition
+                      )
                       return (
                         <div>
-                          <span
-                            style={{
-                              display: 'inline-block',
-                              padding: '2px 7px',
-                              borderRadius: '4px',
-                              fontSize: '10.5px',
-                              fontWeight: 600,
-                              background: borrowMeta.bg,
-                              color: borrowMeta.color,
-                              border: `1px solid ${borrowMeta.border}`,
-                              whiteSpace: 'nowrap'
-                            }}
-                          >
-                            {borrowMeta.label}
-                          </span>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                            {borrowList.map((bCode, bIdx) => {
+                              const borrowMeta = getBookConditionMeta(bCode)
+                              return (
+                                <span
+                                  key={bIdx}
+                                  style={{
+                                    display: 'inline-block',
+                                    padding: '2px 7px',
+                                    borderRadius: '4px',
+                                    fontSize: '10.5px',
+                                    fontWeight: 600,
+                                    background: borrowMeta.bg,
+                                    color: borrowMeta.color,
+                                    border: `1px solid ${borrowMeta.border}`,
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  {borrowMeta.label}
+                                </span>
+                              )
+                            })}
+                          </div>
                           {item.borrowConditionNote && (
                             <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
                               {item.borrowConditionNote}
@@ -608,42 +709,58 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                     })()}
                   </td>
 
-                  <td style={{ padding: '12px 16px' }}>
-                    <select
-                      className="date-input"
-                      style={{ padding: '6px 8px', fontSize: '11px', width: '190px' }}
-                      value={item.condition}
-                      onChange={(e) => handleConditionChange(item.detailId || item.borrowDetailId, e.target.value)}
-                    >
-                      {RETURN_CONDITION_OPTIONS.map((opt) => {
-                        const allowed = isReturnConditionAllowed(item.borrowCondition, opt.value)
-                        const diffFee = calculateDefaultDamageFee(item.borrowCondition, opt.value)
-                        return (
-                          <option key={opt.value} value={opt.value} disabled={!allowed}>
-                            {opt.label} ({diffFee > 0 ? `+${formatVnd(diffFee)}` : '0 đ'})
-                          </option>
-                        )
-                      })}
-                    </select>
-                  </td>
-
-                  <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                    <input
-                      type="number"
-                      className="date-input"
-                      style={{ padding: '6px 8px', fontSize: '11px', width: '100px', textAlign: 'right' }}
-                      min="0"
-                      step="5000"
-                      value={item.damageFee}
-                      onChange={(e) => handleDamageFeeChange(item.detailId || item.borrowDetailId, e.target.value)}
+                  <td style={{ padding: (item.overdueFine || 0) > 0 ? '12px 16px 30px' : '12px 16px', verticalAlign: 'middle' }}>
+                    <ReturnConditionMultiSelect
+                      mode="return"
+                      borrowCondition={item.borrowCondition}
+                      borrowConditions={item.borrowConditions}
+                      selectedConditions={item.conditions}
+                      width="210px"
+                      onChange={(nextConds) =>
+                        handleConditionsChange(item.detailId || item.borrowDetailId, nextConds)
+                      }
                     />
                   </td>
 
-                  <td style={{ padding: '12px 16px' }}>
+                  <td style={{ padding: (item.overdueFine || 0) > 0 ? '12px 16px 30px' : '12px 16px', verticalAlign: 'middle', textAlign: 'right' }}>
+                    <div style={{ position: 'relative', display: 'inline-block' }}>
+                      <input
+                        type="number"
+                        className="date-input"
+                        style={{ padding: '6px 8px', fontSize: '11px', width: '100px', textAlign: 'right', boxSizing: 'border-box' }}
+                        min={item.overdueFine || 0}
+                        step="5000"
+                        value={item.totalSurcharge ?? item.damageFee ?? 0}
+                        onChange={(e) => handleDamageFeeChange(item.detailId || item.borrowDetailId, e.target.value)}
+                      />
+                      {(item.overdueFine || 0) > 0 && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: 'calc(100% + 3px)',
+                            right: 0,
+                            fontSize: '10px',
+                            lineHeight: 1.35,
+                            color: '#9a3412',
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                            textAlign: 'right'
+                          }}
+                        >
+                          <div>Trễ {(item.overdueFine || 0).toLocaleString('vi-VN')} đ</div>
+                          {Number(item.damageFee || 0) > 0 && (
+                            <div>Hư hại {Number(item.damageFee).toLocaleString('vi-VN')} đ</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </td>
+
+                  <td style={{ padding: (item.overdueFine || 0) > 0 ? '12px 16px 30px' : '12px 16px', verticalAlign: 'middle' }}>
                     <input
                       type="text"
                       className="date-input"
-                      style={{ padding: '6px 8px', fontSize: '11px', width: '150px' }}
+                      style={{ padding: '6px 8px', fontSize: '11px', width: '150px', boxSizing: 'border-box' }}
                       placeholder="Ghi chú thêm..."
                       value={item.inspectorNote}
                       onChange={(e) => handleItemNoteChange(item.detailId || item.borrowDetailId, e.target.value)}
@@ -674,14 +791,81 @@ export default function ReturnVerificationView({ verificationData, stationCampus
           </h4>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475467', marginBottom: '6px' }}>
-            <span>Phí quá hạn ({data.totalOverdueDays || 0} ngày):</span>
+            <span>Phí quá hạn phiếu này ({data.totalOverdueDays || 0} ngày):</span>
             <strong>{(data.totalOverdueFine || 0).toLocaleString('vi-VN')} đ</strong>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475467', marginBottom: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475467', marginBottom: '6px' }}>
             <span>Phí sách hư hại / mất:</span>
             <strong>{(data.totalDamageFee || 0).toLocaleString('vi-VN')} đ</strong>
           </div>
+
+          {(Number(data.accountFineAmount ?? data.unpaidPreviousFines ?? 0) > 0 || accountFineItems.length > 0) && (
+            <div style={{ marginBottom: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#c2410c', marginBottom: '4px' }}>
+                <span>Nợ phạt tài khoản đã chọn thu gộp:</span>
+                <strong>{selectedAccountFineAmount.toLocaleString('vi-VN')} đ</strong>
+              </div>
+              {accountFineItems.length > 0 && (
+                <div style={{ padding: '6px 8px', borderRadius: '6px', background: '#fff7ed', border: '1px solid #fed7aa', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#9a3412' }}>
+                      Sách quá hạn / nợ phạt còn lại (tích chọn để thu gộp):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleToggleAllAccountFines}
+                      style={{
+                        border: '1px solid #fdba74',
+                        background: '#ffffff',
+                        color: '#c2410c',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        borderRadius: '4px',
+                        padding: '1px 6px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {selectedAccountFineKeys.length === accountFineItems.length ? 'Bỏ chọn' : 'Chọn tất cả'}
+                    </button>
+                  </div>
+                  {accountFineItems.map((fineItem, idx) => {
+                    const itemKey = getAccountFineItemKey(fineItem, idx)
+                    const isChecked = selectedAccountFineKeys.includes(itemKey)
+                    return (
+                      <label
+                        key={itemKey}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '11px',
+                          color: '#9a3412',
+                          padding: '4px 6px',
+                          borderRadius: '4px',
+                          background: isChecked ? '#ffedd5' : '#ffffff',
+                          border: isChecked ? '1px solid #fb923c' : '1px solid #fed7aa',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleAccountFineSelection(itemKey)}
+                            style={{ cursor: 'pointer', flexShrink: 0 }}
+                          />
+                          <span>{fineItem.label || fineItem.bookTitle || fineItem.note}</span>
+                        </span>
+                        <strong style={{ flexShrink: 0 }}>{Number(fineItem.amount || 0).toLocaleString('vi-VN')} đ</strong>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           <div
             style={{
@@ -692,13 +876,13 @@ export default function ReturnVerificationView({ verificationData, stationCampus
               alignItems: 'center'
             }}
           >
-            <strong style={{ fontSize: '14px', color: '#0f172a' }}>Tổng tiền phải nộp:</strong>
-            <strong style={{ fontSize: '18px', color: data.totalFineAmount > 0 ? '#dc2626' : '#16a34a' }}>
-              {(data.totalFineAmount || 0).toLocaleString('vi-VN')} VNĐ
+            <strong style={{ fontSize: '14px', color: '#0f172a' }}>Tổng tiền phải nộp (thu 1 lần):</strong>
+            <strong style={{ fontSize: '18px', color: effectiveTotalFineAmount > 0 ? '#dc2626' : '#16a34a' }}>
+              {effectiveTotalFineAmount.toLocaleString('vi-VN')} VNĐ
             </strong>
           </div>
 
-          {data.totalFineAmount > 0 && (
+          {effectiveTotalFineAmount > 0 && (
             <div style={{ marginTop: '12px' }}>
               <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '6px' }}>
                 Phương thức thu tiền phạt:
@@ -769,7 +953,7 @@ export default function ReturnVerificationView({ verificationData, stationCampus
                 Hủy bỏ
               </button>
             )}
-            {data.totalFineAmount > 0 && paymentMethod === 'TRANSFER' ? (
+            {effectiveTotalFineAmount > 0 && paymentMethod === 'TRANSFER' ? (
               !qrPaymentSession && (
                 <button
                   type="button"
@@ -811,10 +995,10 @@ export default function ReturnVerificationView({ verificationData, stationCampus
         </div>
       </div>
 
-      {data.totalFineAmount > 0 && paymentMethod === 'TRANSFER' && qrPaymentSession && (
+      {effectiveTotalFineAmount > 0 && paymentMethod === 'TRANSFER' && qrPaymentSession && (
         <VietQrPaymentBox
           session={qrPaymentSession}
-          currentAmount={data.totalFineAmount}
+          currentAmount={effectiveTotalFineAmount}
           disabled={isWrongCampus}
           submitting={submitting || qrLoading}
           onRefreshQr={handleGenerateQrPayment}

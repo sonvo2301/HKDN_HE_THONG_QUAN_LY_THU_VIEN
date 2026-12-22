@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
@@ -24,7 +25,19 @@ import {
   XCircle
 } from 'lucide-react'
 import orderApi from '../services/orderApi'
-import { BORROW_CONDITION_OPTIONS, getBookConditionMeta } from '../utils/bookCondition'
+import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
+import {
+  getBookConditionMeta,
+  getHighestSeverityCondition,
+  normalizeBorrowConditions
+} from '../utils/bookCondition'
+import {
+  getCampusDisplayName,
+  getLockedLibrarianCampus,
+  isAdminUser,
+  parseAdminQrScan,
+  updateScanStationHistory
+} from '../utils/qrScanParser'
 
 /*
   Dinh nghia 4 cot quy trinh Kanban theo tien trinh don muon sach.
@@ -75,11 +88,16 @@ function formatDateTime(value) {
   Giao dien Kanban board theo doi va dieu phoi tien trinh don muon sach.
 */
 export default function OrderWorkflowPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const lockedCampus = getLockedLibrarianCampus()
+  const isAdmin = isAdminUser()
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [selectedDate, setSelectedDate] = useState('')
   const [selectedSlot, setSelectedSlot] = useState('ALL')
+  const [campusMismatchAlert, setCampusMismatchAlert] = useState(null)
 
   /* Toast phan hoi */
   const [toastMessage, setToastMessage] = useState(null)
@@ -98,11 +116,14 @@ export default function OrderWorkflowPage() {
   const [highlightedStage, setHighlightedStage] = useState(null)
   const stageSectionRefs = useRef({})
   const highlightTimerRef = useRef(null)
+  const lastScanTriggerRef = useRef(null)
 
   function scrollToStage(stageId) {
     const el = stageSectionRefs.current[stageId]
     if (!el) return
-    el.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+    }
     setHighlightedStage(stageId)
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
     highlightTimerRef.current = setTimeout(() => {
@@ -143,6 +164,126 @@ export default function OrderWorkflowPage() {
     fetchOrders()
   }, [])
 
+  /* Tu dong cuon va nhan manh muc trang thai khi dieu huong tu trang Tong quan (VD: Don moi cho soan) */
+  useEffect(() => {
+    const focusStage = location.state?.focusStage
+    if (!focusStage || loading) return
+    const timer = setTimeout(() => {
+      scrollToStage(focusStage)
+    }, 180)
+    return () => clearTimeout(timer)
+  }, [location.state?.focusStage, loading])
+
+  /* Tu dong mo modal Chi tiet don muon sach khi dieu huong tu Tram quet QR hoac may quet toan cuc */
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search || '')
+    const scannedFromState = location.state?.scannedQr
+    const scanNonce = location.state?.scanNonce
+    const queryCode = searchParams.get('orderCode') || searchParams.get('openCode')
+    const targetOrderCode =
+      location.state?.openOrderCode ||
+      scannedFromState?.code ||
+      queryCode ||
+      null
+    const targetOrderId =
+      location.state?.openOrderId ||
+      scannedFromState?.orderId ||
+      null
+
+    if (!targetOrderCode && !targetOrderId) return
+
+    const triggerKey = scanNonce
+      ? `nonce:${scanNonce}`
+      : `order:${targetOrderCode || ''}:${targetOrderId || ''}`
+    if (lastScanTriggerRef.current === triggerKey) return
+    lastScanTriggerRef.current = triggerKey
+
+    let active = true
+    async function openTargetOrder() {
+      const upperTarget = targetOrderCode ? String(targetOrderCode).trim().toUpperCase() : ''
+      let matched = orders.find(
+        (o) =>
+          (upperTarget && o.orderCode?.toUpperCase() === upperTarget) ||
+          (targetOrderId != null && String(o.id) === String(targetOrderId))
+      )
+
+      if (!matched) {
+        try {
+          matched = await orderApi.getById(targetOrderCode || targetOrderId)
+        } catch {
+          matched = null
+        }
+      }
+
+      if (!active) return
+      if (
+        matched?.campusMismatch ||
+        (!isAdmin && lockedCampus && matched?.pickupCampus && matched.pickupCampus !== lockedCampus)
+      ) {
+        const expectedCode = matched?.orderCampus || matched?.pickupCampus || ''
+        const expectedLabel =
+          matched?.orderCampusLabel || matched?.campusLabel || getCampusDisplayName(expectedCode)
+        const currentLabel =
+          matched?.librarianCampusLabel || getCampusDisplayName(lockedCampus)
+        setSelectedOrder(null)
+        setCampusMismatchAlert({
+          code: matched?.orderCode || targetOrderCode || `#${targetOrderId}`,
+          currentCampusLabel: currentLabel,
+          expectedCampusLabel: expectedLabel,
+          message:
+            matched?.message ||
+            `Tài khoản Thủ thư của bạn thuộc ${currentLabel}, nhưng đơn mượn ${matched?.orderCode || targetOrderCode} thuộc ${expectedLabel}.`
+        })
+        updateScanStationHistory(matched?.orderCode || targetOrderCode || `#${targetOrderId}`, {
+          campus: lockedCampus,
+          status: 'WARNING',
+          warning: `Sai cơ sở: Trạm ${lockedCampus} ≠ Đơn ${expectedCode || expectedLabel}`
+        })
+        return
+      }
+      if (matched) {
+        setCampusMismatchAlert(null)
+        setSearchKeyword('')
+        setSelectedDate('')
+        setSelectedSlot('ALL')
+        orderApi.getAll({}).then(setOrders).catch(() => {})
+        openOrderDetail(matched)
+        updateScanStationHistory(matched.orderCode || targetOrderCode || `#${matched.id}`, {
+          student: matched.studentName
+            ? `${matched.studentName}${matched.studentId ? ` (${matched.studentId})` : ''}`
+            : undefined
+        })
+        const stageId =
+          matched.status === 'NEW' || matched.status === 'PENDING' || matched.status === 'PROCESSING'
+            ? 'PENDING'
+            : matched.status === 'READY_FOR_PICKUP'
+              ? 'READY_FOR_PICKUP'
+              : matched.status === 'BORROWED' && !matched.isOverdue
+                ? 'BORROWED'
+                : 'COMPLETED_OR_OVERDUE'
+        setTimeout(() => {
+          scrollToStage(stageId)
+        }, 160)
+        showToast(
+          `Đã quét QR & mở chi tiết đơn ${matched.orderCode || targetOrderCode || `#${targetOrderId}`}`
+        )
+      } else {
+        showToast(`Không tìm thấy đơn mượn ${targetOrderCode || targetOrderId}`, 'error')
+      }
+    }
+
+    openTargetOrder()
+    return () => {
+      active = false
+    }
+  }, [
+    location.state?.scanNonce,
+    location.state?.scannedQr,
+    location.state?.openOrderCode,
+    location.state?.openOrderId,
+    location.search
+  ])
+
   /* Loc don theo ca nhan sach */
   const filteredOrders = orders.filter((order) => {
     if (selectedSlot !== 'ALL' && order.pickupSlot !== selectedSlot) {
@@ -155,25 +296,66 @@ export default function OrderWorkflowPage() {
     setSelectedOrder(order)
     const items = order?.items || order?.books || []
     setBorrowConditions(
-      items.map((item) => ({
-        borrowDetailId: item.borrowDetailId,
-        title: item.title,
-        author: item.author,
-        code: item.code,
-        shelfLocation: item.shelfLocation,
-        quantity: item.quantity || 1,
-        borrowCondition: item.borrowCondition || 'NORMAL',
-        borrowConditionNote: item.borrowConditionNote || ''
-      }))
+      items.map((item) => {
+        const conds = normalizeBorrowConditions(
+          Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
+            ? item.borrowConditions
+            : [item.borrowCondition || 'NORMAL']
+        )
+        return {
+          borrowDetailId: item.borrowDetailId,
+          title: item.title,
+          author: item.author,
+          code: item.code,
+          shelfLocation: item.shelfLocation,
+          quantity: item.quantity || 1,
+          borrowConditions: conds,
+          borrowCondition: getHighestSeverityCondition(conds),
+          borrowConditionNote: item.borrowConditionNote || ''
+        }
+      })
     )
   }
 
   function updateBorrowConditionItem(borrowDetailId, field, value) {
     setBorrowConditions((prev) =>
-      prev.map((item) =>
-        item.borrowDetailId === borrowDetailId ? { ...item, [field]: value } : item
-      )
+      prev.map((item) => {
+        if (item.borrowDetailId !== borrowDetailId) return item
+        if (field === 'borrowConditions') {
+          const normalized = normalizeBorrowConditions(value)
+          return {
+            ...item,
+            borrowConditions: normalized,
+            borrowCondition: getHighestSeverityCondition(normalized)
+          }
+        }
+        return { ...item, [field]: value }
+      })
     )
+  }
+
+  function mergeOrderConditions(orderObj, savedList = []) {
+    if (!orderObj || !Array.isArray(savedList) || savedList.length === 0) return orderObj
+    const byId = new Map(savedList.map((entry) => [entry.borrowDetailId, entry]))
+    const applyPatch = (arr) =>
+      Array.isArray(arr)
+        ? arr.map((it) => {
+            const matched = byId.get(it.borrowDetailId)
+            return matched
+              ? {
+                  ...it,
+                  borrowCondition: matched.borrowCondition,
+                  borrowConditions: matched.borrowConditions,
+                  borrowConditionNote: matched.borrowConditionNote
+                }
+              : it
+          })
+        : arr
+    return {
+      ...orderObj,
+      items: applyPatch(orderObj.items),
+      books: applyPatch(orderObj.books)
+    }
   }
 
   async function handleSaveBorrowConditions() {
@@ -182,12 +364,17 @@ export default function OrderWorkflowPage() {
     try {
       const payload = borrowConditions
         .filter((item) => item.borrowDetailId)
-        .map((item) => ({
-          borrowDetailId: item.borrowDetailId,
-          borrowCondition: item.borrowCondition || 'NORMAL',
-          borrowConditionNote: item.borrowConditionNote || ''
-        }))
+        .map((item) => {
+          const normalized = normalizeBorrowConditions(item.borrowConditions || [item.borrowCondition])
+          return {
+            borrowDetailId: item.borrowDetailId,
+            borrowCondition: getHighestSeverityCondition(normalized),
+            borrowConditions: normalized,
+            borrowConditionNote: item.borrowConditionNote || ''
+          }
+        })
       await orderApi.saveBorrowConditions(selectedOrder.id, payload)
+      setSelectedOrder((prev) => (prev && prev.id === selectedOrder.id ? mergeOrderConditions(prev, payload) : prev))
       showToast(`Đã lưu tình trạng sách ban đầu cho đơn #${selectedOrder.orderCode}`)
       fetchOrders()
     } catch (err) {
@@ -203,20 +390,37 @@ export default function OrderWorkflowPage() {
       const payloadConditions = Array.isArray(conditionItems)
         ? conditionItems
           .filter((item) => item.borrowDetailId)
-          .map((item) => ({
-            borrowDetailId: item.borrowDetailId,
-            borrowCondition: item.borrowCondition || 'NORMAL',
-            borrowConditionNote: item.borrowConditionNote || ''
-          }))
+          .map((item) => {
+            const normalized = normalizeBorrowConditions(item.borrowConditions || [item.borrowCondition])
+            return {
+              borrowDetailId: item.borrowDetailId,
+              borrowCondition: getHighestSeverityCondition(normalized),
+              borrowConditions: normalized,
+              borrowConditionNote: item.borrowConditionNote || ''
+            }
+          })
         : null
 
-      await orderApi.updateStatus(order.id, newStatus, '', payloadConditions)
+      const updatedOrder = await orderApi.updateStatus(order.id, newStatus, '', payloadConditions)
       showToast(`Đã chuyển đơn #${order.orderCode} sang trạng thái ${actionName}`)
       fetchOrders()
       if (selectedOrder && selectedOrder.id === order.id) {
+        const updatedItems = (selectedOrder.items || selectedOrder.books || []).map((item) => {
+          const cond = payloadConditions?.find((c) => c.borrowDetailId === item.borrowDetailId)
+          return cond
+            ? {
+                ...item,
+                borrowCondition: cond.borrowCondition,
+                borrowConditionNote: cond.borrowConditionNote
+              }
+            : item
+        })
         setSelectedOrder({
           ...selectedOrder,
-          status: newStatus
+          status: newStatus,
+          statusLabel: actionName,
+          items: updatedItems,
+          books: updatedItems
         })
       }
     } catch (err) {
@@ -224,34 +428,66 @@ export default function OrderWorkflowPage() {
     }
   }
 
-  /* Xu ly ban giao nhanh qua nhap ma QR */
+  /* Xu ly ban giao nhanh qua nhap/quet ma QR -> Mo chi tiet don de kiem tra tinh trang truoc khi ban giao */
   async function handleQuickVerifyQr(e) {
     e.preventDefault()
     if (!qrInputCode.trim()) return
 
     try {
       const raw = qrInputCode.trim()
+      const parsed = parseAdminQrScan(raw)
       const orderCodeMatch = raw.match(/(?:OD|ORD)-[A-Z0-9-]+/i)
-      let orderIdToVerify = raw
-      let studentId = ''
+      const legacyIdMatch = raw.match(/orderId:(\d+)/i)
+      let targetKey = raw
 
       if (orderCodeMatch) {
-        orderIdToVerify = orderCodeMatch[0].toUpperCase()
+        targetKey = orderCodeMatch[0].toUpperCase()
+      } else if (legacyIdMatch) {
+        targetKey = legacyIdMatch[1]
       } else if (raw.includes('|')) {
         const parts = raw.split('|')
-        studentId = parts[2] || ''
-        if (!/orderId:\d+/i.test(raw) && !/orderCode:/i.test(raw)) {
-          orderIdToVerify = parts[1] || raw
-        }
+        targetKey = parts[1] || raw
       }
 
-      const res = await orderApi.verifyPickupQr(orderIdToVerify, studentId)
-      showToast(res.message || 'Xác thực nhận sách thành công!')
+      const upperTarget = String(targetKey).toUpperCase()
+      let matched = orders.find(
+        (o) =>
+          o.orderCode?.toUpperCase() === upperTarget ||
+          String(o.id) === String(targetKey)
+      )
+
+      if (!matched) {
+        matched = await orderApi.getById(targetKey)
+      }
+
       setIsQrModalOpen(false)
       setQrInputCode('')
-      fetchOrders()
+
+      if (
+        matched?.campusMismatch ||
+        (!isAdmin && lockedCampus && matched?.pickupCampus && matched.pickupCampus !== lockedCampus)
+      ) {
+        const expectedCode = matched?.orderCampus || matched?.pickupCampus || ''
+        const expectedLabel =
+          matched?.orderCampusLabel || matched?.campusLabel || getCampusDisplayName(expectedCode)
+        const currentLabel =
+          matched?.librarianCampusLabel || getCampusDisplayName(lockedCampus)
+        setSelectedOrder(null)
+        setCampusMismatchAlert({
+          code: matched?.orderCode || upperTarget,
+          currentCampusLabel: currentLabel,
+          expectedCampusLabel: expectedLabel,
+          message:
+            matched?.message ||
+            `Tài khoản Thủ thư của bạn thuộc ${currentLabel}, nhưng đơn mượn ${matched?.orderCode || upperTarget} thuộc ${expectedLabel}.`
+        })
+        return
+      }
+
+      openOrderDetail(matched)
+      showToast(`Đã nhận diện đơn #${matched.orderCode}. Vui lòng kiểm tra tình trạng sách và xác nhận bàn giao.`)
     } catch (err) {
-      alert('Không thể xác thực mã QR: ' + err.message)
+      alert('Không thể tra cứu mã QR: ' + err.message)
     }
   }
 
@@ -1237,20 +1473,13 @@ export default function OrderWorkflowPage() {
                               </span>
                             </td>
                             <td style={{ padding: '8px 8px' }}>
-                              <select
-                                className="date-input"
-                                style={{ width: '100%', padding: '6px 8px', fontSize: '11px' }}
-                                value={item.borrowCondition}
-                                onChange={(e) =>
-                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowCondition', e.target.value)
+                              <ReturnConditionMultiSelect
+                                mode="borrow"
+                                selectedConditions={item.borrowConditions}
+                                onChange={(nextConds) =>
+                                  updateBorrowConditionItem(item.borrowDetailId, 'borrowConditions', nextConds)
                                 }
-                              >
-                                {BORROW_CONDITION_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </select>
+                              />
                             </td>
                             <td style={{ padding: '8px 10px' }}>
                               <input
@@ -1320,7 +1549,11 @@ export default function OrderWorkflowPage() {
                     </thead>
                     <tbody>
                       {(selectedOrder.items || selectedOrder.books)?.map((item, idx) => {
-                        const condMeta = getBookConditionMeta(item.borrowCondition)
+                        const condList = normalizeBorrowConditions(
+                          Array.isArray(item.borrowConditions) && item.borrowConditions.length > 0
+                            ? item.borrowConditions
+                            : [item.borrowCondition || 'NORMAL']
+                        )
                         return (
                           <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
                             <td style={{ padding: '8px 12px', wordBreak: 'break-word' }}>
@@ -1343,20 +1576,35 @@ export default function OrderWorkflowPage() {
                               </span>
                             </td>
                             <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                              <span
+                              <div
                                 style={{
-                                  display: 'inline-block',
-                                  padding: '2px 8px',
-                                  borderRadius: '4px',
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  background: condMeta.bg,
-                                  color: condMeta.color,
-                                  border: `1px solid ${condMeta.border}`
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  justifyContent: 'center',
+                                  gap: '4px'
                                 }}
                               >
-                                {condMeta.label}
-                              </span>
+                                {condList.map((condCode, cIdx) => {
+                                  const condMeta = getBookConditionMeta(condCode)
+                                  return (
+                                    <span
+                                      key={cIdx}
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '2px 8px',
+                                        borderRadius: '4px',
+                                        fontSize: '10.5px',
+                                        fontWeight: 600,
+                                        background: condMeta.bg,
+                                        color: condMeta.color,
+                                        border: `1px solid ${condMeta.border}`
+                                      }}
+                                    >
+                                      {condMeta.label}
+                                    </span>
+                                  )
+                                })}
+                              </div>
                               {item.borrowConditionNote && (
                                 <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>
                                   {item.borrowConditionNote}
@@ -1445,7 +1693,7 @@ export default function OrderWorkflowPage() {
                 </button>
               )}
 
-              {selectedOrder.status === 'READY_FOR_PICKUP' && (
+              {['NEW', 'PENDING', 'PROCESSING', 'READY_FOR_PICKUP'].includes(selectedOrder.status) && (
                 <button
                   type="button"
                   className="button button--primary"
@@ -1539,6 +1787,91 @@ export default function OrderWorkflowPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL THONG BAO SAI CO SO (KHONG HIEN THI SACH TRONG DON) */}
+      {campusMismatchAlert && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 80,
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '460px',
+              width: '100%',
+              padding: '24px',
+              textAlign: 'center',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)',
+              border: '1.5px solid #fecaca'
+            }}
+          >
+            <div
+              style={{
+                width: '54px',
+                height: '54px',
+                borderRadius: '50%',
+                background: '#fee2e2',
+                color: '#dc2626',
+                display: 'grid',
+                placeItems: 'center',
+                margin: '0 auto 14px'
+              }}
+            >
+              <AlertCircle size={28} />
+            </div>
+            <h3 style={{ margin: '0 0 8px', fontSize: '17px', fontWeight: 700, color: '#991b1b' }}>
+              Sai cơ sở tiếp nhận!
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#334155', lineHeight: 1.6 }}>
+              {campusMismatchAlert.message}
+            </p>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '8px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                fontSize: '12px',
+                color: '#7f1d1d',
+                marginBottom: '18px',
+                textAlign: 'left',
+                lineHeight: 1.55
+              }}
+            >
+              <div>
+                <strong>Mã đơn mượn:</strong> {campusMismatchAlert.code}
+              </div>
+              <div>
+                <strong>Cơ sở của bạn:</strong> {campusMismatchAlert.currentCampusLabel}
+              </div>
+              <div>
+                <strong>Cơ sở của đơn mượn:</strong> {campusMismatchAlert.expectedCampusLabel}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="button button--primary"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                background: '#dc2626',
+                borderColor: '#dc2626'
+              }}
+              onClick={() => setCampusMismatchAlert(null)}
+            >
+              Đóng thông báo
+            </button>
           </div>
         </div>
       )}

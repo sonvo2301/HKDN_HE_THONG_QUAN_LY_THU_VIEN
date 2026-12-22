@@ -87,6 +87,7 @@ export default function Html5QrScanner({
   const readerElementId = 'qr-reader-' + rawId.replace(/[^a-zA-Z0-9_-]/g, '')
   const fileInputRef = useRef(null)
   const scannerRef = useRef(null)
+  const lastScanRef = useRef({ text: '', time: 0 })
 
   const [isScanning, setIsScanning] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
@@ -160,8 +161,14 @@ export default function Html5QrScanner({
     }
   }, [])
 
-  // Xu ly khi quet thanh cong ma QR
+  // Xu ly khi quet thanh cong ma QR (chong goi trung lap lien tuc cung 1 ma trong 1.5s)
   const handleSuccess = (decodedText, decodedResult) => {
+    const now = Date.now()
+    if (lastScanRef.current.text === decodedText && now - lastScanRef.current.time < 1500) {
+      return
+    }
+    lastScanRef.current = { text: decodedText, time: now }
+
     const parsed = parseQrData(decodedText)
     setScannedResult(parsed)
     setScanCount((prev) => prev + 1)
@@ -182,7 +189,7 @@ export default function Html5QrScanner({
   }
 
   // Bat dau quet camera
-  const startScanning = async () => {
+  const startScanning = async (overrideCameraId = null) => {
     try {
       setErrorMessage('')
       setStatusMessage('Đang kết nối camera...')
@@ -198,13 +205,24 @@ export default function Html5QrScanner({
         await scanner.stop()
       }
 
-      const cameraConfig = selectedCameraId
-        ? { deviceId: { exact: selectedCameraId } }
+      const targetCameraId = typeof overrideCameraId === 'string' && overrideCameraId
+        ? overrideCameraId
+        : selectedCameraId
+
+      const cameraConfig = targetCameraId
+        ? { deviceId: { exact: targetCameraId } }
         : { facingMode: 'environment' }
 
       const scanConfig = {
         fps: fps,
-        qrbox: typeof qrbox === 'number' ? { width: qrbox, height: qrbox } : qrbox,
+        qrbox: (viewfinderWidth, viewfinderHeight) => {
+          const minEdge = Math.min(viewfinderWidth, viewfinderHeight)
+          if (minEdge > 0) {
+            const size = Math.max(180, Math.min(300, Math.floor(minEdge * 0.7)))
+            return { width: size, height: size }
+          }
+          return typeof qrbox === 'number' ? { width: qrbox, height: qrbox } : qrbox
+        },
         aspectRatio: aspectRatio
       }
 
@@ -401,13 +419,17 @@ export default function Html5QrScanner({
           border: '2px solid #334155'
         }}
       >
-        {/* Phan tu DOM chua video cua thu vien html5-qrcode */}
+        {/* Phan tu DOM chua video cua thu vien html5-qrcode: luon giu kich thuoc 100% x 340px de video can giua khong bi lech */}
         <div
           id={readerElementId}
+          className="qr-reader-host"
           style={{
             width: '100%',
-            height: '100%',
-            display: isScanning ? 'block' : 'none'
+            minHeight: '340px',
+            opacity: isScanning ? 1 : 0,
+            position: isScanning ? 'relative' : 'absolute',
+            inset: isScanning ? undefined : 0,
+            pointerEvents: isScanning ? 'auto' : 'none'
           }}
         />
 
@@ -415,6 +437,8 @@ export default function Html5QrScanner({
         {!isScanning && (
           <div
             style={{
+              position: 'relative',
+              zIndex: 2,
               textAlign: 'center',
               color: '#94a3b8',
               padding: '40px 20px'
@@ -610,10 +634,10 @@ export default function Html5QrScanner({
                 id="cameraSelect"
                 value={selectedCameraId}
                 onChange={(e) => {
-                  setSelectedCameraId(e.target.value)
+                  const nextCameraId = e.target.value
+                  setSelectedCameraId(nextCameraId)
                   if (isScanning) {
-                    // Khoi dong lai voi camera moi
-                    setTimeout(() => startScanning(), 100)
+                    startScanning(nextCameraId)
                   }
                 }}
                 style={{

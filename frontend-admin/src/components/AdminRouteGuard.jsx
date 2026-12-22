@@ -120,6 +120,11 @@ export default function AdminRouteGuard({ children, requiredRole = 'LIBRARIAN' }
     )
   }
 
+  /* Neu Thu thu co tinh truy cap khu vuc chi danh cho ADMIN (VD: /users) -> chuyen ve Tong quan */
+  if (requiredRole === 'ADMIN' && role === 'LIBRARIAN') {
+    return <Navigate to="/dashboard" replace />
+  }
+
   /* Truong hop vai tro khong du quyen han (vi du role STUDENT co tinh truy cap Admin) */
   if (requiredRole && role !== requiredRole && role !== 'ADMIN') {
     return (

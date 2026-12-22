@@ -4,11 +4,20 @@ import axios from 'axios'
  * Cấu hình phiên bản Axios dùng chung cho toàn bộ giao diện quản trị Admin.
  * Tự động gắn token xác thực vào header và chuẩn hóa kết quả phản hồi từ API.
  */
+const defaultBaseUrl =
+  typeof window !== 'undefined' && !import.meta.env?.VITEST
+    ? '/api'
+    : 'http://localhost:8080/api'
+
 const axiosClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8080/api',
+  baseURL:
+    import.meta.env.VITE_API_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    (import.meta.env?.VITEST ? 'http://localhost:8080/api' : '/api'),
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
   },
 })
 

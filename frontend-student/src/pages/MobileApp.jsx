@@ -1783,16 +1783,27 @@ export default function MobileApp() {
       )}
 
       {/* Toast thông báo */}
-      {toastMessage && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-6 left-4 right-4 z-[60] bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold max-w-sm mx-auto"
-        >
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
+      {toastMessage && (() => {
+        const isErrorToast = /(lỗi|không thể|chặn|khóa|vui lòng|vượt|bắt buộc|sai|hết|quá hạn|đã có sẵn)/i.test(
+          toastMessage
+        );
+        return (
+          <div
+            role={isErrorToast ? 'alert' : 'status'}
+            aria-live="polite"
+            className={`fixed bottom-6 left-4 right-4 z-[60] bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold max-w-sm mx-auto ${
+              isErrorToast ? 'border border-rose-500/50' : ''
+            }`}
+          >
+            {isErrorToast ? (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            ) : (
+              <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+            )}
+            <span>{toastMessage}</span>
+          </div>
+        );
+      })()}
     </div>
   );
 }

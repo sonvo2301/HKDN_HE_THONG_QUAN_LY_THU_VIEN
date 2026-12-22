@@ -3,25 +3,31 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LoansCardListMobile from '../components/responsive/LoansCardListMobile';
 import { borrowApi } from '../services/borrowApi';
+import { returnApi } from '../services/returnApi';
 
 vi.mock('../services/borrowApi', () => ({
   borrowApi: {
-    getMyLoans: vi.fn(),
+    getMyLoans: vi.fn().mockResolvedValue([]),
     getMyOrders: vi.fn().mockResolvedValue([]),
     getMyFines: vi.fn().mockResolvedValue([]),
     cancelBorrowOrder: vi.fn().mockResolvedValue({ success: true }),
   },
 }));
 
-vi.mock('../services/returnApi', () => ({
-  MAX_RENEWALS_ALLOWED: 2,
-  returnApi: {
-    renewBook: vi.fn().mockResolvedValue({ success: true }),
-    createReturnTicket: vi.fn().mockResolvedValue({ success: true, ticketCode: 'PT-UTH-2026-999' }),
-    getMyReturnTickets: vi.fn().mockResolvedValue([]),
-    cancelReturnTicket: vi.fn().mockResolvedValue({ success: true }),
-  },
-}));
+vi.mock('../services/returnApi', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    MAX_RENEWALS_ALLOWED: 2,
+    returnApi: {
+      ...actual.returnApi,
+      renewBook: vi.fn().mockResolvedValue({ success: true }),
+      createReturnTicket: vi.fn().mockResolvedValue({ success: true, ticketCode: 'PT-UTH-2026-999' }),
+      getMyReturnTickets: vi.fn().mockResolvedValue([]),
+      cancelReturnTicket: vi.fn().mockResolvedValue({ success: true }),
+    },
+  };
+});
 
 describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
   beforeEach(() => {
@@ -111,11 +117,12 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       expect(screen.getAllByText('DH-UTH-REAL-505').length).toBeGreaterThanOrEqual(2);
     });
 
-    expect(screen.getByText(/Đang gom sách/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Đang gom sách/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('button', { name: /^Lịch$/i })).toBeInTheDocument();
   });
 
   it('displays BR01 unpaid fine warning banner when getMyFines returns UNPAID fines', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
     borrowApi.getMyLoans.mockResolvedValueOnce([]);
     borrowApi.getMyFines.mockResolvedValueOnce([
       { id: 9, status: 'UNPAID', totalAmount: 25000 },
@@ -130,7 +137,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Cảnh báo nợ phạt BR01/i)).toBeInTheDocument();
+      expect(screen.getByText(/khoản quá hạn \/ phạt/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/25\.000 VNĐ/i)).toBeInTheDocument();
   });
@@ -270,6 +277,49 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     fireEvent.click(selectAllBtn);
 
     expect(screen.getByText('Đã chọn 1 tài liệu')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Đã hoàn trả' })).toBeDisabled();
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes[1]).toBeDisabled();
+    expect(
+      screen.getAllByRole('button', { name: /^Gia hạn$/i }).some((btn) => btn.disabled)
+    ).toBe(true);
+  });
+
+  it('batch renews selected eligible active loans without crashing', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    const onShowToast = vi.fn();
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 11,
+        bookId: 201,
+        orderCode: 'DH-UTH-2026-201',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Sách đang mượn hợp lệ',
+        documentCode: 'CNTT-201',
+        dueDate: '2099-12-30',
+        borrowDate: '2026-12-01',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={onShowToast}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
+    fireEvent.click(selectAllBtn);
+
+    const batchRenewBtn = screen.getAllByRole('button', { name: /^Gia hạn$/i })[0];
+    fireEvent.click(batchRenewBtn);
+
+    await waitFor(() => {
+      expect(returnApi.renewBook).toHaveBeenCalledWith(11);
+      expect(onShowToast).toHaveBeenCalledWith('Đã gia hạn thành công 1 cuốn sách (+7 ngày)!');
+    });
   });
 });

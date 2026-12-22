@@ -37,8 +37,19 @@ public class PaymentController {
         List<ReturnItemInspection> items = (request != null) ? request.getItems() : null;
         String librarianNote = (request != null) ? request.getLibrarianNote() : null;
         String stationCampus = (request != null) ? request.getStationCampus() : null;
+        Boolean includeAccountFines = (request != null) ? request.getIncludeAccountFines() : null;
+        List<Long> settledFineIds = (request != null) ? request.getSettledFineIds() : null;
+        List<Long> settledBorrowDetailIds = (request != null) ? request.getSettledBorrowDetailIds() : null;
 
-        Map<String, Object> data = paymentService.createReturnTicketQr(ticketId, items, librarianNote, stationCampus);
+        Map<String, Object> data = paymentService.createReturnTicketQr(
+                ticketId,
+                items,
+                librarianNote,
+                stationCampus,
+                includeAccountFines,
+                settledFineIds,
+                settledBorrowDetailIds
+        );
         return ResponseEntity.ok(ApiResponse.success("Đã tạo mã QR chuyển khoản Techcombank", data));
     }
 
