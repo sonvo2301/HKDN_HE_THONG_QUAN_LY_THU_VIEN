@@ -204,10 +204,11 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
     }
   };
 
-  // Kiểm tra 4 tiêu chí mật khẩu trực tiếp
+  // Kiểm tra các tiêu chí mật khẩu trực tiếp
   const pwdChecks = {
     minLength: regPassword.length >= 8,
     hasUpper: /[A-Z]/.test(regPassword),
+    hasLower: /[a-z]/.test(regPassword),
     hasNumber: /[0-9]/.test(regPassword),
     hasSpecial: /[^A-Za-z0-9]/.test(regPassword),
   };
@@ -268,7 +269,8 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
   const isRegStudentIdValid = /^\d{12}$/.test(regStudentId.trim());
   const isRegEmailValid = /^[^\s@]+@ut\.edu\.vn$/i.test(regEmail.trim());
   const isRegMajorValid = regMajor.trim().length > 0;
-  const isRegPasswordValid = regPassword.length >= 8;
+  const isRegPasswordValid =
+    pwdChecks.minLength && pwdChecks.hasUpper && pwdChecks.hasLower && pwdChecks.hasNumber;
   const canSubmitRegister =
     isRegFullNameValid &&
     isRegStudentIdValid &&
@@ -467,7 +469,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
       return;
     }
     if (!isRegPasswordValid) {
-      setErrorMsg('Mật khẩu phải có tối thiểu 8 ký tự để đảm bảo an toàn.');
+      setErrorMsg('Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số.');
       return;
     }
     if (!isConfirmMatched) {

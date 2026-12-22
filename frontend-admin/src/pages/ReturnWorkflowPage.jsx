@@ -1973,7 +1973,7 @@ export default function ReturnWorkflowPage() {
                       type="text"
                       className="date-input"
                       style={{ flex: '1 1 220px', padding: '6px 9px', fontSize: '12px', fontFamily: 'monospace' }}
-                      placeholder="Quét QR dán trên sách hoặc nhập mã BC-..."
+                      placeholder="Quét QR dán trên sách hoặc nhập mã (VD: UTH-CNTT-006-BC001)..."
                       value={returnCopyScanInput}
                       onChange={(e) => setReturnCopyScanInput(e.target.value)}
                       onKeyDown={(e) => {

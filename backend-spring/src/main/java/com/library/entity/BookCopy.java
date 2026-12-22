@@ -116,14 +116,21 @@ public class BookCopy {
     }
 
     /**
-     * Chuẩn hóa mã QR bản sao theo định dạng duy nhất:
-     * BC-{bookId}-{campus}-{copyNumber3Digits}
-     * Ví dụ: BC-42-CS1-001, BC-42-CS2-1005
+     * Chuẩn hóa mã QR bản sao theo định dạng: {documentCode}-BC{copyNumber3Digits}
+     * Ví dụ: UTH-CNTT-006-BC001, UTH-CNTT-006-BC002 (hoặc UTH-{bookId}-BC001 nếu chưa có mã tài liệu).
      */
-    public static String formatCopyCode(Long bookId, String campus, int copyNumber) {
-        String normalizedCampus = CampusCode.resolveOrDefault(campus, null);
+    public static String formatCopyCode(Long bookId, String documentCode, int copyNumber) {
+        String cleanDoc = (documentCode != null)
+                ? documentCode.trim().replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT)
+                : "";
+        if (cleanDoc.isEmpty()) {
+            cleanDoc = "UTH-" + (bookId != null ? bookId : 0L);
+        }
+        if (cleanDoc.length() > 45) {
+            cleanDoc = cleanDoc.substring(0, 45);
+        }
         int safeNum = Math.max(1, copyNumber);
         String paddedNum = safeNum >= 1000 ? String.valueOf(safeNum) : String.format("%03d", safeNum);
-        return "BC-" + bookId + "-" + normalizedCampus + "-" + paddedNum;
+        return cleanDoc + "-BC" + paddedNum;
     }
 }

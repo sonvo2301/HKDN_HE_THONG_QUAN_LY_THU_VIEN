@@ -199,11 +199,21 @@ export function parseAdminQrScan(rawInput) {
     }
   }
 
-  const bookCopyMatch = normalized.match(/BC-\d+-CS[123]-\d+/i)
-  if (bookCopyMatch) {
+  const bookCopyNewMatch = normalized.match(/[A-Z0-9]+(?:-[A-Z0-9]+)*-BC\d{3,}/i)
+  if (bookCopyNewMatch) {
     return {
       type: 'BOOK_COPY',
-      code: bookCopyMatch[0].toUpperCase(),
+      code: bookCopyNewMatch[0].toUpperCase(),
+      orderId: null,
+      raw,
+    }
+  }
+
+  const bookCopyLegacyMatch = normalized.match(/BC-\d+-CS[123]-\d+/i)
+  if (bookCopyLegacyMatch) {
+    return {
+      type: 'BOOK_COPY',
+      code: bookCopyLegacyMatch[0].toUpperCase(),
       orderId: null,
       raw,
     }
@@ -273,8 +283,9 @@ export function isCompleteAutoDispatchQr(rawInput) {
   if (/RETURN(?:_TICKET)?\|.*time:\d{10,}$/i.test(normalized)) return true
   if (normalized.startsWith('{') && normalized.endsWith('}')) return true
   if (/^(?:OD|ORD|RT|RET|TK)-\d{4,8}-[A-Z0-9]{3,}$/i.test(normalized)) return true
+  if (/^[A-Z0-9]+(?:-[A-Z0-9]+)*-BC\d{3,}$/i.test(normalized)) return true
   if (/^BC-\d+-CS[123]-\d{3,}$/i.test(normalized)) return true
-  if (/^(?:STU|STUDENT)\|[A-Z0-9._-]{4,}$/i.test(normalized)) return true
+  if (/^(?:STU|STUDENT)\|[A-Z0-9._-]{3,}$/i.test(normalized)) return true
   return false
 }
 

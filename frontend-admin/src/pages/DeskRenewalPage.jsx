@@ -495,7 +495,7 @@ export default function DeskRenewalPage() {
               type="text"
               className="date-input"
               style={{ flex: '1 1 280px', padding: '10px 12px', fontSize: '13px', fontFamily: 'monospace' }}
-              placeholder="Quét mã QR dán trên sách bằng tay quét điện thoại hoặc nhập mã BC-..."
+              placeholder="Quét mã QR dán trên sách hoặc nhập mã (VD: UTH-CNTT-006-BC001)..."
               value={copyInput}
               onChange={(e) => setCopyInput(e.target.value)}
             />

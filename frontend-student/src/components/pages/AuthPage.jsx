@@ -93,7 +93,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   const isRegStudentIdValid = /^\d{12}$/.test(regStudentId.trim());
   const isRegEmailValid = /^[^\s@]+@ut\.edu\.vn$/i.test(regEmail.trim());
   const isRegMajorValid = regMajor.trim().length > 0;
-  const isRegPasswordValid = regPassword.length >= 8;
+  const hasRegPwdLength = regPassword.length >= 8;
+  const hasRegPwdUpper = /[A-Z]/.test(regPassword);
+  const hasRegPwdLower = /[a-z]/.test(regPassword);
+  const hasRegPwdNumber = /[0-9]/.test(regPassword);
+  const isRegPasswordValid =
+    hasRegPwdLength && hasRegPwdUpper && hasRegPwdLower && hasRegPwdNumber;
   const isRegConfirmMatched = regConfirmPassword.length > 0 && regPassword === regConfirmPassword;
   const canSubmitRegister =
     isRegFullNameValid &&
@@ -320,7 +325,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       return;
     }
     if (!isRegPasswordValid) {
-      setErrorMsg('Mật khẩu phải chứa ít nhất 8 ký tự.');
+      setErrorMsg('Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số.');
       return;
     }
     if (!isRegConfirmMatched) {
@@ -1046,8 +1051,18 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           <div className={`flex-1 rounded-full ${pwdStrength.score >= 4 ? pwdStrength.color : 'bg-slate-200'}`} />
                         </div>
                       )}
-                      <span className="block text-[11px] text-slate-500">
-                        Ít nhất <span className="tabular-nums font-bold">8</span> ký tự, bao gồm chữ hoa, chữ thường và số.
+                      <span
+                        className={`block text-[11px] ${
+                          regPassword && !isRegPasswordValid ? 'text-red-600 font-semibold' : 'text-slate-500'
+                        }`}
+                      >
+                        {regPassword && !isRegPasswordValid
+                          ? 'Mật khẩu chưa đạt yêu cầu: cần ít nhất 8 ký tự, có chữ hoa (A-Z), chữ thường (a-z) và chữ số (0-9).'
+                          : (
+                            <>
+                              Ít nhất <span className="tabular-nums font-bold">8</span> ký tự, bao gồm chữ hoa, chữ thường và số.
+                            </>
+                          )}
                       </span>
                     </div>
 

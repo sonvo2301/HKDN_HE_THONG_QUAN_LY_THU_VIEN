@@ -33,6 +33,7 @@ public class AuthService {
     private static final String SAMPLE_PLACEHOLDER_HASH = "$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH";
     private static final Pattern STUDENT_ID_12_DIGITS = Pattern.compile("^\\d{12}$");
     private static final Pattern UTH_STUDENT_EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@ut\\.edu\\.vn$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STRONG_PASSWORD = Pattern.compile("^(?=.*[A-Z])(?=.*[a-z])(?=.*\\d).{8,}$");
     private static final int VERIFICATION_EXPIRY_MINUTES = 30;
 
     private final UserRepository userRepository;
@@ -168,8 +169,8 @@ public class AuthService {
         if (cleanFullName.isEmpty()) {
             throw new BadRequestException("Họ và tên không được để trống");
         }
-        if (rawPassword == null || rawPassword.length() < 8) {
-            throw new BadRequestException("Mật khẩu phải có ít nhất 8 ký tự");
+        if (rawPassword == null || !STRONG_PASSWORD.matcher(rawPassword).matches()) {
+            throw new BadRequestException("Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số");
         }
         if (normalizedMajor == null) {
             throw new BadRequestException("Vui lòng chọn chuyên ngành đào tạo");

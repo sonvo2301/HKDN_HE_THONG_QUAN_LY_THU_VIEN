@@ -49,6 +49,7 @@ class BookCopyServiceTest {
     void ensureCopiesForNewBook_generatesSequentialCopiesAcrossCampuses() {
         Book book = Book.builder()
                 .id(10L)
+                .documentCode("UTH-CNTT-006")
                 .title("Java Core")
                 .totalQuantity(4)
                 .availableQuantity(4)
@@ -57,6 +58,7 @@ class BookCopyServiceTest {
                 .cs3Quantity(1)
                 .build();
         when(bookCopyRepository.findMaxCopyNumberByBookId(10L)).thenReturn(0);
+        when(bookCopyRepository.findByCopyCodeIgnoreCase(anyString())).thenReturn(Optional.empty());
 
         bookCopyService.ensureCopiesForNewBook(book);
 
@@ -64,10 +66,10 @@ class BookCopyServiceTest {
         verify(bookCopyRepository).saveAll(captor.capture());
         List<BookCopy> saved = captor.getValue();
         assertEquals(4, saved.size());
-        assertEquals("BC-10-CS1-001", saved.get(0).getCopyCode());
-        assertEquals("BC-10-CS1-002", saved.get(1).getCopyCode());
-        assertEquals("BC-10-CS2-003", saved.get(2).getCopyCode());
-        assertEquals("BC-10-CS3-004", saved.get(3).getCopyCode());
+        assertEquals("UTH-CNTT-006-BC001", saved.get(0).getCopyCode());
+        assertEquals("UTH-CNTT-006-BC002", saved.get(1).getCopyCode());
+        assertEquals("UTH-CNTT-006-BC003", saved.get(2).getCopyCode());
+        assertEquals("UTH-CNTT-006-BC004", saved.get(3).getCopyCode());
         assertTrue(saved.stream().allMatch(c -> c.getStatus() == BookCopyStatus.AVAILABLE));
     }
 
