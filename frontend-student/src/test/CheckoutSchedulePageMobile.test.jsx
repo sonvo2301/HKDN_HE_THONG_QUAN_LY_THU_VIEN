@@ -126,6 +126,31 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows an error and does not confirm an order when the API is offline', async () => {
+    borrowApi.createBorrowOrder.mockRejectedValueOnce(
+      new Error('Không thể kết nối đến máy chủ thư viện')
+    );
+    const onConfirm = vi.fn();
+
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={sampleItems}
+        mode="pickup"
+        onBack={vi.fn()}
+        onConfirm={onConfirm}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /XÁC NHẬN HẸN LẤY & TẠO MÃ QR/i })
+    );
+
+    expect(await screen.findByText('Không thể kết nối đến máy chủ thư viện')).toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.queryByText('Đơn mượn đã được xác nhận!')).not.toBeInTheDocument();
+  });
+
   it('allows creating return schedule ticket even when selected loan is already overdue', async () => {
     const overdueItems = [
       { id: 3, borrowDetailId: 33, title: 'Sách quá hạn', code: 'LG-003', dueDate: '2020-01-01' },

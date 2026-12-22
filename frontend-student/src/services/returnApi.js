@@ -244,52 +244,23 @@ export const returnApi = {
       throw new Error('Mã định danh chi tiết mượn sách không hợp lệ');
     }
 
+    let response;
     try {
-      // 1. Thử gọi endpoint chuẩn REST của Spring Boot
-      let response;
-      try {
-        response = await axiosClient.post(`/borrows/${borrowDetailId}/renew`);
-      } catch (err) {
-        // Fallback thử cấu hình alias /api/borrows/renew/{id}
-        if (err?.response?.status === 404) {
-          response = await axiosClient.post(`/borrows/renew/${borrowDetailId}`);
-        } else {
-          throw err;
-        }
-      }
-
-      const result = response?.data || response;
-      return {
-        success: true,
-        borrowDetailId: result.borrowDetailId || borrowDetailId,
-        oldDueDate: result.oldDueDate,
-        newDueDate: result.newDueDate,
-        renewalCount: result.renewalCount,
-        message: result.message || 'Gia hạn sách trực tuyến thành công thêm 7 ngày!',
-      };
-    } catch (error) {
-      console.warn(`[returnApi.renewBook] Lỗi khi gia hạn sách #${borrowDetailId}:`, error.message || error);
-
-      // Nếu là lỗi nghiệp vụ từ backend (đã quá hạn, quá số lần), quăng lỗi ra UI
-      if (error?.message && !error.message.includes('kết nối đến máy chủ')) {
-        throw error;
-      }
-
-      // Chế độ mô phỏng khi Backend Spring Boot chưa chạy
-      const now = new Date();
-      now.setDate(now.getDate() + 14); // 7 ngày gia hạn tiếp
-      const newDueDateStr = now.toISOString().split('T')[0];
-
-      return {
-        success: true,
-        borrowDetailId,
-        oldDueDate: new Date().toISOString().split('T')[0],
-        newDueDate: newDueDateStr,
-        renewalCount: 1,
-        isOfflineSimulation: true,
-        message: 'Đã gia hạn trực tuyến thêm +7 ngày (Chế độ mô phỏng dữ liệu)',
-      };
+      response = await axiosClient.post(`/borrows/${borrowDetailId}/renew`);
+    } catch (err) {
+      if (err?.response?.status !== 404) throw err;
+      response = await axiosClient.post(`/borrows/renew/${borrowDetailId}`);
     }
+
+    const result = response?.data || response;
+    return {
+      success: true,
+      borrowDetailId: result.borrowDetailId || borrowDetailId,
+      oldDueDate: result.oldDueDate,
+      newDueDate: result.newDueDate,
+      renewalCount: result.renewalCount,
+      message: result.message || 'Gia hạn sách trực tuyến thành công thêm 7 ngày!',
+    };
   },
 
   /**
@@ -317,57 +288,25 @@ export const returnApi = {
       ...(normalizedCampus ? { returnCampus: normalizedCampus } : {}),
     };
 
-    try {
-      const response = await axiosClient.post('/returns/create-ticket', payload);
-      const result = response?.data || response;
-      const resCampus = normalizeCampusCode(result.returnCampus) || normalizedCampus || 'CS1';
-      return {
-        success: true,
-        ticketId: result.ticketId,
-        ticketCode: result.ticketCode,
-        scheduledReturnDate: result.scheduledReturnDate || scheduledReturnDate,
-        returnCampus: resCampus,
-        returnCampusLabel: result.returnCampusLabel || getCampusInfo(resCampus).fullName,
-        status: result.status || 'PENDING_RETURN',
-        qrCodeBase64: result.qrCodeBase64,
-        books: result.books || [],
-        ticketLateFee: Number(result.ticketLateFee || 0),
-        accountFineAmount: Number(result.accountFineAmount || 0),
-        accountFineItems: Array.isArray(result.accountFineItems) ? result.accountFineItems : [],
-        totalPayableAmount: Number(result.totalPayableAmount || 0),
-        message: result.message || 'Tạo phiếu hẹn trả sách thành công! Vui lòng xuất trình mã QR khi đến quầy.',
-      };
-    } catch (error) {
-      console.warn('[returnApi.createReturnTicket] Lỗi từ Backend, xử lý chế độ dự phòng:', error.message || error);
-
-      if (error?.message && !error.message.includes('kết nối đến máy chủ')) {
-        throw error;
-      }
-
-      // Mô phỏng tạo phiếu hẹn trả khi máy chủ chưa khởi động
-      const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const randomPart = Math.floor(1000 + Math.random() * 9000);
-      const mockTicketCode = `RT-${datePart}-${randomPart}`;
-      const fallbackCampus = normalizedCampus || 'CS1';
-
-      return {
-        success: true,
-        ticketId: Date.now(),
-        ticketCode: mockTicketCode,
-        scheduledReturnDate,
-        returnCampus: fallbackCampus,
-        returnCampusLabel: getCampusInfo(fallbackCampus).fullName,
-        status: 'PENDING_RETURN',
-        qrCodeBase64: null,
-        books: borrowDetailIds.map((id) => ({ borrowDetailId: id })),
-        ticketLateFee: 0,
-        accountFineAmount: 0,
-        accountFineItems: [],
-        totalPayableAmount: 0,
-        isOfflineSimulation: true,
-        message: 'Đã tạo phiếu hẹn trả sách (Chế độ mô phỏng dữ liệu)',
-      };
-    }
+    const response = await axiosClient.post('/returns/create-ticket', payload);
+    const result = response?.data || response;
+    const resCampus = normalizeCampusCode(result.returnCampus) || normalizedCampus || 'CS1';
+    return {
+      success: true,
+      ticketId: result.ticketId,
+      ticketCode: result.ticketCode,
+      scheduledReturnDate: result.scheduledReturnDate || scheduledReturnDate,
+      returnCampus: resCampus,
+      returnCampusLabel: result.returnCampusLabel || getCampusInfo(resCampus).fullName,
+      status: result.status || 'PENDING_RETURN',
+      qrCodeBase64: result.qrCodeBase64,
+      books: result.books || [],
+      ticketLateFee: Number(result.ticketLateFee || 0),
+      accountFineAmount: Number(result.accountFineAmount || 0),
+      accountFineItems: Array.isArray(result.accountFineItems) ? result.accountFineItems : [],
+      totalPayableAmount: Number(result.totalPayableAmount || 0),
+      message: result.message || 'Tạo phiếu hẹn trả sách thành công! Vui lòng xuất trình mã QR khi đến quầy.',
+    };
   },
 
   /**

@@ -54,6 +54,13 @@ describe('returnApi (TV3 Student Frontend)', () => {
     expect(res.renewalCount).toBe(1);
   });
 
+  it('không giả lập gia hạn khi API mất kết nối', async () => {
+    const networkError = new Error('Không thể kết nối đến máy chủ thư viện');
+    axiosClient.post.mockRejectedValueOnce(networkError);
+
+    await expect(returnApi.renewBook(201)).rejects.toBe(networkError);
+  });
+
   it('tạo phiếu hẹn trả sớm thành công với mã QR trả sách', async () => {
     axiosClient.post.mockResolvedValueOnce({
       data: {
@@ -74,5 +81,17 @@ describe('returnApi (TV3 Student Frontend)', () => {
     expect(res.success).toBe(true);
     expect(res.ticketCode).toBe('RT-20261130-1001');
     expect(res.qrCodeBase64).toBe('data:image/png;base64,RETURN_QR');
+  });
+
+  it('không giả lập phiếu hẹn trả khi API mất kết nối', async () => {
+    const networkError = new Error('Không thể kết nối đến máy chủ thư viện');
+    axiosClient.post.mockRejectedValueOnce(networkError);
+
+    await expect(
+      returnApi.createReturnTicket({
+        borrowDetailIds: [201],
+        scheduledReturnDate: '2026-12-03',
+      })
+    ).rejects.toBe(networkError);
   });
 });

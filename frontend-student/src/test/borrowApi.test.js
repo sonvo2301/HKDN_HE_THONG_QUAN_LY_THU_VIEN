@@ -87,6 +87,18 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(res.qrCodeBase64).toBe('data:image/png;base64,MOCK_QR');
   });
 
+  it('không giả lập tạo đơn thành công khi API mất kết nối', async () => {
+    const networkError = new Error('Không thể kết nối đến máy chủ thư viện');
+    axiosClient.post.mockRejectedValueOnce(networkError);
+
+    await expect(
+      borrowApi.createBorrowOrder({
+        bookIds: [1],
+        pickupDate: '2026-12-01',
+      })
+    ).rejects.toBe(networkError);
+  });
+
   it('lấy danh sách tiền phạt qua getMyFines và fallback mảng rỗng khi lỗi mạng', async () => {
     axiosClient.get.mockResolvedValueOnce({
       data: [{ id: 10, fineCode: 'FN-01', totalAmount: 20000, status: 'UNPAID' }],

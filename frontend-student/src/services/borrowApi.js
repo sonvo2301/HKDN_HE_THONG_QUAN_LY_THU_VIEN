@@ -86,7 +86,6 @@ export const borrowApi = {
   async createBorrowOrder(data) {
     const { bookIds = [], pickupDate, pickupCampus = 'CS1', pickupTimeSlot = '', note = '' } = data;
     const normalizedCampus = normalizeCampusCode(pickupCampus || note) || 'CS1';
-    const campusInfo = getCampusInfo(normalizedCampus);
 
     if (!Array.isArray(bookIds) || bookIds.length === 0) {
       throw new Error('Vui lòng chọn ít nhất 1 cuốn sách vào giỏ mượn');
@@ -108,51 +107,22 @@ export const borrowApi = {
       note: note.trim(),
     };
 
-    try {
-      const response = await axiosClient.post('/borrows/create', payload);
-      const result = response?.data || response;
-      const resCampus = normalizeCampusCode(result.pickupCampus) || normalizedCampus;
-      return {
-        success: true,
-        orderId: result.orderId,
-        orderCode: result.orderCode,
-        status: result.status || 'NEW',
-        pickupDate: result.pickupDate || pickupDate,
-        pickupCampus: resCampus,
-        pickupCampusLabel: result.pickupCampusLabel || getCampusInfo(resCampus).fullName,
-        expectedDueDate: result.expectedDueDate,
-        qrCodeBase64: result.qrCodeBase64,
-        books: result.books || [],
-        message: result.message || 'Đặt mượn sách thành công! Vui lòng lưu mã QR để nhận sách tại quầy.',
-      };
-    } catch (error) {
-      console.warn('[borrowApi.createBorrowOrder] Lỗi từ Backend, xử lý chế độ dự phòng:', error.message || error);
-
-      // Nếu lỗi trả về từ máy chủ là lỗi nghiệp vụ (ví dụ có nợ phạt hoặc hết sách), quăng lỗi ra UI
-      if (error?.message && !error.message.includes('kết nối đến máy chủ')) {
-        throw error;
-      }
-
-      // Mô phỏng tạo đơn mượn thành công khi Backend Spring Boot chưa chạy (Chế độ mô phỏng sinh viên)
-      const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const randomPart = Math.floor(1000 + Math.random() * 9000);
-      const mockOrderCode = `OD-${datePart}-${randomPart}`;
-
-      return {
-        success: true,
-        orderId: Date.now(),
-        orderCode: mockOrderCode,
-        status: 'NEW',
-        pickupDate,
-        pickupCampus: normalizedCampus,
-        pickupCampusLabel: campusInfo.fullName,
-        note,
-        qrCodeBase64: null, // Sẽ render bằng thư viện SVG/Canvas trên UI nếu chưa có base64
-        books: bookIds.map((id) => ({ id, pickupCampus: normalizedCampus })),
-        isOfflineSimulation: true,
-        message: 'Đã tạo đơn mượn Pick & Go (Chế độ mô phỏng dữ liệu cục bộ)',
-      };
-    }
+    const response = await axiosClient.post('/borrows/create', payload);
+    const result = response?.data || response;
+    const resCampus = normalizeCampusCode(result.pickupCampus) || normalizedCampus;
+    return {
+      success: true,
+      orderId: result.orderId,
+      orderCode: result.orderCode,
+      status: result.status || 'NEW',
+      pickupDate: result.pickupDate || pickupDate,
+      pickupCampus: resCampus,
+      pickupCampusLabel: result.pickupCampusLabel || getCampusInfo(resCampus).fullName,
+      expectedDueDate: result.expectedDueDate,
+      qrCodeBase64: result.qrCodeBase64,
+      books: result.books || [],
+      message: result.message || 'Đặt mượn sách thành công! Vui lòng lưu mã QR để nhận sách tại quầy.',
+    };
   },
 
   /**
