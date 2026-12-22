@@ -145,6 +145,7 @@ export default function MobileApp() {
   const [studentProfile, setStudentProfile] = useState(() => getStoredStudentProfile());
   const [showStudentQr, setShowStudentQr] = useState(false);
   const [books, setBooks] = useState(mockBooks);
+  const [isCatalogFallback, setIsCatalogFallback] = useState(false);
   const activeTab = resolveMobileTabFromPath(location.pathname);
   const routeBookId = extractBookIdFromPath(location.pathname);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -284,11 +285,16 @@ export default function MobileApp() {
     bookApi
       .getBooks({ size: 50 })
       .then((res) => {
-        if (!cancelled && Array.isArray(res?.content) && res.content.length > 0) {
+        if (!cancelled) {
+          setIsCatalogFallback(Boolean(res?.isFallback || res?.isOfflineFallback));
+        }
+        if (!cancelled && Array.isArray(res?.content)) {
           setBooks(res.content);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setIsCatalogFallback(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -310,13 +316,9 @@ export default function MobileApp() {
       }
 
       Promise.all([
-        borrowApi.getMyLoans().catch(() => []),
-        typeof borrowApi.getMyFines === 'function'
-          ? borrowApi.getMyFines().catch(() => [])
-          : Promise.resolve([]),
-        typeof borrowApi.getMyOrders === 'function'
-          ? borrowApi.getMyOrders().catch(() => [])
-          : Promise.resolve([]),
+        borrowApi.getMyLoans(),
+        borrowApi.getMyFines(),
+        borrowApi.getMyOrders(),
       ])
         .then(([list, finesList, ordersList]) => {
           if (cancelled) return;
@@ -405,7 +407,19 @@ export default function MobileApp() {
             setLatestPendingOrder(null);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (cancelled) return;
+          setNotifications([
+            {
+              id: 'student-data-unavailable',
+              type: 'warning',
+              title: 'Không thể cập nhật dữ liệu tài khoản',
+              message: 'Hồ sơ mượn, đơn đặt và tiền phạt chưa xác minh được. Vui lòng thử lại sau.',
+              time: 'Dữ liệu chưa khả dụng',
+              tab: 'loans',
+            },
+          ]);
+        });
     };
 
     const syncAuthAndSummary = () => {
@@ -892,6 +906,15 @@ export default function MobileApp() {
       </header>
 
       {/* Thanh cảnh báo chế độ Ngoại tuyến (Offline) trên thiết bị di động */}
+      {isCatalogFallback && activeTab !== 'home' && (
+        <div
+          role="status"
+          className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-center gap-2 text-[11px] font-semibold text-amber-800"
+        >
+          <WifiOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <span>Đang hiển thị danh mục mẫu; tồn kho và thông tin mượn chưa được xác minh trực tuyến.</span>
+        </div>
+      )}
       {!isOnline && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-center gap-2 text-[11px] font-semibold text-amber-800">
           <WifiOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -924,6 +947,7 @@ export default function MobileApp() {
             setSelectedCampus(campusCode);
             setActiveTab('search');
           }}
+          catalogIsFallback={isCatalogFallback}
         />
       )}
 

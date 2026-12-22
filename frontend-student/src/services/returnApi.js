@@ -316,13 +316,13 @@ export const returnApi = {
     try {
       const response = await axiosClient.get('/returns/my-tickets');
       const list = response?.data || response;
-      if (Array.isArray(list)) {
-        return list;
+      if (!Array.isArray(list)) {
+        throw new Error('Dữ liệu phiếu hẹn trả không đúng định dạng.');
       }
-      return [];
+      return list;
     } catch (error) {
-      console.warn('[returnApi.getMyReturnTickets] Fallback danh sách rỗng:', error.message);
-      return [];
+      console.warn('[returnApi.getMyReturnTickets] Không thể tải phiếu hẹn trả:', error.message);
+      throw error;
     }
   },
 

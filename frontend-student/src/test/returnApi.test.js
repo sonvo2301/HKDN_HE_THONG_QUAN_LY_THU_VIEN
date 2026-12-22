@@ -25,6 +25,12 @@ describe('returnApi (TV3 Student Frontend)', () => {
     expect(RENEWAL_DAYS).toBe(7);
   });
 
+  it('truyền lỗi tải phiếu hẹn trả thay vì trả mảng rỗng', async () => {
+    axiosClient.get.mockRejectedValueOnce(new Error('Network Error'));
+
+    await expect(returnApi.getMyReturnTickets()).rejects.toThrow('Network Error');
+  });
+
   it('tính tiền phạt trễ hạn chính xác theo công thức BR04 (5.000đ/ngày)', () => {
     const onTime = returnApi.calculateEstimatedFine('2026-12-10', '2026-12-10');
     expect(onTime.isOverdue).toBe(false);

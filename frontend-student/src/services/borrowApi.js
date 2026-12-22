@@ -260,15 +260,16 @@ export const borrowApi = {
     try {
       const response = await axiosClient.get('/borrows/my-loans');
       const list = response?.data || response;
-      if (Array.isArray(list)) {
-        return list.filter(
-          (item) => item?.orderStatus !== 'RETURNED' && item?.orderStatus !== 'CANCELLED'
-        );
+      if (!Array.isArray(list)) {
+        throw new Error('Dữ liệu sách đang mượn không đúng định dạng.');
       }
-      return [];
+
+      return list.filter(
+        (item) => item?.orderStatus !== 'RETURNED' && item?.orderStatus !== 'CANCELLED'
+      );
     } catch (error) {
-      console.warn('[borrowApi.getMyLoans] Fallback dữ liệu rỗng:', error.message);
-      return [];
+      console.warn('[borrowApi.getMyLoans] Không thể tải sách đang mượn:', error.message);
+      throw error;
     }
   },
 
@@ -279,13 +280,13 @@ export const borrowApi = {
     try {
       const response = await axiosClient.get('/borrows/my-orders');
       const list = response?.data || response;
-      if (Array.isArray(list)) {
-        return list;
+      if (!Array.isArray(list)) {
+        throw new Error('Dữ liệu lịch sử mượn không đúng định dạng.');
       }
-      return [];
+      return list;
     } catch (error) {
-      console.warn('[borrowApi.getMyOrders] Fallback dữ liệu rỗng:', error.message);
-      return [];
+      console.warn('[borrowApi.getMyOrders] Không thể tải lịch sử mượn:', error.message);
+      throw error;
     }
   },
 
@@ -296,13 +297,13 @@ export const borrowApi = {
     try {
       const response = await axiosClient.get('/operations/fines/my-fines');
       const list = response?.data || response;
-      if (Array.isArray(list)) {
-        return list;
+      if (!Array.isArray(list)) {
+        throw new Error('Dữ liệu tiền phạt không đúng định dạng.');
       }
-      return [];
+      return list;
     } catch (error) {
-      console.warn('[borrowApi.getMyFines] Fallback danh sách rỗng:', error.message);
-      return [];
+      console.warn('[borrowApi.getMyFines] Không thể tải tiền phạt:', error.message);
+      throw error;
     }
   },
 

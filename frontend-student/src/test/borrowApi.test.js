@@ -122,7 +122,7 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     ).rejects.toBe(networkError);
   });
 
-  it('lấy danh sách tiền phạt qua getMyFines và fallback mảng rỗng khi lỗi mạng', async () => {
+  it('lấy danh sách tiền phạt và truyền lỗi mạng thay vì giả vờ không có khoản phạt', async () => {
     axiosClient.get.mockResolvedValueOnce({
       data: [{ id: 10, fineCode: 'FN-01', totalAmount: 20000, status: 'UNPAID' }],
     });
@@ -132,7 +132,14 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(fines[0].totalAmount).toBe(20000);
 
     axiosClient.get.mockRejectedValueOnce(new Error('Network Error'));
-    const fallback = await borrowApi.getMyFines();
-    expect(fallback).toEqual([]);
+    await expect(borrowApi.getMyFines()).rejects.toThrow('Network Error');
+  });
+
+  it('từ chối payload sai định dạng thay vì coi như không có sách đang mượn', async () => {
+    axiosClient.get.mockResolvedValueOnce({ data: { items: [] } });
+
+    await expect(borrowApi.getMyLoans()).rejects.toThrow(
+      'Dữ liệu sách đang mượn không đúng định dạng.'
+    );
   });
 });

@@ -36,6 +36,7 @@ import {
 } from '../../utils/campusStock';
 import LoanCardSkeleton from './LoanCardSkeleton';
 import OverdueFineQrModal from '../common/OverdueFineQrModal';
+import DataLoadError from '../common/DataLoadError';
 
 function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   if (!graceUntil) return '';
@@ -343,6 +344,7 @@ export default function LoansCardListMobile({
   const [returnTickets, setReturnTickets] = useState([]);
   const [unpaidFines, setUnpaidFines] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [dataLoadError, setDataLoadError] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBookIds, setSelectedBookIds] = useState([]);
@@ -479,18 +481,18 @@ export default function LoansCardListMobile({
   };
 
   const fetchAllLoanData = async () => {
-    const loansPromise = borrowApi.getMyLoans().catch(() => []);
+    const loansPromise = borrowApi.getMyLoans();
     const ordersPromise =
       typeof borrowApi.getMyOrders === 'function'
-        ? borrowApi.getMyOrders().catch(() => [])
+        ? borrowApi.getMyOrders()
         : Promise.resolve([]);
     const finesPromise =
       typeof borrowApi.getMyFines === 'function'
-        ? borrowApi.getMyFines().catch(() => [])
+        ? borrowApi.getMyFines()
         : Promise.resolve([]);
     const ticketsPromise =
       typeof returnApi.getMyReturnTickets === 'function'
-        ? returnApi.getMyReturnTickets().catch(() => [])
+        ? returnApi.getMyReturnTickets()
         : Promise.resolve([]);
 
     const [rawLoans, rawOrders, rawFines, rawTickets] = await Promise.all([
@@ -589,6 +591,7 @@ export default function LoansCardListMobile({
     mappedTickets,
   }) => {
     const isLoggedIn = hasValidAuthToken();
+    setDataLoadError(false);
     setLoans(
       filterVisibleLoans(mappedLoans.length > 0 || isLoggedIn ? mappedLoans : INITIAL_LOANS)
     );
@@ -607,7 +610,14 @@ export default function LoansCardListMobile({
       applyLoanData(data);
       notify('Đã cập nhật trạng thái phiếu mượn mới nhất!');
     } catch {
-      setLoans(filterVisibleLoans(hasValidAuthToken() ? [] : INITIAL_LOANS));
+      setDataLoadError(true);
+      if (hasValidAuthToken()) {
+        setLoans([]);
+        setPendingOrders([]);
+        setOrdersByCode({});
+        setUnpaidFines([]);
+        setReturnTickets([]);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -620,6 +630,17 @@ export default function LoansCardListMobile({
       fetchAllLoanData().then((data) => {
         if (cancelled) return;
         applyLoanData(data);
+        setIsLoading(false);
+      }).catch(() => {
+        if (cancelled) return;
+        setDataLoadError(true);
+        if (hasValidAuthToken()) {
+          setLoans([]);
+          setPendingOrders([]);
+          setOrdersByCode({});
+          setUnpaidFines([]);
+          setReturnTickets([]);
+        }
         setIsLoading(false);
       });
     };
@@ -1443,6 +1464,9 @@ export default function LoansCardListMobile({
 
   return (
     <div className="space-y-4 select-none">
+      {dataLoadError && (
+        <DataLoadError message="Không thể xác minh hồ sơ mượn, phiếu trả hoặc tiền phạt." />
+      )}
       {/* Banner Pick & Go QR nổi bật */}
       <div className="rounded-2xl bg-gradient-to-r from-[#00383b] via-[#005458] to-[#00666b] text-white p-4 shadow-sm border border-teal-700/40">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1988,7 +2012,7 @@ export default function LoansCardListMobile({
             <LoanCardSkeleton key={i} />
           ))}
         </div>
-      ) : filteredLoans.length === 0 ? (
+      ) : dataLoadError ? null : filteredLoans.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
           <BookOpen className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-xs font-semibold text-slate-700">

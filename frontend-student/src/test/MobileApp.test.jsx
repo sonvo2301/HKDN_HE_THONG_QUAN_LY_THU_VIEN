@@ -39,6 +39,7 @@ vi.mock('../services/borrowApi', () => {
     default: mockBorrowApi,
     borrowApi: mockBorrowApi,
     MAX_BOOKS_PER_STUDENT: 20,
+    extractActiveBorrowedBookIds: vi.fn(() => []),
   };
 });
 

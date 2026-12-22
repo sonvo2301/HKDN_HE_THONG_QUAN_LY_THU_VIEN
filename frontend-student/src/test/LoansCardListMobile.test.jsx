@@ -53,6 +53,27 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
         screen.getByText('Lập trình Python từ cơ bản đến nâng cao')
       ).toBeInTheDocument();
     });
+
+  });
+
+  it('shows a data warning instead of reporting an empty account when the API fails', async () => {
+    localStorage.setItem('token', 'valid-student-token');
+    borrowApi.getMyLoans.mockRejectedValueOnce(new Error('Network Error'));
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    expect(
+      await screen.findByText(/Không thể xác minh hồ sơ mượn, phiếu trả hoặc tiền phạt/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại.')
+    ).not.toBeInTheDocument();
   });
 
   it('filters loans by search query and supports 2-tap pending order cancellation', async () => {

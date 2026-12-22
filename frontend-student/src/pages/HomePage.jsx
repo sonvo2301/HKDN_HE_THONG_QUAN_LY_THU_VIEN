@@ -94,10 +94,12 @@ export default function HomePage({
   onQuickSearch,
   onSelectCategory,
   onSelectCampus,
+  catalogIsFallback = false,
 }) {
   const [books, setBooks] = useState(mockPCBooks);
   const [categoryStats, setCategoryStats] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isCatalogFallback, setIsCatalogFallback] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [heroCampus, setHeroCampus] = useState(1);
   const [toastMessage, setToastMessage] = useState('');
@@ -171,12 +173,15 @@ export default function HomePage({
       .getBooks({ size: 50 })
       .then((res) => {
         if (cancelled) return;
-        const list = res?.content;
-        setBooks(Array.isArray(list) && list.length > 0 ? list : mockPCBooks);
+        const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
+        const list = Array.isArray(res?.content) ? res.content : [];
+        setIsCatalogFallback(isFallback);
+        setBooks(list.length > 0 ? list : isFallback ? mockPCBooks : []);
         setIsLoading(false);
       })
       .catch(() => {
         if (!cancelled) {
+          setIsCatalogFallback(true);
           setBooks(mockPCBooks);
           setIsLoading(false);
         }
@@ -348,6 +353,15 @@ export default function HomePage({
 
   return (
     <div className="w-full bg-[#f4f8f7] text-slate-800 pb-10 select-none overflow-x-hidden">
+      {(isCatalogFallback || catalogIsFallback) && (
+        <div
+          role="status"
+          className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] font-semibold text-amber-800 sm:mx-6 md:mx-8"
+        >
+          <span aria-hidden="true">!</span>
+          <span>Đang hiển thị danh mục mẫu; tồn kho và thông tin mượn chưa được xác minh trực tuyến.</span>
+        </div>
+      )}
       {/* KHỐI 1: HERO BANNER - Đồng bộ thông điệp & ảnh 3 cơ sở UTH từ TV3 PC */}
       <section
         className="bg-gradient-to-br from-[#00383b] via-[#00474b] to-[#002629] text-white px-4 pt-5 pb-7 sm:px-6 md:px-8 md:pt-8 md:pb-9 rounded-b-3xl shadow-xl relative overflow-hidden"

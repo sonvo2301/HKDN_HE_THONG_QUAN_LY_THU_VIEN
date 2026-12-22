@@ -29,6 +29,7 @@ import { normalizeCampusCode, getCampusInfo, getLocalIsoDate } from '../../utils
 import useMediaQuery from '../../hooks/useMediaQuery';
 import ReturnScheduleModal from './ReturnScheduleModal';
 import OverdueFineQrModal from '../common/OverdueFineQrModal';
+import DataLoadError from '../common/DataLoadError';
 
 function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   if (!graceUntil) return '';
@@ -163,6 +164,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
   const [ordersByCode, setOrdersByCode] = useState({});
   const [returnTickets, setReturnTickets] = useState([]);
   const [unpaidFines, setUnpaidFines] = useState([]);
+  const [dataLoadError, setDataLoadError] = useState(false);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [confirmCancelTicketId, setConfirmCancelTicketId] = useState(null);
@@ -273,18 +275,18 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
   };
 
   const fetchAllLoanData = async () => {
-    const loansPromise = borrowApi.getMyLoans().catch(() => []);
+    const loansPromise = borrowApi.getMyLoans();
     const ordersPromise =
       typeof borrowApi?.getMyOrders === 'function'
-        ? borrowApi.getMyOrders().catch(() => [])
+        ? borrowApi.getMyOrders()
         : Promise.resolve([]);
     const finesPromise =
       typeof borrowApi?.getMyFines === 'function'
-        ? borrowApi.getMyFines().catch(() => [])
+        ? borrowApi.getMyFines()
         : Promise.resolve([]);
     const ticketsPromise =
       typeof returnApi?.getMyReturnTickets === 'function'
-        ? returnApi.getMyReturnTickets().catch(() => [])
+        ? returnApi.getMyReturnTickets()
         : Promise.resolve([]);
 
     const [rawLoans, rawOrders, rawFines, rawTickets] = await Promise.all([
@@ -328,6 +330,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       fetchAllLoanData()
         .then(({ mappedLoans, activeOrders, nextOrdersMap, unpaidFinesList, activeTickets }) => {
           if (cancelled) return;
+          setDataLoadError(false);
           if (mappedLoans.length > 0 || hasValidAuthToken()) {
             setLoans(mappedLoans);
           }
@@ -336,7 +339,17 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           setUnpaidFines(unpaidFinesList);
           setReturnTickets(activeTickets);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (cancelled) return;
+          setDataLoadError(true);
+          if (hasValidAuthToken()) {
+            setLoans([]);
+            setPendingOrders([]);
+            setOrdersByCode({});
+            setUnpaidFines([]);
+            setReturnTickets([]);
+          }
+        });
     };
 
     loadData();
@@ -1180,6 +1193,9 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
   return (
     <div className="space-y-6 select-none font-sans">
+      {dataLoadError && (
+        <DataLoadError message="Không thể xác minh hồ sơ mượn, phiếu trả hoặc tiền phạt." />
+      )}
       {/* 4 Thẻ KPI thống kê nhanh của Sinh viên trên Desktop */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Hạn mức mượn */}
