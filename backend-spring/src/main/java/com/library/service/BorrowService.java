@@ -74,7 +74,6 @@ public class BorrowService {
     private final UserRepository userRepository;
     private final BookService bookService;
     private final QrService qrService;
-    private final EmailService emailService;
     private final SimpMessagingTemplate messagingTemplate;
 
     @Autowired(required = false)

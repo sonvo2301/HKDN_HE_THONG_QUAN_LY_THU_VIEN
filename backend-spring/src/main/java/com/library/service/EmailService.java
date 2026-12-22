@@ -53,8 +53,12 @@ public class EmailService {
                 && mailPassword != null && !mailPassword.isBlank();
     }
 
+    public boolean isSmtpConfigured() {
+        return isMailConfigured();
+    }
+
     /*
-     * Gửi email HTML đồng bộ (dùng cho email xác nhận đăng ký để báo lỗi rõ nếu SMTP chưa cấu hình).
+     * Gửi email HTML đồng bộ (hỗ trợ đính kèm ảnh QR inline CID cho Gmail/Outlook).
      */
     public void sendHtmlEmailSync(String to, String subject, String htmlContent) {
         if (!isMailConfigured()) {
@@ -63,16 +67,42 @@ public class EmailService {
         }
         try {
             MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            MimeMessageHelper helper = new MimeMessageHelper(
+                    message, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, "UTF-8");
 
-            String effectiveFrom = fromEmail.trim();
+            String effectiveFrom = (fromEmail != null && !fromEmail.isBlank())
+                    ? fromEmail.trim()
+                    : DEFAULT_FROM_EMAIL;
             helper.setFrom(effectiveFrom);
-            helper.setTo(to);
+            helper.setTo(to.trim());
             helper.setSubject(subject);
-            helper.setText(htmlContent, true);
+
+            // Chuyen data:image/png;base64 thanh dinh kem inline CID de Gmail/Outlook hien thi anh QR
+            String processedHtml = htmlContent;
+            byte[] inlineQrBytes = null;
+            if (htmlContent != null) {
+                Matcher matcher = INLINE_PNG_DATA_URI.matcher(htmlContent);
+                if (matcher.find()) {
+                    try {
+                        String rawBase64 = matcher.group(1).replaceAll("\\s+", "");
+                        byte[] decoded = Base64.getDecoder().decode(rawBase64);
+                        if (decoded.length > 0) {
+                            inlineQrBytes = decoded;
+                            processedHtml = matcher.replaceFirst("src=\"cid:" + QR_CID + "\"");
+                        }
+                    } catch (IllegalArgumentException ignored) {
+                        // Giu nguyen HTML goc neu chuoi base64 gia lap khong giai ma duoc
+                    }
+                }
+            }
+
+            helper.setText(processedHtml, true);
+            if (inlineQrBytes != null) {
+                helper.addInline(QR_CID, new ByteArrayResource(inlineQrBytes), "image/png");
+            }
 
             mailSender.send(message);
-            log.info("Đã gửi email xác nhận thành công tới: {}", to);
+            log.info("Đã gửi email thành công tới: {}", to);
         } catch (MessagingException | MailException e) {
             log.error("Lỗi khi gửi email tới {}: {}", to, e.getMessage());
             throw new IllegalStateException("Không thể gửi email tới " + to + ": " + e.getMessage(), e);
@@ -125,58 +155,6 @@ public class EmailService {
     }
 
     /*
-     * Kiem tra cau hinh SMTP thuc te (chi bo qua khi chay JavaMailSenderImpl ma chua dien username/password).
-     */
-    @Async
-    public void sendHtmlEmail(String to, String subject, String htmlContent) {
-        if (!isMailConfigured()) {
-            log.warn("Bỏ qua gửi email tới {} vì chưa cấu hình MAIL_USERNAME / MAIL_PASSWORD trong .env", to);
-            return;
-        }
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(
-                    message, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, "UTF-8");
-
-            String effectiveFrom = (fromEmail != null && !fromEmail.isBlank())
-                    ? fromEmail.trim()
-                    : DEFAULT_FROM_EMAIL;
-            helper.setFrom(effectiveFrom);
-            helper.setTo(to.trim());
-            helper.setSubject(subject);
-
-            // Chuyen data:image/png;base64 thanh dinh kem inline CID de Gmail/Outlook hien thi anh QR
-            String processedHtml = htmlContent;
-            byte[] inlineQrBytes = null;
-            if (htmlContent != null) {
-                Matcher matcher = INLINE_PNG_DATA_URI.matcher(htmlContent);
-                if (matcher.find()) {
-                    try {
-                        String rawBase64 = matcher.group(1).replaceAll("\\s+", "");
-                        byte[] decoded = Base64.getDecoder().decode(rawBase64);
-                        if (decoded.length > 0) {
-                            inlineQrBytes = decoded;
-                            processedHtml = matcher.replaceFirst("src=\"cid:" + QR_CID + "\"");
-                        }
-                    } catch (IllegalArgumentException ignored) {
-                        // Giu nguyen HTML goc neu chuoi base64 gia lap khong giai ma duoc
-                    }
-                }
-            }
-
-            helper.setText(processedHtml, true);
-            if (inlineQrBytes != null) {
-                helper.addInline(QR_CID, new ByteArrayResource(inlineQrBytes), "image/png");
-            }
-
-            mailSender.send(message);
-            log.info("Đã gửi email thành công tới: {}", to);
-        } catch (MessagingException e) {
-            throw new RuntimeException("Lỗi khởi tạo nội dung email: " + e.getMessage(), e);
-        }
-    }
-
-    /*
      * Gửi email HTML bất đồng bộ đến địa chỉ người nhận.
      */
     @Async
@@ -185,7 +163,7 @@ public class EmailService {
             log.warn("Bỏ qua gửi email vì địa chỉ người nhận bị trống (subject={})", subject);
             return;
         }
-        if (!isSmtpConfigured()) {
+        if (!isMailConfigured()) {
             log.warn("Bỏ qua gửi email tới {} vì chưa cấu hình MAIL_USERNAME / MAIL_PASSWORD", to);
             return;
         }
