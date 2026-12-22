@@ -23,7 +23,6 @@ import java.util.Optional;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -79,8 +78,7 @@ class BookCopyServiceTest {
         when(bookCopyRepository.countByBookIdAndCampusAndStatus(10L, "CS1", BookCopyStatus.BORROWED)).thenReturn(2L);
         when(bookCopyRepository.countByBookIdAndCampusAndStatus(10L, "CS1", BookCopyStatus.AVAILABLE)).thenReturn(1L);
 
-        assertThrows(BadRequestException.class, () ->
-                bookCopyService.syncCopiesForBookUpdate(book, -2, 0, 0));
+        assertThrows(BadRequestException.class, () -> bookCopyService.syncCopiesForBookUpdate(book, -2, 0, 0));
     }
 
     @Test
@@ -97,8 +95,8 @@ class BookCopyServiceTest {
         User cs1Librarian = User.builder().id(2L).username("librarian1").role(Role.LIBRARIAN).campus("CS1").build();
         when(bookCopyRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(copy));
 
-        assertThrows(BadRequestException.class, () ->
-                bookCopyService.updateCopyCondition(55L, BookCondition.TORN_COVER, List.of(BookCondition.TORN_COVER), "Rách bìa", cs1Librarian));
+        assertThrows(BadRequestException.class, () -> bookCopyService.updateCopyCondition(55L, BookCondition.TORN_COVER,
+                List.of(BookCondition.TORN_COVER), "Rách bìa", cs1Librarian));
     }
 
     @Test

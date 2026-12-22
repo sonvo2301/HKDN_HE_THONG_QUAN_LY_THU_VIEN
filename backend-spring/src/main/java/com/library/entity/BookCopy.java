@@ -1,7 +1,6 @@
 package com.library.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.library.enums.BookCondition;
 import com.library.enums.BookCopyStatus;
 import com.library.enums.CampusCode;
@@ -16,14 +15,15 @@ import java.util.List;
 
 /**
  * Thực thể BookCopy - Đại diện cho bảng 'book_copies' trong CSDL SQL Server.
- * Quản lý từng bản sao vật lý của mỗi đầu sách với mã QR duy nhất (BC-{bookId}-{campus}-{copyNumber})
+ * Quản lý từng bản sao vật lý của mỗi đầu sách với mã QR duy nhất
+ * (BC-{bookId}-{campus}-{copyNumber})
  * và tình trạng vật lý hiện tại của riêng bản sao đó.
  */
 @Entity
 @Table(name = "book_copies", indexes = {
-    @Index(name = "idx_book_copies_copy_code", columnList = "copy_code", unique = true),
-    @Index(name = "idx_book_copies_book_campus_status", columnList = "book_id, campus, status"),
-    @Index(name = "idx_book_copies_book_number", columnList = "book_id, copy_number")
+        @Index(name = "idx_book_copies_copy_code", columnList = "copy_code", unique = true),
+        @Index(name = "idx_book_copies_book_campus_status", columnList = "book_id, campus, status"),
+        @Index(name = "idx_book_copies_book_number", columnList = "book_id, copy_number")
 })
 @Getter
 @Setter
@@ -116,7 +116,8 @@ public class BookCopy {
     }
 
     /**
-     * Chuẩn hóa mã QR bản sao theo định dạng duy nhất: BC-{bookId}-{campus}-{copyNumber3Digits}
+     * Chuẩn hóa mã QR bản sao theo định dạng duy nhất:
+     * BC-{bookId}-{campus}-{copyNumber3Digits}
      * Ví dụ: BC-42-CS1-001, BC-42-CS2-1005
      */
     public static String formatCopyCode(Long bookId, String campus, int copyNumber) {

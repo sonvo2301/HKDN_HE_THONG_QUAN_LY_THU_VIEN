@@ -32,9 +32,10 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
     List<BorrowDetail> findByBorrowOrderUserIdOrderByCreatedAtDesc(Long userId);
 
     @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder", "borrowOrder.user"})
+    @Query("SELECT bd FROM BorrowDetail bd WHERE bd.bookCopy.id IN :bookCopyIds AND bd.status IN :statuses")
     List<BorrowDetail> findByBookCopyIdInAndStatusIn(
-            Collection<Long> bookCopyIds,
-            Collection<BorrowDetailStatus> statuses
+            @Param("bookCopyIds") Collection<Long> bookCopyIds,
+            @Param("statuses") Collection<BorrowDetailStatus> statuses
     );
 
     @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder", "borrowOrder.user"})
