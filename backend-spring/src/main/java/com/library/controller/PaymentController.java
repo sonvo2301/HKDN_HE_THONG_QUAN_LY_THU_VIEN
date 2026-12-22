@@ -50,7 +50,7 @@ public class PaymentController {
                 settledFineIds,
                 settledBorrowDetailIds
         );
-        return ResponseEntity.ok(ApiResponse.success("Đã tạo mã QR chuyển khoản Techcombank", data));
+        return ResponseEntity.ok(ApiResponse.success("Đã tạo mã QR chuyển khoản MB Bank", data));
     }
 
     /**

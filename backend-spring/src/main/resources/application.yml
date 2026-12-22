@@ -49,9 +49,9 @@ app:
   cors:
     allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://*.vercel.app,https://*.onrender.com,https://*.up.railway.app,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok-free.dev,https://*.ngrok.io,http://192.168.*:*}"
   payment:
-    bank-id: "TCB"
-    bank-name: "Techcombank"
-    account-no: "19077452603016"
+    bank-id: "MB"
+    bank-name: "MB Bank"
+    account-no: "0000679240256"
     account-name: "VO TUNG SON"
     account-display-name: "Võ Tùng Sơn"
     qr-template: "compact2"

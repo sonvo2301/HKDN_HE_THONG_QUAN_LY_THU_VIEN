@@ -45,13 +45,13 @@ public class PaymentService {
     private final BorrowDetailRepository borrowDetailRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
-    @Value("${app.payment.bank-id:TCB}")
+    @Value("${app.payment.bank-id:MB}")
     private String bankId;
 
-    @Value("${app.payment.bank-name:Techcombank}")
+    @Value("${app.payment.bank-name:MB Bank}")
     private String bankName;
 
-    @Value("${app.payment.account-no:19077452603016}")
+    @Value("${app.payment.account-no:0000679240256}")
     private String accountNo;
 
     @Value("${app.payment.account-name:VO TUNG SON}")
@@ -537,7 +537,11 @@ public class PaymentService {
         if (incomingAccount != null && !incomingAccount.isBlank()) {
             String incomingDigits = incomingAccount.replaceAll("\\D+", "");
             String expectedDigits = accountNo.replaceAll("\\D+", "");
-            if (!expectedDigits.isEmpty() && !expectedDigits.equals(incomingDigits)) {
+            String incomingTrimmedZeros = incomingDigits.replaceFirst("^0+", "");
+            String expectedTrimmedZeros = expectedDigits.replaceFirst("^0+", "");
+            if (!expectedDigits.isEmpty()
+                    && !expectedDigits.equals(incomingDigits)
+                    && !expectedTrimmedZeros.equals(incomingTrimmedZeros)) {
                 return Map.of("success", true, "ignored", true, "reason", "Account number mismatch");
             }
         }

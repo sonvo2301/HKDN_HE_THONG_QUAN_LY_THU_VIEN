@@ -104,7 +104,7 @@ export default function VietQrPaymentBox({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
           <strong style={{ fontSize: '13px', color: '#1e3a8a' }}>
-            Chuyển khoản {session.bankName || 'Techcombank'} (VietQR)
+            Chuyển khoản {session.bankName || 'MB Bank'} (VietQR)
           </strong>
           {!amountChanged && (
             <span
@@ -137,7 +137,7 @@ export default function VietQrPaymentBox({
           }}
         >
           <span style={{ color: '#64748b' }}>Ngân hàng:</span>
-          <strong style={{ color: '#0f172a' }}>{session.bankName || 'Techcombank'}</strong>
+          <strong style={{ color: '#0f172a' }}>{session.bankName || 'MB Bank'}</strong>
 
           <span style={{ color: '#64748b' }}>Số tài khoản:</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

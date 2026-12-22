@@ -2492,7 +2492,7 @@ export default function ReturnWorkflowPage() {
                             }}
                           >
                             <span style={{ fontSize: '11.5px', color: '#1e3a8a' }}>
-                              Tạo mã VietQR Techcombank (<strong>19077452603016 · Võ Tùng Sơn</strong>) tự điền sẵn số tiền &amp; nội dung đối soát.
+                              Tạo mã VietQR MB Bank (<strong>0000679240256 · Võ Tùng Sơn</strong>) tự điền sẵn số tiền &amp; nội dung đối soát.
                             </span>
                             <button
                               type="button"
