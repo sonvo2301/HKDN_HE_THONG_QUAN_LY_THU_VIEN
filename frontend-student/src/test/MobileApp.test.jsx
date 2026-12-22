@@ -11,10 +11,10 @@ vi.mock('../services/bookApi', () => {
   const mockBookApi = {
     getBooks: vi.fn(),
     getBookById: vi.fn(),
-    getCampusAvailability: vi.fn(),
     getCategoryStats: vi.fn(),
     getFilterStats: vi.fn(),
     getRecommendedBooks: vi.fn(),
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
   };
   return {
     default: mockBookApi,

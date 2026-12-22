@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -16,7 +17,7 @@ import java.util.List;
 @Repository
 public interface ReturnDetailRepository extends JpaRepository<ReturnDetail, Long> {
 
-    @EntityGraph(attributePaths = {"borrowDetail", "borrowDetail.book"})
+    @EntityGraph(attributePaths = {"borrowDetail", "borrowDetail.book", "borrowDetail.bookCopy"})
     List<ReturnDetail> findByReturnTicketId(Long returnTicketId);
 
     List<ReturnDetail> findByBorrowDetailId(Long borrowDetailId);
@@ -28,5 +29,14 @@ public interface ReturnDetailRepository extends JpaRepository<ReturnDetail, Long
      * tránh việc sinh viên tạo trùng nhiều phiếu hẹn trả cho cùng 1 cuốn sách
      */
     boolean existsByBorrowDetailIdAndReturnTicketStatus(Long borrowDetailId, ReturnTicketStatus status);
+
+    @EntityGraph(attributePaths = {"returnTicket", "borrowDetail"})
+    List<ReturnDetail> findByBorrowDetailIdAndReturnTicketStatus(Long borrowDetailId, ReturnTicketStatus status);
+
+    @EntityGraph(attributePaths = {"returnTicket", "borrowDetail"})
+    List<ReturnDetail> findByBorrowDetailIdInAndReturnTicketStatus(
+            Collection<Long> borrowDetailIds,
+            ReturnTicketStatus status
+    );
 }
 

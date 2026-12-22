@@ -71,56 +71,8 @@ public class OperationController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> handoverBorrowOrder(
             @RequestParam String orderCode,
             @RequestBody(required = false) HandoverRequest request) {
-        String extractedCode = extractQrTargetCode(orderCode);
-        BorrowOrder order = resolveBorrowOrder(orderCode)
-                .orElseThrow(() -> new ResourceNotFoundException("Đơn mượn", "orderCode", extractedCode));
-
-        if (order.getStatus() == BorrowOrderStatus.BORROWED) {
-            throw new BadRequestException("Đơn mượn '" + orderCode + "' đã được bàn giao sách trước đó");
-        }
-        if (order.getStatus() == BorrowOrderStatus.CANCELLED || order.getStatus() == BorrowOrderStatus.RETURNED) {
-            throw new BadRequestException("Không thể bàn giao đơn mượn đang ở trạng thái: " + order.getStatus());
-        }
-
-        if (request != null && request.getItems() != null && !request.getItems().isEmpty()) {
-            BorrowService.applyBorrowConditions(order, request.getItems());
-        }
-
-        LocalDateTime now = LocalDateTime.now();
-        LocalDate dueDate = LocalDate.now().plusDays(BorrowService.STANDARD_BORROW_DAYS);
-
-        order.setStatus(BorrowOrderStatus.BORROWED);
-        order.setActualPickupDate(now);
-
-        for (BorrowDetail detail : order.getBorrowDetails()) {
-            detail.setDueDate(dueDate);
-            detail.setStatus(BorrowDetailStatus.BORROWING);
-            borrowDetailRepository.save(detail);
-        }
-
-        BorrowOrder savedOrder = borrowOrderRepository.save(order);
-
-        String pickupCampus = CampusCode.resolveOrDefault(savedOrder.getPickupCampus(), savedOrder.getNote());
-        Map<String, Object> responseData = new LinkedHashMap<>();
-        responseData.put("orderId", savedOrder.getId());
-        responseData.put("orderCode", savedOrder.getOrderCode());
-        responseData.put("pickupCampus", pickupCampus);
-        responseData.put("pickupCampusLabel", CampusCode.getFullAddress(pickupCampus));
-        responseData.put("studentName", savedOrder.getUser().getFullName());
-        responseData.put("studentUsername", savedOrder.getUser().getUsername());
-        responseData.put("status", savedOrder.getStatus().name());
-        responseData.put("actualPickupDate", savedOrder.getActualPickupDate());
-        responseData.put("dueDate", dueDate);
-        responseData.put("bookCount", savedOrder.getBorrowDetails().size());
-
-        // Bắn sự kiện WebSocket cập nhật trực tiếp lên Trạm quét tại quầy
-        messagingTemplate.convertAndSend("/topic/scan-station", Map.of(
-                "event", "HANDOVER_SUCCESS",
-                "orderCode", savedOrder.getOrderCode(),
-                "studentName", savedOrder.getUser().getFullName(),
-                "dueDate", dueDate.toString()));
-
-        return ResponseEntity.ok(ApiResponse.success("Quét QR bàn giao sách thành công!", responseData));
+        throw new BadRequestException(
+                "Vui lòng thực hiện bàn giao tại màn hình Luồng đơn mượn để quét mã QR từng bản sách trước khi xác nhận bàn giao");
     }
 
     /*

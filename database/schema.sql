@@ -21,6 +21,7 @@ IF OBJECT_ID('dbo.return_details', 'U') IS NOT NULL DROP TABLE dbo.return_detail
 IF OBJECT_ID('dbo.return_tickets', 'U') IS NOT NULL DROP TABLE dbo.return_tickets;
 IF OBJECT_ID('dbo.borrow_details', 'U') IS NOT NULL DROP TABLE dbo.borrow_details;
 IF OBJECT_ID('dbo.borrow_orders', 'U') IS NOT NULL DROP TABLE dbo.borrow_orders;
+IF OBJECT_ID('dbo.book_copies', 'U') IS NOT NULL DROP TABLE dbo.book_copies;
 IF OBJECT_ID('dbo.books', 'U') IS NOT NULL DROP TABLE dbo.books;
 IF OBJECT_ID('dbo.users', 'U') IS NOT NULL DROP TABLE dbo.users;
 GO
@@ -76,6 +77,31 @@ CREATE NONCLUSTERED INDEX idx_book_document_type ON dbo.books (document_type);
 GO
 
 -- ==============================================================================
+-- 4b. BẢNG BOOK_COPIES (Quản lý từng bản sao vật lý & mã QR riêng của từng cuốn)
+-- ==============================================================================
+CREATE TABLE dbo.book_copies (
+    id BIGINT IDENTITY(1,1) PRIMARY KEY,
+    book_id BIGINT NOT NULL,
+    copy_code VARCHAR(60) NOT NULL UNIQUE,
+    copy_number INT NOT NULL,
+    campus VARCHAR(10) NOT NULL CONSTRAINT df_book_copy_campus DEFAULT 'CS1'
+        CONSTRAINT chk_book_copy_campus CHECK (campus IN ('CS1', 'CS2', 'CS3')),
+    status VARCHAR(20) NOT NULL CONSTRAINT df_book_copy_status DEFAULT 'AVAILABLE'
+        CONSTRAINT chk_book_copy_status CHECK (status IN ('AVAILABLE', 'BORROWED', 'LOST')),
+    current_condition VARCHAR(30) NOT NULL CONSTRAINT df_book_copy_condition DEFAULT 'NORMAL'
+        CONSTRAINT chk_book_copy_condition CHECK (current_condition IN ('NORMAL', 'TORN_COVER', 'DIRTY_PAGE', 'WATER_DAMAGED')),
+    current_conditions VARCHAR(120) NULL,
+    condition_note NVARCHAR(500) NULL,
+    created_at DATETIME NOT NULL CONSTRAINT df_book_copy_created_at DEFAULT GETDATE(),
+    updated_at DATETIME NULL,
+    CONSTRAINT fk_book_copy_book FOREIGN KEY (book_id) REFERENCES dbo.books (id) ON DELETE CASCADE
+);
+CREATE UNIQUE NONCLUSTERED INDEX idx_book_copies_copy_code ON dbo.book_copies (copy_code);
+CREATE NONCLUSTERED INDEX idx_book_copies_book_campus_status ON dbo.book_copies (book_id, campus, status);
+CREATE NONCLUSTERED INDEX idx_book_copies_book_number ON dbo.book_copies (book_id, copy_number);
+GO
+
+-- ==============================================================================
 -- 5. BẢNG BORROW_ORDERS (Đơn đặt mượn sách trực tuyến)
 -- ==============================================================================
 CREATE TABLE dbo.borrow_orders (
@@ -106,6 +132,7 @@ CREATE TABLE dbo.borrow_details (
     id BIGINT IDENTITY(1,1) PRIMARY KEY,
     borrow_order_id BIGINT NOT NULL,
     book_id BIGINT NOT NULL,
+    book_copy_id BIGINT NULL,
     due_date DATE NULL,
     actual_return_date DATETIME NULL,
     renewal_count INT NOT NULL CONSTRAINT df_borrow_detail_renewal DEFAULT 0,
@@ -121,10 +148,12 @@ CREATE TABLE dbo.borrow_details (
     created_at DATETIME NOT NULL CONSTRAINT df_borrow_detail_created_at DEFAULT GETDATE(),
     updated_at DATETIME NULL,
     CONSTRAINT fk_borrow_detail_order FOREIGN KEY (borrow_order_id) REFERENCES dbo.borrow_orders (id) ON DELETE CASCADE,
-    CONSTRAINT fk_borrow_detail_book FOREIGN KEY (book_id) REFERENCES dbo.books (id)
+    CONSTRAINT fk_borrow_detail_book FOREIGN KEY (book_id) REFERENCES dbo.books (id),
+    CONSTRAINT fk_borrow_detail_book_copy FOREIGN KEY (book_copy_id) REFERENCES dbo.book_copies (id)
 );
 CREATE NONCLUSTERED INDEX idx_borrow_detail_order ON dbo.borrow_details (borrow_order_id);
 CREATE NONCLUSTERED INDEX idx_borrow_detail_book ON dbo.borrow_details (book_id);
+CREATE NONCLUSTERED INDEX idx_borrow_detail_book_copy ON dbo.borrow_details (book_copy_id);
 CREATE NONCLUSTERED INDEX idx_borrow_detail_status ON dbo.borrow_details (status);
 CREATE NONCLUSTERED INDEX idx_borrow_detail_due_date ON dbo.borrow_details (due_date);
 GO

@@ -1,10 +1,13 @@
 package com.library.controller;
 
+import com.library.common.response.ApiResponse;
+import com.library.entity.User;
 import com.library.service.QrService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -210,6 +213,34 @@ public class QrController {
                 : (orderId != null ? "PHT-" + orderId : "RETURN-DEFAULT");
 
         return getReturnTicketQrImage(ticketId, appointmentDate, books);
+    }
+
+    /*
+     * API sinh mã QR thẻ sinh viên (STU|{MSSV}) cho sinh viên đang đăng nhập
+     * để thủ thư quét trực tiếp tại quầy khi gia hạn sách.
+     */
+    @GetMapping("/my-student-card")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getMyStudentCardQr(
+            @AuthenticationPrincipal User currentUser
+    ) {
+        if (currentUser == null || currentUser.getUsername() == null || currentUser.getUsername().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(401, "Vui lòng đăng nhập để hiển thị mã QR sinh viên"));
+        }
+        String studentCode = currentUser.getUsername().trim();
+        String qrContent = "STU|" + studentCode;
+        String base64 = qrService.generateQrBase64FromContent(qrContent);
+        String dataUri = "data:image/png;base64," + base64;
+
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("studentCode", studentCode);
+        data.put("fullName", currentUser.getFullName() != null ? currentUser.getFullName() : studentCode);
+        data.put("email", currentUser.getEmail() != null ? currentUser.getEmail() : "");
+        data.put("major", currentUser.getMajor() != null ? currentUser.getMajor() : "");
+        data.put("qrContent", qrContent);
+        data.put("base64", base64);
+        data.put("dataUri", dataUri);
+        return ResponseEntity.ok(ApiResponse.success("Đã tạo mã QR sinh viên", data));
     }
 
     /*

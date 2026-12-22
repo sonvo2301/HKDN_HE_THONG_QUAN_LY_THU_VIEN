@@ -178,7 +178,12 @@ export default function DesktopApp() {
     bookApi
       .getBooks({ size: 50 })
       .then((res) => {
-        if (!cancelled && Array.isArray(res?.content) && res.content.length > 0 && !res.isFallback) {
+        if (
+          !cancelled &&
+          Array.isArray(res?.content) &&
+          !res?.isFallback &&
+          !res?.isOfflineFallback
+        ) {
           setBooks(res.content);
         }
       })

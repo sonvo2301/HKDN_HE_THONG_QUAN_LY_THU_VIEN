@@ -7,13 +7,20 @@ import com.library.entity.User;
 import com.library.enums.Role;
 import com.library.enums.UserStatus;
 import com.library.repository.UserRepository;
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * Service xử lý nghiệp vụ Xác thực, Đăng ký tài khoản và Cấp phát JWT Token
@@ -24,10 +31,37 @@ import java.util.Map;
 public class AuthService {
 
     private static final String SAMPLE_PLACEHOLDER_HASH = "$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGH";
+    private static final Pattern STUDENT_ID_12_DIGITS = Pattern.compile("^\\d{12}$");
+    private static final Pattern UTH_STUDENT_EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@ut\\.edu\\.vn$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STRONG_PASSWORD = Pattern.compile("^(?=.*[A-Z])(?=.*[a-z])(?=.*\\d).{8,}$");
+    private static final int VERIFICATION_EXPIRY_MINUTES = 30;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
+
+    @Autowired(required = false)
+    private EmailService emailService;
+
+    @Value("${app.student-url:https://uth-library-student.vercel.app}")
+    private String defaultStudentUrl = "https://uth-library-student.vercel.app";
+
+    private final Map<String, PendingRegistration> pendingRegistrations = new ConcurrentHashMap<>();
+
+    @Data
+    private static class PendingRegistration {
+        private String token;
+        private String username;
+        private String encodedPassword;
+        private String fullName;
+        private String email;
+        private String phone;
+        private String major;
+        private String verifyBaseUrl;
+        private LocalDateTime createdAt;
+        private LocalDateTime expiresAt;
+        private volatile boolean verified;
+    }
 
     /**
      * Xác thực đăng nhập (hỗ trợ đăng nhập bằng username hoặc email) và cấp phát JWT Token
@@ -104,6 +138,234 @@ public class AuthService {
 
         User savedUser = userRepository.save(newUser);
         return issueAuthResponse(savedUser);
+    }
+
+    /**
+     * Khởi tạo đăng ký tài khoản Sinh viên kèm gửi email xác nhận về địa chỉ @ut.edu.vn.
+     * Tài khoản chỉ được kích hoạt và lưu vào CSDL sau khi sinh viên bấm xác nhận trong email.
+     */
+    public Map<String, Object> initiateRegistration(
+            String username,
+            String rawPassword,
+            String fullName,
+            String email,
+            String phone,
+            String major,
+            String verifyBaseUrl
+    ) {
+        cleanExpiredPendingRegistrations();
+
+        String cleanUsername = username != null ? username.trim() : "";
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        String cleanFullName = fullName != null ? fullName.trim() : "";
+        String normalizedMajor = normalizeMajor(major);
+
+        if (!STUDENT_ID_12_DIGITS.matcher(cleanUsername).matches()) {
+            throw new BadRequestException("Mã số sinh viên phải gồm đúng 12 chữ số");
+        }
+        if (!UTH_STUDENT_EMAIL.matcher(cleanEmail).matches()) {
+            throw new BadRequestException("Email sinh viên phải có đuôi @ut.edu.vn (VD: 225112000123@ut.edu.vn)");
+        }
+        if (cleanFullName.isEmpty()) {
+            throw new BadRequestException("Họ và tên không được để trống");
+        }
+        if (rawPassword == null || !STRONG_PASSWORD.matcher(rawPassword).matches()) {
+            throw new BadRequestException("Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số");
+        }
+        if (normalizedMajor == null) {
+            throw new BadRequestException("Vui lòng chọn chuyên ngành đào tạo");
+        }
+        if (userRepository.existsByUsername(cleanUsername)) {
+            throw new BadRequestException("Mã số sinh viên '" + cleanUsername + "' đã được đăng ký");
+        }
+        if (userRepository.existsByEmail(cleanEmail)) {
+            throw new BadRequestException("Email '" + cleanEmail + "' đã được sử dụng");
+        }
+
+        // Xóa yêu cầu chờ xác nhận cũ (nếu có) của cùng MSSV hoặc Email
+        pendingRegistrations.entrySet().removeIf(entry -> {
+            PendingRegistration p = entry.getValue();
+            return !p.isVerified()
+                    && (cleanUsername.equalsIgnoreCase(p.getUsername()) || cleanEmail.equalsIgnoreCase(p.getEmail()));
+        });
+
+        String token = UUID.randomUUID().toString().replace("-", "");
+        String baseOrigin = normalizeVerifyBaseUrl(verifyBaseUrl);
+        String verifyUrl = baseOrigin + "/register?verifyToken=" + token;
+
+        PendingRegistration pending = new PendingRegistration();
+        pending.setToken(token);
+        pending.setUsername(cleanUsername);
+        pending.setEncodedPassword(passwordEncoder.encode(rawPassword));
+        pending.setFullName(cleanFullName);
+        pending.setEmail(cleanEmail);
+        pending.setPhone(phone != null && !phone.trim().isEmpty() ? phone.trim() : null);
+        pending.setMajor(normalizedMajor);
+        pending.setVerifyBaseUrl(baseOrigin);
+        pending.setCreatedAt(LocalDateTime.now());
+        pending.setExpiresAt(LocalDateTime.now().plusMinutes(VERIFICATION_EXPIRY_MINUTES));
+        pending.setVerified(false);
+
+        if (emailService == null) {
+            throw new BadRequestException("Dịch vụ gửi email chưa sẵn sàng trên máy chủ.");
+        }
+        try {
+            emailService.sendRegistrationVerificationEmail(cleanEmail, cleanFullName, cleanUsername, verifyUrl);
+        } catch (IllegalStateException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
+
+        pendingRegistrations.put(token, pending);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("requiresEmailVerification", true);
+        result.put("verificationToken", token);
+        result.put("username", cleanUsername);
+        result.put("fullName", cleanFullName);
+        result.put("email", cleanEmail);
+        result.put("expiresInMinutes", VERIFICATION_EXPIRY_MINUTES);
+        result.put("message", "Đã gửi email xác nhận tới " + cleanEmail + ". Vui lòng mở hộp thư và nhấn xác nhận để hoàn tất đăng ký.");
+        return result;
+    }
+
+    /**
+     * Xác nhận đăng ký khi sinh viên bấm vào liên kết trong email -> Tạo tài khoản thật trong CSDL.
+     */
+    @Transactional
+    public Map<String, Object> verifyRegistrationEmail(String token) {
+        cleanExpiredPendingRegistrations();
+        String cleanToken = token != null ? token.trim() : "";
+        PendingRegistration pending = pendingRegistrations.get(cleanToken);
+        if (pending == null) {
+            throw new BadRequestException("Liên kết xác nhận không hợp lệ hoặc đã hết hạn. Vui lòng đăng ký lại.");
+        }
+
+        if (pending.isVerified()) {
+            Map<String, Object> alreadyDone = new LinkedHashMap<>();
+            alreadyDone.put("verified", true);
+            alreadyDone.put("username", pending.getUsername());
+            alreadyDone.put("fullName", pending.getFullName());
+            alreadyDone.put("email", pending.getEmail());
+            alreadyDone.put("message", "Tài khoản đã được xác nhận thành công! Bạn có thể đăng nhập ngay.");
+            return alreadyDone;
+        }
+
+        if (pending.getExpiresAt().isBefore(LocalDateTime.now())) {
+            pendingRegistrations.remove(cleanToken);
+            throw new BadRequestException("Liên kết xác nhận đã hết hạn (quá 30 phút). Vui lòng đăng ký lại.");
+        }
+
+        if (userRepository.existsByUsername(pending.getUsername())) {
+            pending.setVerified(true);
+            throw new BadRequestException("Mã số sinh viên '" + pending.getUsername() + "' đã được đăng ký trước đó.");
+        }
+        if (userRepository.existsByEmail(pending.getEmail())) {
+            pending.setVerified(true);
+            throw new BadRequestException("Email '" + pending.getEmail() + "' đã được sử dụng trước đó.");
+        }
+
+        User newUser = User.builder()
+                .username(pending.getUsername())
+                .password(pending.getEncodedPassword())
+                .fullName(pending.getFullName())
+                .email(pending.getEmail())
+                .phone(pending.getPhone())
+                .major(pending.getMajor())
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+        userRepository.save(newUser);
+
+        pending.setVerified(true);
+        pending.setExpiresAt(LocalDateTime.now().plusMinutes(15));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("verified", true);
+        result.put("username", newUser.getUsername());
+        result.put("fullName", newUser.getFullName());
+        result.put("email", newUser.getEmail());
+        result.put("message", "Đăng ký tài khoản thành công! Email đã được xác nhận.");
+        return result;
+    }
+
+    /**
+     * Kiểm tra trạng thái xác nhận email (để trang đăng ký đang mở tự cập nhật ngay khi người dùng bấm xác nhận).
+     */
+    public Map<String, Object> getRegistrationStatus(String token) {
+        cleanExpiredPendingRegistrations();
+        String cleanToken = token != null ? token.trim() : "";
+        PendingRegistration pending = pendingRegistrations.get(cleanToken);
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (pending == null) {
+            result.put("status", "EXPIRED");
+            return result;
+        }
+        if (pending.isVerified()) {
+            result.put("status", "VERIFIED");
+            result.put("username", pending.getUsername());
+            result.put("fullName", pending.getFullName());
+            result.put("email", pending.getEmail());
+            return result;
+        }
+        if (pending.getExpiresAt().isBefore(LocalDateTime.now())) {
+            pendingRegistrations.remove(cleanToken);
+            result.put("status", "EXPIRED");
+            return result;
+        }
+        result.put("status", "PENDING");
+        result.put("username", pending.getUsername());
+        result.put("fullName", pending.getFullName());
+        result.put("email", pending.getEmail());
+        return result;
+    }
+
+    /**
+     * Gửi lại email xác nhận cho yêu cầu đăng ký đang chờ.
+     */
+    public Map<String, Object> resendRegistrationEmail(String token) {
+        cleanExpiredPendingRegistrations();
+        String cleanToken = token != null ? token.trim() : "";
+        PendingRegistration pending = pendingRegistrations.get(cleanToken);
+        if (pending == null) {
+            throw new BadRequestException("Phiên đăng ký không tồn tại hoặc đã hết hạn. Vui lòng điền lại biểu mẫu đăng ký.");
+        }
+        if (pending.isVerified()) {
+            Map<String, Object> done = new LinkedHashMap<>();
+            done.put("status", "VERIFIED");
+            done.put("message", "Tài khoản đã được xác nhận thành công!");
+            return done;
+        }
+        pending.setExpiresAt(LocalDateTime.now().plusMinutes(VERIFICATION_EXPIRY_MINUTES));
+        String verifyUrl = pending.getVerifyBaseUrl() + "/register?verifyToken=" + pending.getToken();
+        if (emailService == null) {
+            throw new BadRequestException("Dịch vụ gửi email chưa sẵn sàng trên máy chủ.");
+        }
+        try {
+            emailService.sendRegistrationVerificationEmail(
+                    pending.getEmail(), pending.getFullName(), pending.getUsername(), verifyUrl);
+        } catch (IllegalStateException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("status", "PENDING");
+        res.put("email", pending.getEmail());
+        res.put("message", "Đã gửi lại email xác nhận tới " + pending.getEmail());
+        return res;
+    }
+
+    private String normalizeVerifyBaseUrl(String raw) {
+        if (raw != null && !raw.isBlank()) {
+            String trimmed = raw.trim().replaceAll("/+$", "");
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                return trimmed;
+            }
+        }
+        return (defaultStudentUrl != null ? defaultStudentUrl.trim().replaceAll("/+$", "") : "https://uth-library-student.vercel.app");
+    }
+
+    private void cleanExpiredPendingRegistrations() {
+        LocalDateTime now = LocalDateTime.now();
+        pendingRegistrations.entrySet().removeIf(entry -> entry.getValue().getExpiresAt().isBefore(now));
     }
 
     /**

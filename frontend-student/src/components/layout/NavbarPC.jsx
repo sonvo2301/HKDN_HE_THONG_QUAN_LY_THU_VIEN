@@ -55,6 +55,7 @@ const NavbarPC = ({
     nearestDue: '29/10',
     totalFine: 30000,
     notifications: DEFAULT_NOTIFICATIONS,
+    isUnavailable: false,
   });
   const navigate = useNavigate();
   const studentProfile = getStoredStudentProfile();
@@ -73,8 +74,8 @@ const NavbarPC = ({
     let cancelled = false;
     const loadSummary = () => {
       Promise.all([
-        borrowApi.getMyLoans().catch(() => []),
-        typeof borrowApi.getMyFines === 'function' ? borrowApi.getMyFines().catch(() => []) : Promise.resolve([]),
+        borrowApi.getMyLoans(),
+        borrowApi.getMyFines(),
       ])
         .then(([list, finesList]) => {
           if (cancelled || !Array.isArray(list)) return;
@@ -139,10 +140,25 @@ const NavbarPC = ({
             nearestDue,
             totalFine,
             notifications: dynamicAlerts,
+            isUnavailable: false,
           });
         })
         .catch(() => {
-          // Giữ fallback khi kết nối Backend tạm thời gián đoạn
+          if (cancelled) return;
+          setLoanSummary({
+            activeCount: '—',
+            nearestDue: '—',
+            totalFine: null,
+            notifications: [{
+              id: 'student-data-unavailable',
+              type: 'warning',
+              title: 'Không thể cập nhật dữ liệu tài khoản',
+              message: 'Hồ sơ mượn và tiền phạt hiện chưa xác minh được. Vui lòng thử lại sau.',
+              time: 'Dữ liệu chưa khả dụng',
+              tab: 'loans',
+            }],
+            isUnavailable: true,
+          });
         });
     };
 
@@ -529,7 +545,9 @@ const NavbarPC = ({
                           loanSummary.totalFine > 0 ? 'text-rose-700' : 'text-emerald-700'
                         }`}
                       >
-                        {loanSummary.totalFine.toLocaleString('vi-VN')}đ
+                        {loanSummary.isUnavailable
+                          ? '—'
+                          : `${loanSummary.totalFine.toLocaleString('vi-VN')}đ`}
                       </strong>
                     </div>
                   </div>

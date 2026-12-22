@@ -81,6 +81,10 @@ function mapReturnTicketToCard(ticket) {
       id: rd.id,
       borrowDetailId: bd.id,
       bookId: book.id,
+      bookCopyId: bd.bookCopyId ?? null,
+      copyCode: bd.copyCode || '',
+      copyNumber: bd.copyNumber ?? null,
+      copyCampus: bd.copyCampus || '',
       title: book.title || 'Tài liệu thư viện',
       author: book.author || '',
       code: book.documentCode || `BK-${book.id || ''}`,
@@ -231,6 +235,15 @@ const returnApi = {
       return res?.data || res
     } catch (error) {
       throw new Error(error?.response?.data?.message || error.message || 'Không thể hoàn tất nhận trả sách')
+    }
+  },
+
+  async renewAtDesk(ticketId, payload = {}) {
+    try {
+      const res = await axiosClient.post(`/returns/${ticketId}/renew-at-desk`, payload)
+      return res?.data || res
+    } catch (error) {
+      throw new Error(error?.response?.data?.message || error.message || 'Không thể gia hạn trực tiếp tại quầy')
     }
   },
 

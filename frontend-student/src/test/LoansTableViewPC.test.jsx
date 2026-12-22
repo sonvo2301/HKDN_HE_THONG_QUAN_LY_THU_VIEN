@@ -14,6 +14,18 @@ vi.mock('../services/borrowApi', () => ({
 
 vi.mock('../services/returnApi', () => ({
   MAX_RENEWALS_ALLOWED: 2,
+  computeConsolidatedReturnFinePreview: vi.fn(() => ({
+    totalAmount: 0,
+    accountFineAmount: 0,
+    selectedLateFineAmount: 0,
+    selectedDamageFeeAmount: 0,
+  })),
+  computeLoanOverdueForDate: vi.fn(() => ({
+    overdueDays: 0,
+    fineAmount: 0,
+    todayOverdueDays: 0,
+    extraDays: 0,
+  })),
   default: {
     renewBook: vi.fn(),
     createReturnTicket: vi.fn(),

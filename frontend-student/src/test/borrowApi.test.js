@@ -64,6 +64,29 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(result.reason).toContain('Vượt hạn mức');
   });
 
+  it.each([
+    ['/operations/fines/my-fines', '/borrows/my-loans'],
+    ['/borrows/my-loans'],
+  ])('không cho phép mượn khi không xác minh được dữ liệu %s', async (...failedUrlArgs) => {
+    const failedUrl = failedUrlArgs[0];
+    axiosClient.get.mockImplementation((url) => {
+      if (url === failedUrl) {
+        return Promise.reject(new Error('Network Error'));
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    await expect(borrowApi.checkStudentBorrowEligibility()).rejects.toThrow('Network Error');
+  });
+
+  it('từ chối kiểm tra điều kiện khi backend trả dữ liệu không đúng định dạng', async () => {
+    axiosClient.get.mockResolvedValueOnce({ data: { items: [] } });
+
+    await expect(borrowApi.checkStudentBorrowEligibility()).rejects.toThrow(
+      'Không thể xác minh khoản phạt của bạn'
+    );
+  });
+
   it('tạo đơn mượn thành công qua API và trả về orderCode + qrCodeBase64', async () => {
     axiosClient.post.mockResolvedValueOnce({
       data: {
@@ -87,7 +110,19 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(res.qrCodeBase64).toBe('data:image/png;base64,MOCK_QR');
   });
 
-  it('lấy danh sách tiền phạt qua getMyFines và fallback mảng rỗng khi lỗi mạng', async () => {
+  it('không giả lập tạo đơn thành công khi API mất kết nối', async () => {
+    const networkError = new Error('Không thể kết nối đến máy chủ thư viện');
+    axiosClient.post.mockRejectedValueOnce(networkError);
+
+    await expect(
+      borrowApi.createBorrowOrder({
+        bookIds: [1],
+        pickupDate: '2026-12-01',
+      })
+    ).rejects.toBe(networkError);
+  });
+
+  it('lấy danh sách tiền phạt và truyền lỗi mạng thay vì giả vờ không có khoản phạt', async () => {
     axiosClient.get.mockResolvedValueOnce({
       data: [{ id: 10, fineCode: 'FN-01', totalAmount: 20000, status: 'UNPAID' }],
     });
@@ -97,7 +132,14 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(fines[0].totalAmount).toBe(20000);
 
     axiosClient.get.mockRejectedValueOnce(new Error('Network Error'));
-    const fallback = await borrowApi.getMyFines();
-    expect(fallback).toEqual([]);
+    await expect(borrowApi.getMyFines()).rejects.toThrow('Network Error');
+  });
+
+  it('từ chối payload sai định dạng thay vì coi như không có sách đang mượn', async () => {
+    axiosClient.get.mockResolvedValueOnce({ data: { items: [] } });
+
+    await expect(borrowApi.getMyLoans()).rejects.toThrow(
+      'Dữ liệu sách đang mượn không đúng định dạng.'
+    );
   });
 });

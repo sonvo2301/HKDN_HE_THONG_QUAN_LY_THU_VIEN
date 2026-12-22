@@ -6,6 +6,7 @@ import com.library.service.AuthService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -37,20 +38,57 @@ public class AuthController {
     }
 
     /**
-     * Đăng ký tài khoản Sinh viên mới (Mặc định Role = STUDENT, Status = ACTIVE)
+     * Đăng ký tài khoản Sinh viên mới kèm gửi email xác nhận về địa chỉ @ut.edu.vn
      */
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<Map<String, Object>>> register(@Valid @RequestBody RegisterRequest request) {
-        Map<String, Object> responseData = authService.register(
+        Map<String, Object> responseData = authService.initiateRegistration(
                 request.getUsername(),
                 request.getPassword(),
                 request.getFullName(),
                 request.getEmail(),
                 request.getPhone(),
-                request.getMajor()
+                request.getMajor(),
+                request.getVerifyBaseUrl()
         );
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.created("Đăng ký tài khoản thành công", responseData));
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(ApiResponse.success(
+                        (String) responseData.getOrDefault("message", "Vui lòng kiểm tra email để xác nhận đăng ký"),
+                        responseData));
+    }
+
+    /**
+     * Xác nhận đăng ký từ liên kết trong email sinh viên
+     */
+    @GetMapping("/verify-email")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> verifyEmail(@RequestParam String token) {
+        Map<String, Object> result = authService.verifyRegistrationEmail(token);
+        return ResponseEntity.ok(ApiResponse.success(
+                (String) result.getOrDefault("message", "Xác nhận email thành công"),
+                result));
+    }
+
+    /**
+     * Kiểm tra trạng thái xác nhận email để trang đăng ký tự động báo thành công ngay khi sinh viên bấm xác nhận
+     */
+    @GetMapping("/register/status")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getRegistrationStatus(@RequestParam String token) {
+        Map<String, Object> status = authService.getRegistrationStatus(token);
+        return ResponseEntity.ok(ApiResponse.success("Trạng thái xác nhận đăng ký", status));
+    }
+
+    /**
+     * Gửi lại email xác nhận đăng ký
+     */
+    @PostMapping("/register/resend")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> resendRegistrationEmail(
+            @RequestBody Map<String, String> body
+    ) {
+        String token = body != null ? body.get("token") : null;
+        Map<String, Object> result = authService.resendRegistrationEmail(token);
+        return ResponseEntity.ok(ApiResponse.success(
+                (String) result.getOrDefault("message", "Đã gửi lại email xác nhận"),
+                result));
     }
 
     /**
@@ -94,12 +132,12 @@ public class AuthController {
 
     @Data
     public static class RegisterRequest {
-        @NotBlank(message = "Tên đăng nhập (MSSV) không được để trống")
-        @Size(min = 3, max = 50, message = "Tên đăng nhập phải từ 3 đến 50 ký tự")
+        @NotBlank(message = "Mã số sinh viên không được để trống")
+        @Pattern(regexp = "^\\d{12}$", message = "Mã số sinh viên phải gồm đúng 12 chữ số")
         private String username;
 
         @NotBlank(message = "Mật khẩu không được để trống")
-        @Size(min = 6, max = 100, message = "Mật khẩu phải từ 6 ký tự trở lên")
+        @Size(min = 8, max = 100, message = "Mật khẩu phải từ 8 ký tự trở lên")
         private String password;
 
         @NotBlank(message = "Họ và tên không được để trống")
@@ -107,6 +145,7 @@ public class AuthController {
 
         @NotBlank(message = "Email không được để trống")
         @Email(message = "Email không đúng định dạng")
+        @Pattern(regexp = "^[A-Za-z0-9._%+-]+@ut\\.edu\\.vn$", flags = Pattern.Flag.CASE_INSENSITIVE, message = "Email sinh viên phải có đuôi @ut.edu.vn")
         private String email;
 
         private String phone;
@@ -114,5 +153,7 @@ public class AuthController {
         @NotBlank(message = "Chuyên ngành đào tạo không được để trống")
         @Size(max = 100, message = "Chuyên ngành tối đa 100 ký tự")
         private String major;
+
+        private String verifyBaseUrl;
     }
 }

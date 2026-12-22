@@ -314,7 +314,7 @@ export default function MobileApp({ onLogout } = {}) {
     bookApi
       .getBooks({ size: 50 })
       .then((res) => {
-        if (!cancelled && Array.isArray(res?.content) && res.content.length > 0) {
+        if (!cancelled && Array.isArray(res?.content)) {
           setBooks(res.content);
         }
       })
@@ -340,13 +340,9 @@ export default function MobileApp({ onLogout } = {}) {
       }
 
       Promise.all([
-        borrowApi.getMyLoans().catch(() => []),
-        typeof borrowApi.getMyFines === 'function'
-          ? borrowApi.getMyFines().catch(() => [])
-          : Promise.resolve([]),
-        typeof borrowApi.getMyOrders === 'function'
-          ? borrowApi.getMyOrders().catch(() => [])
-          : Promise.resolve([]),
+        borrowApi.getMyLoans(),
+        borrowApi.getMyFines(),
+        borrowApi.getMyOrders(),
       ])
         .then(([list, finesList, ordersList]) => {
           if (cancelled) return;
@@ -443,7 +439,19 @@ export default function MobileApp({ onLogout } = {}) {
             setLatestPendingOrder(null);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (cancelled) return;
+          setNotifications([
+            {
+              id: 'student-data-unavailable',
+              type: 'warning',
+              title: 'Không thể cập nhật dữ liệu tài khoản',
+              message: 'Hồ sơ mượn, đơn đặt và tiền phạt chưa xác minh được. Vui lòng thử lại sau.',
+              time: 'Dữ liệu chưa khả dụng',
+              tab: 'loans',
+            },
+          ]);
+        });
     };
 
     const syncAuthAndSummary = () => {

@@ -577,13 +577,11 @@ export default function CheckoutSchedulePageMobile({
         qrCodeBase64 = res?.qrCodeBase64 || null;
       }
     } catch (err) {
-      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
-        setErrorMessage(err.message);
-        setIsSubmitting(false);
-        if (onShowToast) onShowToast(err.message);
-        return;
-      }
-      generatedCode = fallbackCode;
+      const message = err?.message || 'Không thể tạo đơn mượn hoặc phiếu hẹn trả. Vui lòng thử lại.';
+      setErrorMessage(message);
+      setIsSubmitting(false);
+      if (onShowToast) onShowToast(message);
+      return;
     }
 
     const finalCampusObj = isReturn && enforcedReturnCampus ? getCampusInfo(enforcedReturnCampus) : campusObj;

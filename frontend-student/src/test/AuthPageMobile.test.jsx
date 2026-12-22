@@ -68,11 +68,15 @@ describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
       target: { value: 'Nguyễn Minh Khôi' },
     });
     fireEvent.change(screen.getByLabelText(/Mã số sinh viên/i), {
-      target: { value: '2251120045' },
+      target: { value: '225112000045' },
     });
 
-    const emailChip = screen.getByRole('button', { name: /2251120045@ut.edu.vn/i });
+    const emailChip = screen.getByRole('button', { name: /225112000045@ut.edu.vn/i });
     fireEvent.click(emailChip);
+
+    fireEvent.change(screen.getByLabelText(/Chuyên ngành đào tạo/i), {
+      target: { value: 'Công nghệ thông tin' },
+    });
 
     fireEvent.change(screen.getByLabelText(/^Mật khẩu/i), {
       target: { value: 'Matkhau@2026' },
@@ -90,10 +94,11 @@ describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
 
     await waitFor(() => {
       expect(authApi.register).toHaveBeenCalledWith({
-        username: '2251120045',
+        username: '225112000045',
         password: 'Matkhau@2026',
         fullName: 'Nguyễn Minh Khôi',
-        email: '2251120045@ut.edu.vn',
+        email: '225112000045@ut.edu.vn',
+        major: 'Công nghệ thông tin',
       });
     });
   });

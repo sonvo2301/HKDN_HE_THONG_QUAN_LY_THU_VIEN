@@ -24,6 +24,7 @@ import {
   hasValidAuthToken,
   mapReturnedHistoryItemsFromOrders,
 } from '../utils/studentSession';
+import DataLoadError from '../components/common/DataLoadError';
 import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
 
 /**
@@ -144,6 +145,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
   const [history, setHistory] = useState(INITIAL_HISTORY);
   const [unpaidFineTotal, setUnpaidFineTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [dataLoadError, setDataLoadError] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedReceipt, setSelectedReceipt] = useState(null);
@@ -176,10 +178,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
 
   const fetchHistorySnapshot = () => {
     const ordersPromise = borrowApi.getMyOrders();
-    const finesPromise =
-      typeof borrowApi.getMyFines === 'function'
-        ? borrowApi.getMyFines().catch(() => [])
-        : Promise.resolve([]);
+    const finesPromise = borrowApi.getMyFines();
     return Promise.all([ordersPromise, finesPromise]);
   };
 
@@ -190,6 +189,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
       fetchHistorySnapshot()
         .then(([data, finesData]) => {
           if (cancelled) return;
+          setDataLoadError(false);
           const mapped = mapReturnedHistoryItemsFromOrders(data);
           setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
           if (Array.isArray(finesData)) {
@@ -202,7 +202,9 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
         })
         .catch(() => {
           if (!cancelled) {
+            setDataLoadError(true);
             setHistory(hasValidAuthToken() ? [] : INITIAL_HISTORY);
+            setUnpaidFineTotal(0);
             setIsLoading(false);
           }
         });
@@ -220,6 +222,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
     setIsLoading(true);
     fetchHistorySnapshot()
       .then(([data, finesData]) => {
+        setDataLoadError(false);
         const mapped = mapReturnedHistoryItemsFromOrders(data);
         setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
         if (Array.isArray(finesData)) {
@@ -232,7 +235,9 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
         if (onShowToast) onShowToast('Đã cập nhật lịch sử mượn trả mới nhất!');
       })
       .catch(() => {
+        setDataLoadError(true);
         setHistory(hasValidAuthToken() ? [] : INITIAL_HISTORY);
+        setUnpaidFineTotal(0);
         setIsLoading(false);
         if (onShowToast) onShowToast('Không thể tải lịch sử mượn trả, vui lòng thử lại!');
       });
@@ -311,6 +316,9 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
 
   return (
     <div className="space-y-6 select-none font-sans">
+      {dataLoadError && (
+        <DataLoadError message="Không thể tải lịch sử mượn và đối soát tiền phạt." />
+      )}
       {/* Header giới thiệu phong cách học thuật UTH */}
       <div className="relative rounded-3xl overflow-hidden shadow-xl border border-teal-800/40 bg-gradient-to-r from-[#00383b] via-[#004e53] to-[#00282b] text-white p-6 sm:p-8">
         <div className="absolute -top-20 -right-20 w-72 h-72 bg-teal-400/15 rounded-full blur-3xl pointer-events-none" />
@@ -452,7 +460,7 @@ export default function LoanHistoryPage({ onBorrowAgain, onShowToast, onModalOpe
             <LoanCardSkeleton key={i} />
           ))}
         </div>
-      ) : filteredHistory.length === 0 ? (
+      ) : dataLoadError ? null : filteredHistory.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
           <BookOpen className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-xs font-semibold text-slate-700">Chưa có bản ghi lịch sử phù hợp.</p>

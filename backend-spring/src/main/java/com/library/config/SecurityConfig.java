@@ -79,16 +79,26 @@ public class SecurityConfig {
             )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                // 1. Các Endpoint công khai (Đăng nhập, Đăng ký, WebSocket STOMP, QR, Xem danh mục sách)
-                .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
+                // 1. Các Endpoint công khai (Đăng nhập, Đăng ký, Xác nhận email, WebSocket STOMP, QR, Xem danh mục sách)
+                .requestMatchers(
+                        "/api/auth/login",
+                        "/api/auth/register",
+                        "/api/auth/verify-email",
+                        "/api/auth/register/status",
+                        "/api/auth/register/resend"
+                ).permitAll()
+                .requestMatchers("/api/qr/my-student-card").authenticated()
                 .requestMatchers("/api/qr/**", "/api/scanner/**", "/api/payments/webhook/**").permitAll()
                 .requestMatchers("/ws/**", "/ws-qr/**", "/ws-raw/**").permitAll()
                 .requestMatchers("/swagger.json", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/books/**").permitAll()
 
-                // 2. Endpoint tra cứu phạt và đóng phạt quá hạn online qua QR cho cả STUDENT, LIBRARIAN và ADMIN
-                .requestMatchers("/api/operations/fines/my-fines", "/api/payments/overdue-fine/**")
-                    .hasAnyRole("STUDENT", "LIBRARIAN", "ADMIN")
+                // 2. Endpoint tra cứu phạt, đóng phạt quá hạn & gia hạn online qua QR cho cả STUDENT, LIBRARIAN và ADMIN
+                .requestMatchers(
+                        "/api/operations/fines/my-fines",
+                        "/api/payments/overdue-fine/**",
+                        "/api/payments/online-renewal/**"
+                ).hasAnyRole("STUDENT", "LIBRARIAN", "ADMIN")
 
                 // 3. Các Endpoint quản lý Thủ thư & Phân quyền (CHỈ DÀNH RIÊNG CHO ADMIN)
                 .requestMatchers("/api/admin/librarians/**", "/api/admin/users/*/role").hasRole("ADMIN")
@@ -97,6 +107,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
+                .requestMatchers("/api/book-copies/**").hasAnyRole("LIBRARIAN", "ADMIN")
                 .requestMatchers("/api/admin/**", "/api/dashboard/**", "/api/operations/**", "/api/payments/**").hasAnyRole("LIBRARIAN", "ADMIN")
 
                 // 5. Các Endpoint nghiệp vụ Mượn / Trả / Tiền phạt (STUDENT, LIBRARIAN và ADMIN)

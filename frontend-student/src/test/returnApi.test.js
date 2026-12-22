@@ -25,6 +25,12 @@ describe('returnApi (TV3 Student Frontend)', () => {
     expect(RENEWAL_DAYS).toBe(7);
   });
 
+  it('truyền lỗi tải phiếu hẹn trả thay vì trả mảng rỗng', async () => {
+    axiosClient.get.mockRejectedValueOnce(new Error('Network Error'));
+
+    await expect(returnApi.getMyReturnTickets()).rejects.toThrow('Network Error');
+  });
+
   it('tính tiền phạt trễ hạn chính xác theo công thức BR04 (5.000đ/ngày)', () => {
     const onTime = returnApi.calculateEstimatedFine('2026-12-10', '2026-12-10');
     expect(onTime.isOverdue).toBe(false);
@@ -54,6 +60,13 @@ describe('returnApi (TV3 Student Frontend)', () => {
     expect(res.renewalCount).toBe(1);
   });
 
+  it('không giả lập gia hạn khi API mất kết nối', async () => {
+    const networkError = new Error('Không thể kết nối đến máy chủ thư viện');
+    axiosClient.post.mockRejectedValueOnce(networkError);
+
+    await expect(returnApi.renewBook(201)).rejects.toBe(networkError);
+  });
+
   it('tạo phiếu hẹn trả sớm thành công với mã QR trả sách', async () => {
     axiosClient.post.mockResolvedValueOnce({
       data: {
@@ -74,5 +87,17 @@ describe('returnApi (TV3 Student Frontend)', () => {
     expect(res.success).toBe(true);
     expect(res.ticketCode).toBe('RT-20261130-1001');
     expect(res.qrCodeBase64).toBe('data:image/png;base64,RETURN_QR');
+  });
+
+  it('không giả lập phiếu hẹn trả khi API mất kết nối', async () => {
+    const networkError = new Error('Không thể kết nối đến máy chủ thư viện');
+    axiosClient.post.mockRejectedValueOnce(networkError);
+
+    await expect(
+      returnApi.createReturnTicket({
+        borrowDetailIds: [201],
+        scheduledReturnDate: '2026-12-03',
+      })
+    ).rejects.toBe(networkError);
   });
 });

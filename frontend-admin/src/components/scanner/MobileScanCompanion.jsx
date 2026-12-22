@@ -81,7 +81,11 @@ export default function MobileScanCompanion({ sessionToken, onScanSuccess, stati
 
     let detectedType = 'UNKNOWN'
     const upper = cleanCode.toUpperCase()
-    if (upper.startsWith('OD-') || upper.startsWith('ORD-') || upper.includes('BORROW|')) {
+    if (/-BC\d{3,}/i.test(upper) || /BC-\d+-CS[123]-\d+/i.test(upper)) {
+      detectedType = 'BOOK_COPY'
+    } else if (upper.startsWith('STU|') || upper.startsWith('STUDENT|')) {
+      detectedType = 'STUDENT_CARD'
+    } else if (upper.startsWith('OD-') || upper.startsWith('ORD-') || upper.includes('BORROW|')) {
       detectedType = 'BORROW_ORDER'
     } else if (upper.startsWith('RT-') || upper.startsWith('RET-') || upper.includes('RETURN')) {
       detectedType = 'RETURN_TICKET'

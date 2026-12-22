@@ -511,7 +511,7 @@ export default function BookDetailPage({
             {/* Chips thể loại và chuyên ngành */}
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#00666B] text-white shadow-sm">
-                {book.type || 'Giáo trình chính quy'}
+                {book.documentType || book.type || 'Giáo trình chính quy'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#00666B] border border-teal-200">
                 {book.category || 'CHUYÊN NGÀNH'}

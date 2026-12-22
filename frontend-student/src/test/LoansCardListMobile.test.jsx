@@ -3,7 +3,6 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LoansCardListMobile from '../components/responsive/LoansCardListMobile';
 import { borrowApi } from '../services/borrowApi';
-import { returnApi } from '../services/returnApi';
 
 vi.mock('../services/borrowApi', () => ({
   borrowApi: {
@@ -53,6 +52,27 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
         screen.getByText('Lập trình Python từ cơ bản đến nâng cao')
       ).toBeInTheDocument();
     });
+
+  });
+
+  it('shows a data warning instead of reporting an empty account when the API fails', async () => {
+    localStorage.setItem('token', 'valid-student-token');
+    borrowApi.getMyLoans.mockRejectedValueOnce(new Error('Network Error'));
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    expect(
+      await screen.findByText(/Không thể xác minh hồ sơ mượn, phiếu trả hoặc tiền phạt/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại.')
+    ).not.toBeInTheDocument();
   });
 
   it('filters loans by search query and supports 2-tap pending order cancellation', async () => {
@@ -279,7 +299,8 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(screen.getByText('Đã chọn 1 tài liệu')).toBeInTheDocument();
     const checkboxes = screen.getAllByRole('checkbox');
     expect(checkboxes[1]).toBeDisabled();
-    expect(screen.getByRole('button', { name: /^Đã trả$/i })).toBeDisabled();
+    expect(screen.getByText('Đã trả thành công')).toBeInTheDocument();
+    expect(screen.getByText('Đã trả: 08/12/2026')).toBeInTheDocument();
   });
 
   it('batch renews selected eligible active loans without crashing', async () => {
@@ -316,8 +337,9 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     fireEvent.click(batchRenewBtn);
 
     await waitFor(() => {
-      expect(returnApi.renewBook).toHaveBeenCalledWith(11);
-      expect(onShowToast).toHaveBeenCalledWith('Đã gia hạn thành công 1 cuốn sách (+7 ngày)!');
+      expect(screen.getByText('Chọn hình thức gia hạn sách')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Gia hạn Online \(10\.000đ\/cuốn\)/i })).toBeInTheDocument();
+      expect(screen.getAllByText('Sách đang mượn hợp lệ').length).toBeGreaterThanOrEqual(2);
     });
   });
 });

@@ -179,6 +179,7 @@ export default function BookListPage({
   const [categoryStats, setCategoryStats] = useState(null);
   const [filterStats, setFilterStats] = useState(null);
   const [liveQuery, setLiveQuery] = useState(null);
+  const [isFallbackSearch, setIsFallbackSearch] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -542,11 +543,21 @@ export default function BookListPage({
               setBooks(list);
             }
             setLiveQuery({ items: list, total: res.totalElements, sig: filterSignature });
+            setIsFallbackSearch(false);
           } else {
             if (isDefaultQuery && list && list.length > 0) {
               setBooks(list);
             }
             setLiveQuery(null);
+            setIsFallbackSearch(
+              Boolean(isFallback) &&
+              searchQuery.trim() !== '' &&
+              (selectedCategory !== 'ALL' ||
+                selectedType !== 'ALL' ||
+                selectedCampus !== 'ALL' ||
+                onlyAvailable ||
+                sortBy !== 'default')
+            );
           }
           setIsFetching(false);
           setIsLoading(false);
@@ -555,6 +566,14 @@ export default function BookListPage({
           if (!cancelled) {
             setLiveQuery(null);
             setIsFetching(false);
+            setIsFallbackSearch(
+              searchQuery.trim() !== '' &&
+              (selectedCategory !== 'ALL' ||
+                selectedType !== 'ALL' ||
+                selectedCampus !== 'ALL' ||
+                onlyAvailable ||
+                sortBy !== 'default')
+            );
             setIsLoading(false);
           }
         });
@@ -1085,6 +1104,19 @@ export default function BookListPage({
         </div>
       )}
 
+      {!isLoading && displayedBooks.length > 0 && isFallbackSearch && searchQuery.trim() && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={handleClearFiltersKeepSearch}
+            aria-label={`Tìm "${searchQuery.trim()}" trên toàn bộ kho sách`}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            Tìm &quot;{searchQuery.trim()}&quot; trên toàn bộ kho sách
+          </button>
+        </div>
+      )}
+
       {/* 6. LƯỚI SÁCH, SKELETON LOADING HOẶC TRẠNG THÁI RỖNG (Empty State) */}
       {isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
@@ -1112,6 +1144,7 @@ export default function BookListPage({
               <button
                 type="button"
                 onClick={handleClearFiltersKeepSearch}
+                aria-label={`Tìm "${searchQuery.trim()}" trên toàn bộ kho sách`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold shadow-sm transition-colors cursor-pointer"
               >
                 <span>Tìm &quot;{searchQuery.trim()}&quot; trên toàn bộ kho sách</span>
