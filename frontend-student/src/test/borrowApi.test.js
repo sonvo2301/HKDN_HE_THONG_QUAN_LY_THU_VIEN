@@ -64,6 +64,29 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(result.reason).toContain('Vượt hạn mức');
   });
 
+  it.each([
+    ['/operations/fines/my-fines', '/borrows/my-loans'],
+    ['/borrows/my-loans'],
+  ])('không cho phép mượn khi không xác minh được dữ liệu %s', async (...failedUrlArgs) => {
+    const failedUrl = failedUrlArgs[0];
+    axiosClient.get.mockImplementation((url) => {
+      if (url === failedUrl) {
+        return Promise.reject(new Error('Network Error'));
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    await expect(borrowApi.checkStudentBorrowEligibility()).rejects.toThrow('Network Error');
+  });
+
+  it('từ chối kiểm tra điều kiện khi backend trả dữ liệu không đúng định dạng', async () => {
+    axiosClient.get.mockResolvedValueOnce({ data: { items: [] } });
+
+    await expect(borrowApi.checkStudentBorrowEligibility()).rejects.toThrow(
+      'Không thể xác minh khoản phạt của bạn'
+    );
+  });
+
   it('tạo đơn mượn thành công qua API và trả về orderCode + qrCodeBase64', async () => {
     axiosClient.post.mockResolvedValueOnce({
       data: {

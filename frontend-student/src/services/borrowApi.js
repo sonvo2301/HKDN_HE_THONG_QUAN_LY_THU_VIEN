@@ -137,38 +137,28 @@ export const borrowApi = {
   async checkStudentBorrowEligibility(options = {}) {
     const { addingCount = 0 } = options;
 
-    let unpaidFines = [];
-    let activeLoans = [];
-
-    try {
-      // 1. Kiểm tra nợ phạt sinh viên
-      const fineResponse = await axiosClient.get('/operations/fines/my-fines');
-      const fineData = fineResponse?.data || fineResponse;
-      if (Array.isArray(fineData)) {
-        unpaidFines = fineData.filter((f) => f.status === 'UNPAID');
-      }
-    } catch (error) {
-      console.warn('[borrowApi.checkEligibility] Không thể lấy danh sách phạt:', error.message);
+    // Không thể xác minh điều kiện thì không được mặc định cho phép mượn.
+    const fineResponse = await axiosClient.get('/operations/fines/my-fines');
+    const fineData = fineResponse?.data || fineResponse;
+    if (!Array.isArray(fineData)) {
+      throw new Error('Không thể xác minh khoản phạt của bạn. Vui lòng thử lại.');
     }
+    const unpaidFines = fineData.filter((f) => f.status === 'UNPAID');
 
-    try {
-      // 2. Kiểm tra các cuốn đang mượn / đặt giữ
-      const loansResponse = await axiosClient.get('/borrows/my-loans');
-      const loansData = loansResponse?.data || loansResponse;
-      if (Array.isArray(loansData)) {
-        activeLoans = loansData.filter(
-          (l) =>
-            l &&
-            l.orderStatus !== 'RETURNED' &&
-            l.orderStatus !== 'CANCELLED' &&
-            l.status !== 'RETURNED' &&
-            l.status !== 'LOST' &&
-            (!l.status || l.status === 'BORROWING' || l.status === 'OVERDUE')
-        );
-      }
-    } catch (error) {
-      console.warn('[borrowApi.checkEligibility] Không thể lấy danh sách mượn:', error.message);
+    const loansResponse = await axiosClient.get('/borrows/my-loans');
+    const loansData = loansResponse?.data || loansResponse;
+    if (!Array.isArray(loansData)) {
+      throw new Error('Không thể xác minh sách đang mượn của bạn. Vui lòng thử lại.');
     }
+    const activeLoans = loansData.filter(
+      (l) =>
+        l &&
+        l.orderStatus !== 'RETURNED' &&
+        l.orderStatus !== 'CANCELLED' &&
+        l.status !== 'RETURNED' &&
+        l.status !== 'LOST' &&
+        (!l.status || l.status === 'BORROWING' || l.status === 'OVERDUE')
+    );
 
     const activeBorrowCount = activeLoans.length;
     const remainingQuota = Math.max(0, MAX_BOOKS_PER_STUDENT - activeBorrowCount);
