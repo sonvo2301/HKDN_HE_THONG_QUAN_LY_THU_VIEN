@@ -159,6 +159,18 @@ describe('aiChatService (Đồng bộ RAG & Hệ thống UTH)', () => {
     expect(ticketReply.text).toContain('RT-20261205-4455');
   });
 
+  it('không khẳng định tài khoản rỗng khi không tải được dữ liệu cá nhân', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    localStorage.setItem('user', JSON.stringify({ username: '2251120001', fullName: 'SV Test' }));
+    bookApi.getBooks.mockResolvedValue({ content: [], isFallback: true });
+    borrowApi.getMyLoans.mockRejectedValue(new Error('Network Error'));
+
+    const reply = await sendMessageToAI([], 'Sách của tôi đang mượn là gì?');
+
+    expect(reply.text).toContain('chưa thể tải dữ liệu tài khoản');
+    expect(reply.text).not.toContain('không có sách nào đang mượn');
+  });
+
   it('không nhầm câu hỏi quy định phạt chung thành kiểm tra phạt cá nhân dù đang đăng nhập', async () => {
     localStorage.setItem('token', 'real-jwt-token');
     localStorage.setItem('user', JSON.stringify({ id: 10, username: '2251120001', fullName: 'SV Test' }));

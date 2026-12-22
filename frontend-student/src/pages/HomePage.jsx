@@ -171,8 +171,9 @@ export default function HomePage({
       .getBooks({ size: 50 })
       .then((res) => {
         if (cancelled) return;
-        const list = res?.content;
-        setBooks(Array.isArray(list) && list.length > 0 ? list : mockPCBooks);
+        const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
+        const list = Array.isArray(res?.content) ? res.content : [];
+        setBooks(list.length > 0 ? list : isFallback ? mockPCBooks : []);
         setIsLoading(false);
       })
       .catch(() => {

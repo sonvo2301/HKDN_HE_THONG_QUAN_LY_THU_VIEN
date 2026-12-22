@@ -50,6 +50,24 @@ function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   return `${hours}g ${String(mins).padStart(2, '0')}p`;
 }
 
+function buildPendingReturnTicketMap(returnTickets) {
+  const map = new Map();
+  if (!Array.isArray(returnTickets)) return map;
+  for (const ticket of returnTickets) {
+    if (!ticket || !['PENDING_RETURN', 'PENDING_VERIFICATION'].includes(ticket.status)) {
+      continue;
+    }
+    const ids = Array.isArray(ticket.borrowDetailIds) ? ticket.borrowDetailIds : [];
+    for (const rawId of ids) {
+      const key = Number(rawId);
+      if (Number.isFinite(key) && !map.has(key)) {
+        map.set(key, ticket);
+      }
+    }
+  }
+  return map;
+}
+
 const MOBILE_RETURN_TIME_SLOTS = [
   { id: 'morning', value: '07:30 - 11:30', label: '07:30 - 11:30', startMinutes: 7 * 60 + 30, cs1Only: false },
   { id: 'afternoon', value: '14:00 - 16:30', label: '14:00 - 16:30', startMinutes: 14 * 60, cs1Only: false },
@@ -326,20 +344,17 @@ export default function LoansCardListMobile({
   const [returnTickets, setReturnTickets] = useState([]);
   const [unpaidFines, setUnpaidFines] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [dataLoadError, setDataLoadError] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBookIds, setSelectedBookIds] = useState([]);
   const [returnModalBookIds, setReturnModalBookIds] = useState([]);
-  const [selectedDetailLoan, setSelectedDetailLoan] = useState(null);
+  const [selectedDetailLoanState, setSelectedDetailLoan] = useState(null);
+  const selectedDetailLoan = useMemo(() => {
+    if (!selectedDetailLoanState) return null;
+    return loans.find((item) => item.id === selectedDetailLoanState.id) || selectedDetailLoanState;
+  }, [loans, selectedDetailLoanState]);
   const [copiedBarcode, setCopiedBarcode] = useState(false);
-
-  useEffect(() => {
-    if (!selectedDetailLoan) return;
-    const latest = loans.find((item) => item.id === selectedDetailLoan.id);
-    if (latest && latest !== selectedDetailLoan) {
-      setSelectedDetailLoan(latest);
-    }
-  }, [loans, selectedDetailLoan]);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [confirmDeleteLoanId, setConfirmDeleteLoanId] = useState(null);
@@ -467,18 +482,18 @@ export default function LoansCardListMobile({
   };
 
   const fetchAllLoanData = async () => {
-    const loansPromise = borrowApi.getMyLoans().catch(() => []);
+    const loansPromise = borrowApi.getMyLoans();
     const ordersPromise =
       typeof borrowApi.getMyOrders === 'function'
-        ? borrowApi.getMyOrders().catch(() => [])
+        ? borrowApi.getMyOrders()
         : Promise.resolve([]);
     const finesPromise =
       typeof borrowApi.getMyFines === 'function'
-        ? borrowApi.getMyFines().catch(() => [])
+        ? borrowApi.getMyFines()
         : Promise.resolve([]);
     const ticketsPromise =
       typeof returnApi.getMyReturnTickets === 'function'
-        ? returnApi.getMyReturnTickets().catch(() => [])
+        ? returnApi.getMyReturnTickets()
         : Promise.resolve([]);
 
     const [rawLoans, rawOrders, rawFines, rawTickets] = await Promise.all([
@@ -577,6 +592,7 @@ export default function LoansCardListMobile({
     mappedTickets,
   }) => {
     const isLoggedIn = hasValidAuthToken();
+    setDataLoadError(false);
     setLoans(
       filterVisibleLoans(mappedLoans.length > 0 || isLoggedIn ? mappedLoans : INITIAL_LOANS)
     );
@@ -595,7 +611,14 @@ export default function LoansCardListMobile({
       applyLoanData(data);
       notify('Đã cập nhật trạng thái phiếu mượn mới nhất!');
     } catch {
-      setLoans(filterVisibleLoans(hasValidAuthToken() ? [] : INITIAL_LOANS));
+      setDataLoadError(true);
+      if (hasValidAuthToken()) {
+        setLoans([]);
+        setPendingOrders([]);
+        setOrdersByCode({});
+        setUnpaidFines([]);
+        setReturnTickets([]);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -608,6 +631,17 @@ export default function LoansCardListMobile({
       fetchAllLoanData().then((data) => {
         if (cancelled) return;
         applyLoanData(data);
+        setIsLoading(false);
+      }).catch(() => {
+        if (cancelled) return;
+        setDataLoadError(true);
+        if (hasValidAuthToken()) {
+          setLoans([]);
+          setPendingOrders([]);
+          setOrdersByCode({});
+          setUnpaidFines([]);
+          setReturnTickets([]);
+        }
         setIsLoading(false);
       });
     };
@@ -1112,22 +1146,7 @@ export default function LoansCardListMobile({
     });
   };
 
-  const pendingReturnTicketByDetailId = useMemo(() => {
-    const map = new Map();
-    (Array.isArray(returnTickets) ? returnTickets : []).forEach((ticket) => {
-      if (!ticket || !['PENDING_RETURN', 'PENDING_VERIFICATION'].includes(ticket.status)) {
-        return;
-      }
-      const ids = Array.isArray(ticket.borrowDetailIds) ? ticket.borrowDetailIds : [];
-      ids.forEach((rawId) => {
-        const key = Number(rawId);
-        if (Number.isFinite(key) && !map.has(key)) {
-          map.set(key, ticket);
-        }
-      });
-    });
-    return map;
-  }, [returnTickets]);
+  const pendingReturnTicketByDetailId = buildPendingReturnTicketMap(returnTickets);
 
   const allActiveBorrowedLoans = useMemo(() => {
     return loans
@@ -1446,6 +1465,9 @@ export default function LoansCardListMobile({
 
   return (
     <div className="space-y-4 select-none">
+      {dataLoadError && (
+        <DataLoadError message="Không thể xác minh hồ sơ mượn, phiếu trả hoặc tiền phạt." />
+      )}
       {/* Banner Pick & Go QR nổi bật */}
       <div className="rounded-2xl bg-gradient-to-r from-[#00383b] via-[#005458] to-[#00666b] text-white p-4 shadow-sm border border-teal-700/40">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1999,7 +2021,7 @@ export default function LoansCardListMobile({
             <LoanCardSkeleton key={i} />
           ))}
         </div>
-      ) : filteredLoans.length === 0 ? (
+      ) : dataLoadError ? null : filteredLoans.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
           <BookOpen className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-xs font-semibold text-slate-700">

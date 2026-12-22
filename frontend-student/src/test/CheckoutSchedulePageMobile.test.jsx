@@ -27,6 +27,15 @@ vi.mock('../services/returnApi', () => ({
   },
 }));
 
+vi.mock('../services/bookApi', () => ({
+  default: {
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
+  },
+  bookApi: {
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
+  },
+}));
+
 describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
   const sampleItems = [
     {
@@ -34,6 +43,10 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
       title: 'Lập trình Python từ cơ bản đến nâng cao',
       author: 'TS. Nguyễn Văn A',
       code: 'CNTT-PY-001',
+      cs1Quantity: 2,
+      cs2Quantity: 2,
+      cs3Quantity: 1,
+      availableQuantity: 5,
     },
   ];
 
@@ -111,6 +124,31 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
     expect(
       screen.getByRole('button', { name: /Lưu lịch \(\.ics\)/i })
     ).toBeInTheDocument();
+  });
+
+  it('shows an error and does not confirm an order when the API is offline', async () => {
+    borrowApi.createBorrowOrder.mockRejectedValueOnce(
+      new Error('Không thể kết nối đến máy chủ thư viện')
+    );
+    const onConfirm = vi.fn();
+
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={sampleItems}
+        mode="pickup"
+        onBack={vi.fn()}
+        onConfirm={onConfirm}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /XÁC NHẬN HẸN LẤY & TẠO MÃ QR/i })
+    );
+
+    expect(await screen.findByText('Không thể kết nối đến máy chủ thư viện')).toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.queryByText('Đơn mượn đã được xác nhận!')).not.toBeInTheDocument();
   });
 
   it('allows creating return schedule ticket even when selected loan is already overdue', async () => {

@@ -3,7 +3,7 @@ import { saveAuthSession, clearAuthSession, DEFAULT_STUDENT_PROFILE } from '../u
 
 /**
  * Service Xác thực & Tài khoản Sinh viên (kết nối /api/auth/* của Spring Boot TV4)
- * Tự động fallback sang phiên demo cục bộ khi Backend chưa khởi động.
+ * Chỉ cho phép phiên demo cục bộ khi bật VITE_ENABLE_OFFLINE_DEMO=true.
  */
 export const authApi = {
   /**
@@ -37,7 +37,11 @@ export const authApi = {
         throw new Error(error.message);
       }
 
-      // Fallback demo khi Backend chưa chạy
+      if (import.meta.env.VITE_ENABLE_OFFLINE_DEMO !== 'true') {
+        throw new Error(error?.message || 'Không thể kết nối đến máy chủ thư viện.');
+      }
+
+      // Fallback demo chỉ khi được bật rõ ràng qua cấu hình môi trường
       const demoUser = {
         ...DEFAULT_STUDENT_PROFILE,
         username: cleanUsername,
