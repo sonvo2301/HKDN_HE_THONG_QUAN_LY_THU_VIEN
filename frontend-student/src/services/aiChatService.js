@@ -18,7 +18,7 @@ import {
  */
 
 export const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_MODEL = import.meta.env.VITE_GEMINI_MODEL || 'gemini-2.0-flash-lite';
 const getGeminiEndpoint = () =>
   `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
 
@@ -373,6 +373,13 @@ function classifyQuery(userMessage = '') {
   const isBookQuery =
     /(sach|giao trinh|tai lieu|tim|goi y|de xuat|ke |chuyen nganh|tham khao)/.test(normalized) ||
     detectSearchIntent(userMessage).matched;
+  const clearlyOutsideLibrary =
+    /(thoi tiet|tin tuc|du doan bong da|dich vien|dich tieng|viet code|lap trinh|chinh tri|giai tri|truyen cuoi|phim|ca si|keo bong da|datetime|ngay mai co mua)/.test(
+      normalized
+    );
+  const isOutOfScope =
+    clearlyOutsideLibrary &&
+    !/(sach|giao trinh|tai lieu|thu vien|lop|nganh|hoc thuat)/.test(normalized);
 
   return {
     normalized,
@@ -381,6 +388,7 @@ function classifyQuery(userMessage = '') {
     isOrderQuery,
     isReturnTicketQuery,
     isBookQuery,
+    isOutOfScope,
   };
 }
 
@@ -503,6 +511,30 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
     throw new Error('Tin nhắn không được để trống.');
   }
 
+  const flags = classifyQuery(userMessage);
+
+  // Câu hỏi FAQ chung được trả lời tức thì, không cần gọi Gemini và không phụ thuộc API key.
+  if (!flags.isPersonalAccountQuery) {
+    const instantAnswer = findInstantAnswer(userMessage);
+    if (instantAnswer) {
+      return {
+        text: instantAnswer,
+        matchedBooks: [],
+        isFallback: false,
+        source: 'instant',
+      };
+    }
+  }
+
+  if (flags.isOutOfScope) {
+    return {
+      text: `Dạ, mình là **Thủ thư số UTH** nên chỉ hỗ trợ tra cứu sách, quy định thư viện và thông tin tài khoản sinh viên liên quan đến thư viện ạ. Bạn cần tìm giáo trình, kiểm tra đơn mượn hoặc xem quy định BR01–BR08 không?`,
+      matchedBooks: [],
+      isFallback: false,
+      source: 'guardrail',
+    };
+  }
+
   const personalContext = await loadPersonalContext();
   const [catalogBooks, filterStats] = await Promise.all([
     loadCatalogContextBooks(userMessage, personalContext?.student?.major || null),
@@ -612,6 +644,7 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       text: replyText,
       matchedBooks,
       isFallback: false,
+      source: 'gemini',
     };
   } catch (error) {
     console.warn('Chuyển sang chế độ trợ lý cục bộ (Fallback):', error.message);
@@ -645,6 +678,7 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       matchedBooks,
       isFallback: true,
       errorMessage: error.message,
+      source: 'fallback',
     };
   }
 }
