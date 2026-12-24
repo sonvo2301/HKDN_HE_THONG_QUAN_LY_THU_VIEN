@@ -24,6 +24,7 @@ import { borrowApi, MAX_BOOKS_PER_STUDENT } from "../services/borrowApi";
 import {
   computeConsolidatedReturnFinePreview,
   computeLoanOverdueForDate,
+  LATE_FINE_PER_DAY,
   returnApi,
 } from "../services/returnApi";
 import bookApi from "../services/bookApi";
@@ -68,7 +69,7 @@ function getTomorrow() {
   return getLocalIsoDate(1);
 }
 
-/* Lấy ngày tối đa hợp lệ (+45 ngày, đồng bộ PC & BorrowService.java) */
+/* Lấy ngày tối đa hợp lệ (+7 ngày, đồng bộ PC & BorrowService.java) */
 function getMaxDate() {
   return getLocalIsoDate(7);
 }
@@ -114,8 +115,7 @@ function downloadScheduleIcs({
   slotId,
 }) {
   if (typeof document === "undefined" || typeof URL === "undefined") return;
-  const safeIso =
-    parseDateToIso(isoDate) || new Date().toISOString().slice(0, 10);
+  const safeIso = parseDateToIso(isoDate) || getLocalIsoDate(0);
   const compactDate = safeIso.replace(/-/g, "");
   const slotRange = ICS_SLOT_TIME_MAP[slotId] || {
     start: "083000",
@@ -1519,7 +1519,7 @@ export default function CheckoutSchedulePageMobile({
             {!isReturn ? (
               <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
                 <Info className="w-3 h-3 shrink-0" />
-                Đặt lịch trong vòng 45 ngày tới; đơn giữ quầy 48h kể từ giờ hẹn
+                Đặt lịch trong vòng 7 ngày tới; đơn giữ quầy 48h kể từ giờ hẹn
                 (BR05).
               </p>
             ) : maxReturnDateInfo.vi ? (
@@ -1642,7 +1642,7 @@ export default function CheckoutSchedulePageMobile({
                   so với hôm nay), tiền phạt cộng thêm{" "}
                   <strong>
                     {(
-                      returnFinePreview.extraDaysFromToday * 5000
+                      returnFinePreview.extraDaysFromToday * LATE_FINE_PER_DAY
                     ).toLocaleString("vi-VN")}{" "}
                     đ
                   </strong>

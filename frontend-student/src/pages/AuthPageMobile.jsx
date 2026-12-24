@@ -567,7 +567,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         <aside
           role="status"
           aria-live="polite"
-          className="fixed top-4 inset-x-3.5 sm:inset-x-auto sm:top-20 sm:right-6 sm:w-96 z-50 select-none"
+          className="fixed top-4 inset-x-3.5 sm:inset-x-auto sm:top-20 sm:right-6 sm:w-96 z-[110] select-none"
         >
           <div className="relative overflow-hidden rounded-2xl bg-slate-900/95 text-white p-3.5 shadow-2xl border border-slate-700/80 backdrop-blur-md ring-1 ring-white/10 flex items-center gap-3">
             <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-teal-400 via-emerald-400 to-teal-400" />
@@ -1442,7 +1442,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           }}
                           className="font-bold text-[#00666b] hover:underline cursor-pointer"
                         >
-                          Điều khoản mượn đọc
+                          Điều khoản sử dụng
                         </button>{' '}
                         <label htmlFor="mobileRegAgreeTerms" className="cursor-pointer">
                           và{' '}
@@ -1787,7 +1787,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                   1. Định mức mượn tài liệu (BR01 - BR05)
                 </h4>
                 <p>
-                  Sinh viên được mượn tối đa <strong className="tabular-nums">20</strong> cuốn trong <strong className="tabular-nums">45</strong> ngày (BR02), gia hạn trực tuyến thêm <strong className="tabular-nums">45</strong> ngày (BR03). Đơn đặt trước được giữ tại quầy <strong className="tabular-nums">48h</strong> (BR05).
+                  Sinh viên được mượn tối đa <strong className="tabular-nums">20</strong> cuốn trong <strong className="tabular-nums">45</strong> ngày (BR02), gia hạn trực tuyến tối đa <strong className="tabular-nums">1</strong> lần, mỗi lần thêm <strong className="tabular-nums">45</strong> ngày (BR03). Đơn đặt trước được giữ tại quầy <strong className="tabular-nums">48h</strong> (BR05).
                 </p>
               </div>
               <div className="p-3.5 bg-[#f4f8f7] rounded-2xl border border-teal-100 space-y-1">

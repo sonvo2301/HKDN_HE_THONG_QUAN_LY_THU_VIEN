@@ -13,6 +13,15 @@ vi.mock('../services/borrowApi', () => ({
   },
 }));
 
+vi.mock('../services/bookApi', () => ({
+  default: {
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
+  },
+  bookApi: {
+    getCampusAvailability: vi.fn().mockResolvedValue({}),
+  },
+}));
+
 const MOCK_ITEMS = [
   {
     id: 1,

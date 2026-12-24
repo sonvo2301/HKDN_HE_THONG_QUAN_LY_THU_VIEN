@@ -42,7 +42,11 @@ import ChatBotWidget from "../components/common/ChatBotWidget";
 import CheckoutSchedulePage from "./CheckoutSchedulePage";
 import authApi from "../services/authApi";
 import bookApi from "../services/bookApi";
-import { borrowApi, extractActiveBorrowedBookIds } from "../services/borrowApi";
+import {
+  borrowApi,
+  extractActiveBorrowedBookIds,
+  MAX_BOOKS_PER_STUDENT,
+} from "../services/borrowApi";
 import paymentApi from "../services/paymentApi";
 import { normalizeCampusCode, getCampusInfo } from "../utils/campusStock";
 import {
@@ -623,10 +627,7 @@ export default function MobileApp({ onLogout } = {}) {
 
   // Đồng bộ hồ sơ sinh viên thật qua authApi.getMe() nếu có JWT hợp lệ
   useEffect(() => {
-    const token =
-      typeof window !== "undefined" &&
-      (localStorage.getItem("token") || localStorage.getItem("accessToken"));
-    if (!token || token === "demo-offline-jwt-token") return undefined;
+    if (!hasValidAuthToken()) return undefined;
 
     let cancelled = false;
     authApi
@@ -791,17 +792,17 @@ export default function MobileApp({ onLogout } = {}) {
       showMobileToast(`"${normalizedBook.title}" đã có sẵn trong giỏ sách!`);
       return;
     }
-    if (cartItems.length >= 20) {
+    if (cartItems.length >= MAX_BOOKS_PER_STUDENT) {
       showMobileToast(
-        "Giỏ mượn đã đạt tối đa 20 cuốn theo quy định UTH (BR01).",
+        `Giỏ mượn đã đạt tối đa ${MAX_BOOKS_PER_STUDENT} cuốn theo quy định UTH (BR01).`,
       );
       return;
     }
     const nextCartLength = cartItems.length + 1;
     setCartItems((prev) => [...prev, normalizedBook]);
-    if (activeLoansCount + nextCartLength > 20) {
+    if (activeLoansCount + nextCartLength > MAX_BOOKS_PER_STUDENT) {
       showMobileToast(
-        `Đã thêm "${normalizedBook.title}". Lưu ý: đang mượn ${activeLoansCount} + giỏ ${nextCartLength} vượt hạn mức 20 cuốn — mở giỏ để chọn bớt sách!`,
+        `Đã thêm "${normalizedBook.title}". Lưu ý: đang mượn ${activeLoansCount} + giỏ ${nextCartLength} vượt hạn mức ${MAX_BOOKS_PER_STUDENT} cuốn — mở giỏ để chọn bớt sách!`,
       );
     } else {
       showMobileToast(`Đã thêm "${normalizedBook.title}" vào giỏ sách!`);
@@ -812,7 +813,7 @@ export default function MobileApp({ onLogout } = {}) {
     if (!Array.isArray(batchBooks) || batchBooks.length === 0) return;
     const remainingSlots = Math.max(
       0,
-      20 - activeLoansCount - cartItems.length,
+      MAX_BOOKS_PER_STUDENT - activeLoansCount - cartItems.length,
     );
     if (remainingSlots === 0) {
       showMobileToast(

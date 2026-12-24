@@ -22,6 +22,7 @@ import {
 import { borrowApi } from '../../services/borrowApi';
 import {
   returnApi,
+  LATE_FINE_PER_DAY,
   MAX_RENEWALS_ALLOWED,
   computeConsolidatedReturnFinePreview,
   computeLoanOverdueForDate,
@@ -276,7 +277,7 @@ function parseViDateToIso(dateStr) {
 
 function downloadCalendarEvent({ code, summary, description, location, dateText, fallbackIso }) {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return;
-  const iso = parseViDateToIso(dateText) || fallbackIso || new Date().toISOString().slice(0, 10);
+  const iso = parseViDateToIso(dateText) || fallbackIso || getLocalIsoDate(0);
   const compactDate = iso.replace(/-/g, '');
   const nowStamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
   const icsLines = [
@@ -1943,7 +1944,12 @@ export default function LoansCardListMobile({
                       {loan.title}
                     </h3>
                     <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                      {loan.author} • <span className="font-mono">{loan.code}</span>
+                      {loan.author}
+                      {loan.shelfLocation && loan.shelfLocation !== '—' ? ` · Kệ ${loan.shelfLocation}` : ''}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                      {loan.category ? <span>{loan.category} · </span> : null}
+                      <span className="font-mono">{loan.code}</span>
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1 truncate">
                       <MapPin className="w-3 h-3 text-[#00666b] shrink-0" />
@@ -2547,7 +2553,7 @@ export default function LoansCardListMobile({
                       Hẹn trả ngày{' '}
                       <strong>{String(appointmentDate || '').slice(0, 10).split('-').reverse().join('/')}</strong>{' '}
                       (trễ thêm <strong>+{mobileReturnFinePreview.extraDaysFromToday} ngày</strong> so với hôm nay) sẽ cộng thêm{' '}
-                      <strong>{(mobileReturnFinePreview.extraDaysFromToday * 5000).toLocaleString('vi-VN')} đ</strong>/cuốn quá hạn.
+                      <strong>{(mobileReturnFinePreview.extraDaysFromToday * LATE_FINE_PER_DAY).toLocaleString('vi-VN')} đ</strong>/cuốn quá hạn.
                     </div>
                   )}
                   {mobileReturnFinePreview.ticketLateFee === 0 && mobileReturnFinePreview.accountFineAmount > 0 && (

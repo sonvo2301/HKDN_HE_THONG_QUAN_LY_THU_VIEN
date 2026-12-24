@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MobileApp from '../pages/MobileApp';
 import bookApi from '../services/bookApi';
-import borrowApi from '../services/borrowApi';
+import borrowApi, { extractActiveBorrowedBookIds } from '../services/borrowApi';
 import authApi from '../services/authApi';
 import paymentApi from '../services/paymentApi';
 
@@ -214,5 +214,33 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Nội quy & Hướng dẫn mượn trả/i }));
     expect(screen.getByText(/Nội quy & Quy trình Pick & Go UTH/i)).toBeInTheDocument();
     expect(screen.getByText(/\+45 ngày\/lần/i)).toBeInTheDocument();
+  });
+
+  it('auto-removes already borrowed books from cart after syncing loans from API', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    localStorage.setItem(
+      'uth_library_cart',
+      JSON.stringify([
+        { id: 101, title: 'Sách đang mượn', code: 'CNTT-101' },
+        { id: 202, title: 'Sách chưa mượn', code: 'CNTT-202' },
+      ])
+    );
+    extractActiveBorrowedBookIds.mockReturnValueOnce([101]);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MobileApp onLogout={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(borrowApi.getMyLoans).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Giỏ mượn sách/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText('Sách chưa mượn').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Sách đang mượn')).not.toBeInTheDocument();
+    });
   });
 });
