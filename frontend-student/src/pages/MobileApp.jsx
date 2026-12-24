@@ -270,7 +270,17 @@ export default function MobileApp({ onLogout } = {}) {
     if (location.pathname !== targetPath) {
       navigate(targetPath);
     }
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
   };
+
+  // Tự động cuộn lên đầu trang khi đổi route hoặc tab trên Mobile (nhấn Xem tất cả / nhóm chuyên ngành...)
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+  }, [location.pathname, activeTab]);
 
   // Tải chi tiết sách bất đồng bộ nếu deep-link /books/:id chưa có trong danh sách local
   useEffect(() => {
@@ -1318,7 +1328,7 @@ export default function MobileApp({ onLogout } = {}) {
                 <ul className="space-y-1.5">
                   {[
                     { label: "Trang chủ", tab: "home" },
-                    { label: "Danh mục sách", tab: "search" },
+                    { label: "Kho sách", tab: "search" },
                     { label: "Phiếu mượn", tab: "loans" },
                     { label: "Lịch sử mượn", tab: "history" },
                   ].map((link) => (
@@ -1467,7 +1477,7 @@ export default function MobileApp({ onLogout } = {}) {
               {
                 id: "search",
                 icon: Compass,
-                label: "Danh mục sách",
+                label: "Kho sách",
                 desc: "Tìm kiếm, lọc môn học UTH",
                 color: "bg-blue-50 text-blue-700 border-blue-200/60",
                 activeBg: "bg-blue-600 text-white border-blue-600",
