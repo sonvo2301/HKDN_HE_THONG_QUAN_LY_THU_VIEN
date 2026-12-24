@@ -6,14 +6,17 @@ import React from 'react';
  */
 export default function LoanCardSkeleton() {
   return (
-    <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-sm animate-pulse flex flex-col gap-3">
+    <div
+      aria-hidden="true"
+      className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-sm animate-pulse flex flex-col gap-3"
+    >
       {/* Header: checkbox + mã đơn + badge */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="w-4 h-4 rounded bg-slate-200 shrink-0" />
           <div className="w-32 h-5 rounded-lg bg-slate-200" />
         </div>
-        <div className="w-16 h-5 rounded-full bg-slate-200" />
+        <div className="w-20 h-5 rounded-full bg-slate-200" />
       </div>
 
       {/* Thông tin sách: cover mini + text */}
@@ -39,9 +42,8 @@ export default function LoanCardSkeleton() {
         </div>
       </div>
 
-      {/* 3 nút thao tác */}
-      <div className="grid grid-cols-3 gap-1.5">
-        <div className="h-10 rounded-xl bg-slate-200" />
+      {/* Nút thao tác */}
+      <div className="grid grid-cols-2 gap-1.5">
         <div className="h-10 rounded-xl bg-slate-200" />
         <div className="h-10 rounded-xl bg-slate-200" />
       </div>

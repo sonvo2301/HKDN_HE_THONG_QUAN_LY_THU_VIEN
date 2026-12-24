@@ -53,7 +53,9 @@ describe('BookDetailPageMobile Component (TV2 Mobile & Tablet)', () => {
       />
     );
 
-    expect(screen.getAllByText('Kiến trúc Phần mềm Hiện đại').length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Kiến trúc Phần mềm Hiện đại' })
+    ).toBeInTheDocument();
 
     await waitFor(() => {
       expect(bookApi.getBookById).toHaveBeenCalledWith(101);
@@ -61,7 +63,9 @@ describe('BookDetailPageMobile Component (TV2 Mobile & Tablet)', () => {
     });
 
     expect(screen.getByText(/Tóm tắt nội dung giáo trình/i)).toBeInTheDocument();
-    expect(screen.getAllByText('Giáo trình chính').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Giáo trình chính').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/\+45 ngày \(tối đa 2 lần\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/256 lượt mượn/i)).toBeInTheDocument();
 
     const tocTab = screen.getByRole('button', { name: /Mục lục/i });
     fireEvent.click(tocTab);

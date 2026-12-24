@@ -187,6 +187,11 @@ const STATUS_FILTERS = [
 ];
 
 const STATUS_BADGE_MAP = {
+  PENDING_PICKUP: {
+    label: 'Chờ nhận tại quầy',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    accentBorder: 'border-sky-200',
+  },
   NORMAL: {
     label: 'Đang mượn',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -246,30 +251,13 @@ const PENDING_ORDER_STATUS_UI = {
   READY_FOR_PICKUP: { label: 'Sẵn sàng nhận', badgeClass: 'bg-emerald-100 text-emerald-700' },
 };
 
-const REMOVED_LOANS_KEY = 'uth_mobile_removed_loan_ids';
-
-function readRemovedLoanIds() {
-  try {
-    const raw = localStorage.getItem(REMOVED_LOANS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
+function formatDateDisplay(isoStr, fallbackText = '—') {
+  if (!isoStr) return fallbackText;
+  const raw = String(isoStr).trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return raw.split('-').reverse().join('/');
   }
-}
-
-function saveRemovedLoanIds(ids) {
-  try {
-    localStorage.setItem(REMOVED_LOANS_KEY, JSON.stringify(ids));
-  } catch {
-    // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
-  }
-}
-
-function filterVisibleLoans(list) {
-  const hidden = new Set(readRemovedLoanIds());
-  if (hidden.size === 0) return list;
-  return list.filter((item) => !hidden.has(String(item.id)));
+  return String(isoStr);
 }
 
 function parseViDateToIso(dateStr) {
@@ -284,22 +272,6 @@ function parseViDateToIso(dateStr) {
   if (!viMatch) return '';
   const [, dd, mm, yyyy] = viMatch;
   return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
-}
-
-function addDaysToViDate(dateStr, daysToAdd = 7) {
-  const iso = parseViDateToIso(dateStr);
-  if (iso) {
-    const [y, m, d] = iso.split('-').map(Number);
-    const dt = new Date(y, m - 1, d);
-    dt.setDate(dt.getDate() + daysToAdd);
-    const dd = String(dt.getDate()).padStart(2, '0');
-    const mm = String(dt.getMonth() + 1).padStart(2, '0');
-    const yyyy = dt.getFullYear();
-    return `${dd}/${mm}/${yyyy}`;
-  }
-  const fallback = new Date();
-  fallback.setDate(fallback.getDate() + daysToAdd);
-  return `${String(fallback.getDate()).padStart(2, '0')}/${String(fallback.getMonth() + 1).padStart(2, '0')}/${fallback.getFullYear()}`;
 }
 
 function downloadCalendarEvent({ code, summary, description, location, dateText, fallbackIso }) {
@@ -339,7 +311,8 @@ export default function LoansCardListMobile({
   onOpenScheduleReturn,
   onModalOpenChange,
 }) {
-  const [loans, setLoans] = useState(() => filterVisibleLoans(INITIAL_LOANS));
+  void onOpenScheduleReturn;
+  const [loans, setLoans] = useState(INITIAL_LOANS);
   const [pendingOrders, setPendingOrders] = useState(INITIAL_PENDING_ORDERS);
   const [ordersByCode, setOrdersByCode] = useState({});
   const [returnTickets, setReturnTickets] = useState([]);
@@ -358,12 +331,7 @@ export default function LoansCardListMobile({
   const [copiedBarcode, setCopiedBarcode] = useState(false);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
-  const [confirmDeleteLoanId, setConfirmDeleteLoanId] = useState(null);
-  const [confirmDeleteOverdue, setConfirmDeleteOverdue] = useState(false);
-  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
   const [confirmCancelTicketId, setConfirmCancelTicketId] = useState(null);
-  const [lastRemovedLoans, setLastRemovedLoans] = useState(null);
-  const [removedLoanIdsCount, setRemovedLoanIdsCount] = useState(() => readRemovedLoanIds().length);
 
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [todayIso] = useState(() => getLocalIsoDate(0));
@@ -374,12 +342,12 @@ export default function LoansCardListMobile({
 
   const [qrFineModal, setQrFineModal] = useState({ open: false, borrowDetailIds: [] });
   const [isRenewModalOpen, setIsRenewModalOpen] = useState(false);
+  const [renewTargetLoanIds, setRenewTargetLoanIds] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const expiredGraceReloadedRef = useRef(new Set());
 
   const ticketSeqRef = useRef(201);
   const copyTimerRef = useRef(null);
-  const undoTimerRef = useRef(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNowTick(Date.now()), 30000);
@@ -412,7 +380,6 @@ export default function LoansCardListMobile({
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
     };
   }, []);
 
@@ -427,30 +394,15 @@ export default function LoansCardListMobile({
   };
 
   useEffect(() => {
-    if (
-      !confirmCancelOrderId &&
-      !confirmDeleteLoanId &&
-      !confirmDeleteOverdue &&
-      !confirmBatchDelete &&
-      !confirmCancelTicketId
-    ) {
+    if (!confirmCancelOrderId && !confirmCancelTicketId) {
       return undefined;
     }
     const timer = setTimeout(() => {
       setConfirmCancelOrderId(null);
-      setConfirmDeleteLoanId(null);
-      setConfirmDeleteOverdue(false);
-      setConfirmBatchDelete(false);
       setConfirmCancelTicketId(null);
     }, 4000);
     return () => clearTimeout(timer);
-  }, [
-    confirmCancelOrderId,
-    confirmDeleteLoanId,
-    confirmDeleteOverdue,
-    confirmBatchDelete,
-    confirmCancelTicketId,
-  ]);
+  }, [confirmCancelOrderId, confirmCancelTicketId]);
 
   const getOrderStage = (orderStatus) => {
     if (['NEW', 'PROCESSING', 'PREPARING'].includes(orderStatus)) return 'PREPARING';
@@ -475,8 +427,8 @@ export default function LoansCardListMobile({
       code,
       campusCode,
       campus: getCampusInfo(campusCode).fullName,
-      pickupDate: order?.pickupDate ? String(order.pickupDate).slice(0, 10) : 'Trong vòng 48h (BR05)',
-      status: order?.status || 'READY_FOR_PICKUP',
+      pickupDate: formatDateDisplay(order?.pickupDate, 'Trong vòng 48h (BR05)'),
+      status: order?.status || 'NEW',
       qrCodeBase64: order?.qrCodeBase64 || null,
       books,
     };
@@ -563,13 +515,15 @@ export default function LoansCardListMobile({
             const totalPayableAmount = Number(
               t.totalPayableAmount ?? ticketLateFee + accountFineAmount
             );
+            const scheduledVi = formatDateDisplay(t.scheduledReturnDate, '');
             return {
               id: t.ticketId || t.id || t.ticketCode,
               ticketId: t.ticketId || t.id || null,
               code: t.ticketCode || t.code || `PT-UTH-${t.id}`,
               campusCode: ticketCampusCode,
               campus: getCampusInfo(ticketCampusCode).fullName,
-              pickupDate: `Hẹn trả: ${String(t.scheduledReturnDate || '').slice(0, 10)}`,
+              scheduledReturnDate: scheduledVi,
+              pickupDate: scheduledVi ? `Hẹn trả: ${scheduledVi}` : 'Đang hẹn trả',
               status: t.status || 'PENDING_RETURN',
               qrCodeBase64: t.qrCodeBase64 || null,
               borrowDetailIds,
@@ -594,9 +548,7 @@ export default function LoansCardListMobile({
   }) => {
     const isLoggedIn = hasValidAuthToken();
     setDataLoadError(false);
-    setLoans(
-      filterVisibleLoans(mappedLoans.length > 0 || isLoggedIn ? mappedLoans : INITIAL_LOANS)
-    );
+    setLoans(mappedLoans.length > 0 || isLoggedIn ? mappedLoans : INITIAL_LOANS);
     setOrdersByCode(nextOrdersMap);
     setUnpaidFines(unpaidFinesList);
     setPendingOrders(
@@ -655,8 +607,10 @@ export default function LoansCardListMobile({
   }, []);
 
   // Báo trạng thái modal ra MobileApp & khóa cuộn nền + đóng modal bằng phím Escape
+  const hasOpenModal = Boolean(
+    selectedDetailLoan || isScheduleModalOpen || qrFineModal.open || isRenewModalOpen
+  );
   useEffect(() => {
-    const hasOpenModal = Boolean(selectedDetailLoan || isScheduleModalOpen || qrFineModal.open);
     onModalOpenChange?.(hasOpenModal);
     if (!hasOpenModal) return undefined;
 
@@ -671,6 +625,8 @@ export default function LoansCardListMobile({
         setSelectedDetailLoan(null);
         setIsScheduleModalOpen(false);
         setQrFineModal({ open: false, borrowDetailIds: [] });
+        setIsRenewModalOpen(false);
+        setRenewTargetLoanIds(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -681,7 +637,7 @@ export default function LoansCardListMobile({
       window.removeEventListener('keydown', handleKeyDown);
       onModalOpenChange?.(false);
     };
-  }, [selectedDetailLoan, isScheduleModalOpen, qrFineModal.open, onModalOpenChange]);
+  }, [hasOpenModal, onModalOpenChange]);
 
   const stats = useMemo(() => {
     const activeLoans = loans.filter((l) => l.status !== 'RETURNED' && l.status !== 'LOST');
@@ -703,11 +659,21 @@ export default function LoansCardListMobile({
     );
     const overdueCount = overdueLoans.length;
     const overdueFines = overdueLoans.reduce((sum, item) => sum + (item.fineAmount || 0), 0);
+    const overdueDetailIdSet = new Set(
+      overdueLoans
+        .map((item) => String(item.borrowDetailId ?? item.id ?? ''))
+        .filter(Boolean)
+    );
     const unpaidFinesTotal = unpaidFines.reduce(
       (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
       0
     );
-    const totalFines = Math.max(overdueFines, unpaidFinesTotal);
+    const extraUnpaidFines = unpaidFines.reduce((sum, f) => {
+      const fDetailId = f?.borrowDetailId ? String(f.borrowDetailId) : '';
+      if (fDetailId && overdueDetailIdSet.has(fDetailId)) return sum;
+      return sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0);
+    }, 0);
+    const totalFines = overdueLoans.length > 0 ? overdueFines + extraUnpaidFines : unpaidFinesTotal;
     return {
       totalBorrowed,
       warningCount,
@@ -755,399 +721,19 @@ export default function LoansCardListMobile({
       const matchStatus = statusFilter === 'ALL' || getOrderStage(orderStatus) === statusFilter;
       const matchQuery =
         !query ||
-        loan.title.toLowerCase().includes(query) ||
-        loan.code.toLowerCase().includes(query) ||
-        loan.author.toLowerCase().includes(query) ||
-        loan.orderCode.toLowerCase().includes(query) ||
-        loan.copyBarcode.toLowerCase().includes(query);
+        (loan.title || '').toLowerCase().includes(query) ||
+        (loan.code || '').toLowerCase().includes(query) ||
+        (loan.author || '').toLowerCase().includes(query) ||
+        (loan.orderCode || '').toLowerCase().includes(query) ||
+        (loan.copyBarcode || '').toLowerCase().includes(query);
       return matchStatus && matchQuery;
     });
   }, [loans, ordersByCode, statusFilter, searchQuery]);
 
-  const buildRenewedLoan = (item, apiRes) => {
-    const nextRenewCount = apiRes?.renewalCount ?? (item.renewCount || 0) + 1;
-    const nextDueTs = apiRes?.newDueDate
-      ? new Date(apiRes.newDueDate).getTime()
-      : Math.max(item.dueTimestamp || Date.now(), Date.now()) + 7 * 86400000;
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const nextDaysLeft = Math.round((nextDueTs - todayStart.getTime()) / 86400000);
-    return {
-      ...item,
-      renewCount: nextRenewCount,
-      daysLeft: nextDaysLeft,
-      overdueDays: 0,
-      fineAmount: 0,
-      overdueGraceActive: false,
-      overdueGraceUntil: null,
-      overdueGraceUntilTs: 0,
-      dueDate: apiRes?.newDueDate
-        ? String(apiRes.newDueDate).split('-').reverse().join('/')
-        : addDaysToViDate(item.dueDate, 7),
-      dueTimestamp: nextDueTs,
-      totalDurationDays: item.totalDurationDays + 7,
-      status: nextDaysLeft <= 3 ? 'WARNING' : 'NORMAL',
-    };
-  };
-
-  const selectableFilteredLoans = filteredLoans.filter(
-    (loan) => loan.status !== 'RETURNED' && loan.status !== 'LOST'
+  const pendingReturnTicketByDetailId = useMemo(
+    () => buildPendingReturnTicketMap(returnTickets),
+    [returnTickets]
   );
-  const allFilteredSelected =
-    selectableFilteredLoans.length > 0 &&
-    selectableFilteredLoans.every((loan) => selectedBookIds.includes(loan.id));
-
-  const handleToggleSelectAll = () => {
-    if (allFilteredSelected) {
-      setSelectedBookIds([]);
-    } else {
-      setSelectedBookIds(selectableFilteredLoans.map((loan) => loan.id));
-    }
-  };
-
-  const removeLoansWithUndo = (targetLoans = [], label = '') => {
-    if (!Array.isArray(targetLoans) || targetLoans.length === 0) return;
-    const removeIdSet = new Set(targetLoans.map((item) => item.id));
-    const nextHiddenIds = Array.from(
-      new Set([...readRemovedLoanIds(), ...targetLoans.map((item) => String(item.id))])
-    );
-    saveRemovedLoanIds(nextHiddenIds);
-    setRemovedLoanIdsCount(nextHiddenIds.length);
-    setLoans((prev) => prev.filter((item) => !removeIdSet.has(item.id)));
-    setSelectedBookIds((prev) => prev.filter((id) => !removeIdSet.has(id)));
-    if (selectedDetailLoan && removeIdSet.has(selectedDetailLoan.id)) {
-      setSelectedDetailLoan(null);
-    }
-
-    setLastRemovedLoans({ items: targetLoans, label });
-    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-    undoTimerRef.current = setTimeout(() => setLastRemovedLoans(null), 6000);
-    notify(label || `Đã xóa ${targetLoans.length} tài liệu khỏi danh sách phiếu mượn.`);
-  };
-
-  const handleUndoRemoveLoans = () => {
-    if (!lastRemovedLoans?.items?.length) return;
-    const restoreItems = lastRemovedLoans.items;
-    const restoreIdSet = new Set(restoreItems.map((item) => String(item.id)));
-    const nextHiddenIds = readRemovedLoanIds().filter((id) => !restoreIdSet.has(id));
-    saveRemovedLoanIds(nextHiddenIds);
-    setRemovedLoanIdsCount(nextHiddenIds.length);
-    setLoans((prev) => {
-      const existing = new Set(prev.map((item) => item.id));
-      const merged = [...restoreItems.filter((item) => !existing.has(item.id)), ...prev];
-      return merged;
-    });
-    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-    setLastRemovedLoans(null);
-    notify(`Đã khôi phục ${restoreItems.length} tài liệu về danh sách phiếu mượn!`);
-  };
-
-  const handleRestoreAllRemovedLoans = () => {
-    saveRemovedLoanIds([]);
-    setRemovedLoanIdsCount(0);
-    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-    setLastRemovedLoans(null);
-    handleRefreshLoans();
-  };
-
-  const handleDeleteSingleLoan = async (loan) => {
-    if (!loan) return;
-    if (confirmDeleteLoanId !== loan.id) {
-      setConfirmDeleteLoanId(loan.id);
-      return;
-    }
-    setConfirmDeleteLoanId(null);
-    if (loan.orderId && typeof borrowApi.cancelBorrowOrder === 'function') {
-      try {
-        await borrowApi.cancelBorrowOrder(loan.orderId);
-      } catch {
-        // Fallback xóa cục bộ
-      }
-    }
-    removeLoansWithUndo([loan], `Đã xóa "${loan.title}" khỏi danh sách phiếu mượn.`);
-  };
-
-  const handleDeleteOverdueLoans = () => {
-    const overdueList = loans.filter((l) => l.status === 'OVERDUE');
-    if (overdueList.length === 0) {
-      notify('Không còn sách hết hạn nào trong danh sách phiếu mượn.');
-      return;
-    }
-    if (!confirmDeleteOverdue) {
-      setConfirmDeleteOverdue(true);
-      return;
-    }
-    setConfirmDeleteOverdue(false);
-    removeLoansWithUndo(
-      overdueList,
-      `Đã dọn sạch ${overdueList.length} sách đã hết hạn khỏi danh sách.`
-    );
-  };
-
-  const handleBatchDeleteLoans = () => {
-    const targets = loans.filter((l) => selectedBookIds.includes(l.id));
-    if (targets.length === 0) return;
-    if (!confirmBatchDelete) {
-      setConfirmBatchDelete(true);
-      return;
-    }
-    setConfirmBatchDelete(false);
-    removeLoansWithUndo(
-      targets,
-      `Đã xóa ${targets.length} sách đã chọn khỏi danh sách phiếu mượn.`
-    );
-  };
-
-  const handleRemoveBookFromPendingOrder = async (order, bookIdx) => {
-    const orderKey = order.id || order.orderCode;
-    const currentBooks = Array.isArray(order.books) ? order.books : [];
-    const removedBook = currentBooks[bookIdx];
-    const remainingBooks = currentBooks.filter((_, idx) => idx !== bookIdx);
-
-    if (remainingBooks.length === 0) {
-      if (order.orderId && typeof borrowApi.cancelBorrowOrder === 'function') {
-        try {
-          await borrowApi.cancelBorrowOrder(order.orderId);
-        } catch {
-          // Fallback hủy cục bộ
-        }
-      }
-      setPendingOrders((prev) => prev.filter((item) => (item.id || item.orderCode) !== orderKey));
-      emitOrdersChanged();
-      notify(`Đã xóa "${removedBook?.title || 'sách'}" và hủy đơn ${order.orderCode}.`);
-      return;
-    }
-
-    setPendingOrders((prev) =>
-      prev.map((item) =>
-        (item.id || item.orderCode) === orderKey ? { ...item, books: remainingBooks } : item
-      )
-    );
-    notify(`Đã bỏ "${removedBook?.title || 'sách'}" khỏi đơn ${order.orderCode}.`);
-  };
-
-  const executeCancelReturnTicket = async (ticket) => {
-    if (!ticket) return false;
-    const ticketKey = ticket.id || ticket.code;
-    const numericTicketId = Number(ticket.ticketId ?? ticket.id);
-    try {
-      if (
-        Number.isFinite(numericTicketId) &&
-        numericTicketId > 0 &&
-        typeof returnApi.cancelReturnTicket === 'function'
-      ) {
-        await returnApi.cancelReturnTicket(numericTicketId);
-      }
-      setConfirmCancelTicketId(null);
-      setReturnTickets((prev) => prev.filter((t) => (t.id || t.code) !== ticketKey));
-      emitOrdersChanged();
-      notify(`Đã hủy phiếu hẹn trả ${ticket.code}.`);
-      return true;
-    } catch (err) {
-      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
-        notify(err.message);
-        return false;
-      }
-      setConfirmCancelTicketId(null);
-      setReturnTickets((prev) => prev.filter((t) => (t.id || t.code) !== ticketKey));
-      emitOrdersChanged();
-      notify(`Đã hủy phiếu hẹn trả ${ticket.code}.`);
-      return true;
-    }
-  };
-
-  const handleCancelReturnTicket = async (ticket) => {
-    const ticketKey = ticket.id || ticket.code;
-    if (confirmCancelTicketId !== ticketKey) {
-      setConfirmCancelTicketId(ticketKey);
-      return;
-    }
-    await executeCancelReturnTicket(ticket);
-  };
-
-  const handleRenew = async (loanId) => {
-    const target = loans.find((item) => item.id === loanId);
-    if (!target) return;
-
-    if (target.status === 'RETURNED' || target.status === 'LOST') {
-      notify('Tài liệu này đã hoàn tất, không thể gia hạn.');
-      return;
-    }
-    if (target.orderStatus && target.orderStatus !== 'BORROWED') {
-      notify('Chỉ có thể gia hạn tài liệu đã nhận tại quầy.');
-      return;
-    }
-
-    const pendingReturnTicket = pendingReturnTicketByDetailId.get(
-      Number(target.borrowDetailId ?? target.id)
-    );
-    if (pendingReturnTicket) {
-      notify(
-        `Không thể gia hạn: Sách đang nằm trong phiếu hẹn trả ${pendingReturnTicket.code}. Vui lòng hủy phiếu hẹn trả trước.`
-      );
-      return;
-    }
-
-    if (stats.hasBlockingOverdue) {
-      notify('Bạn đang có sách quá hạn chưa đóng phạt — toàn bộ tính năng gia hạn và mượn mới đang bị khóa!');
-      return;
-    }
-
-    const inGrace24h =
-      (target.status === 'GRACE_24H' || target.overdueGraceActive) &&
-      (!target.overdueGraceUntilTs || target.overdueGraceUntilTs > nowTick);
-    if (target.status === 'OVERDUE' && !inGrace24h) {
-      notify('Không thể gia hạn: Tài liệu đã quá hạn trả! Vui lòng đóng phạt QR trước.');
-      return;
-    }
-    if (target.renewCount >= MAX_RENEWALS_ALLOWED) {
-      notify(`Cuốn sách này đã sử dụng hết ${MAX_RENEWALS_ALLOWED} lần gia hạn trực tuyến!`);
-      return;
-    }
-
-    // Thử gọi API gia hạn sang Backend Spring Boot (TV4)
-    let apiRes = null;
-    try {
-      apiRes = await returnApi.renewBook(target.borrowDetailId || target.id);
-    } catch (err) {
-      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
-        notify(err.message);
-        return;
-      }
-    }
-
-    const updatedItem = buildRenewedLoan(target, apiRes);
-    setLoans((prev) => prev.map((item) => (item.id === loanId ? updatedItem : item)));
-    if (selectedDetailLoan?.id === loanId) {
-      setSelectedDetailLoan(updatedItem);
-    }
-    emitOrdersChanged();
-    notify(`Gia hạn thành công "${target.title}" thêm 7 ngày!`);
-  };
-
-  const handleBatchRenew = async () => {
-    if (stats.hasBlockingOverdue) {
-      notify('Toàn bộ gia hạn đang bị khóa vì có sách quá hạn chưa đóng phạt!');
-      return;
-    }
-
-    const eligibleIds = selectedBookIds.filter((id) => {
-      const target = loans.find((l) => l.id === id);
-      const inGrace =
-        target &&
-        (target.status === 'GRACE_24H' || target.overdueGraceActive) &&
-        (!target.overdueGraceUntilTs || target.overdueGraceUntilTs > nowTick);
-      return (
-        target &&
-        target.status !== 'RETURNED' &&
-        target.status !== 'LOST' &&
-        (!target.orderStatus || target.orderStatus === 'BORROWED') &&
-        !pendingReturnTicketByDetailId.get(Number(target.borrowDetailId ?? target.id)) &&
-        target.renewCount < MAX_RENEWALS_ALLOWED &&
-        (target.status !== 'OVERDUE' || inGrace)
-      );
-    });
-
-    if (eligibleIds.length === 0) {
-      notify('Không có cuốn sách nào đủ điều kiện gia hạn trong mục đã chọn!');
-      return;
-    }
-
-    const resultsById = {};
-    const succeededIds = [];
-    for (const id of eligibleIds) {
-      const target = loans.find((l) => l.id === id);
-      try {
-        const res = await returnApi.renewBook(target?.borrowDetailId || id);
-        resultsById[id] = res;
-        succeededIds.push(id);
-      } catch (err) {
-        if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
-          notify(err.message);
-        } else {
-          succeededIds.push(id);
-        }
-      }
-    }
-
-    if (succeededIds.length === 0) return;
-
-    setLoans((prev) =>
-      prev.map((item) => (succeededIds.includes(item.id) ? buildRenewedLoan(item, resultsById[item.id]) : item))
-    );
-    if (selectedDetailLoan && succeededIds.includes(selectedDetailLoan.id)) {
-      setSelectedDetailLoan((prev) => (prev ? buildRenewedLoan(prev, resultsById[prev.id]) : prev));
-    }
-    notify(`Đã gia hạn thành công ${succeededIds.length} cuốn sách (+7 ngày)!`);
-    setSelectedBookIds([]);
-    emitOrdersChanged();
-  };
-
-  const toggleSelectBook = (id) => {
-    const target = loans.find((item) => item.id === id);
-    if (target && (target.status === 'RETURNED' || target.status === 'LOST')) return;
-    setSelectedBookIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const primaryPendingOrder = pendingOrders[0] || null;
-
-  // Mở QR nhận sách tại banner Pick & Go (ưu tiên đơn chờ nhận thật mới nhất)
-  const handleOpenPickupQr = () => {
-    if (!onOpenQrModal) return;
-    if (primaryPendingOrder) {
-      onOpenQrModal({
-        mode: 'pickup',
-        orderCode: primaryPendingOrder.orderCode,
-        code: primaryPendingOrder.code || primaryPendingOrder.orderCode,
-        campus: primaryPendingOrder.campus,
-        pickupDate: primaryPendingOrder.pickupDate,
-        books: primaryPendingOrder.books,
-        status: primaryPendingOrder.status,
-        qrCodeBase64: primaryPendingOrder.qrCodeBase64 || null,
-      });
-      return;
-    }
-
-    if (loans.length === 0 && hasValidAuthToken()) {
-      notify('Hiện chưa có đơn mượn hay tài liệu đang theo dõi để tạo mã QR.');
-      return;
-    }
-
-    const sampleOrderCode = loans[0]?.orderCode || 'PM-UTH-2026-089';
-    const sameOrderLoans = loans.filter((l) => l.orderCode === sampleOrderCode);
-    const orderBooks = sameOrderLoans.length > 0
-      ? sameOrderLoans.map((l) => ({ title: l.title, code: l.code }))
-      : loans.slice(0, 2).map((l) => ({ title: l.title, code: l.code }));
-
-    onOpenQrModal({
-      mode: 'pickup',
-      orderCode: sampleOrderCode,
-      code: sampleOrderCode,
-      campus: sameOrderLoans[0]?.campus || 'Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)',
-      pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
-      books: orderBooks,
-      status: 'READY_FOR_PICKUP',
-      qrCodeBase64: sameOrderLoans[0]?.qrCodeBase64 || null,
-    });
-  };
-
-  // Mở QR nhận sách cho từng cuốn cụ thể (1 chạm từ thẻ hoặc trong modal Chi tiết)
-  const handleOpenSinglePickupQr = (loan) => {
-    if (!onOpenQrModal) return;
-    onOpenQrModal({
-      mode: 'pickup',
-      orderCode: loan.orderCode,
-      code: loan.orderCode,
-      campus: loan.campus,
-      pickupDate: `Mượn: ${loan.borrowDate} · Hạn trả: ${loan.dueDate}`,
-      books: [{ title: loan.title, code: loan.code }],
-      qrCodeBase64: loan.qrCodeBase64 || null,
-    });
-  };
-
-  const pendingReturnTicketByDetailId = buildPendingReturnTicketMap(returnTickets);
 
   const allActiveBorrowedLoans = useMemo(() => {
     return loans
@@ -1174,6 +760,185 @@ export default function LoansCardListMobile({
       return !pendingReturnTicketByDetailId.has(key);
     });
   }, [allActiveBorrowedLoans, pendingReturnTicketByDetailId]);
+
+  const isLoanBorrowedStage = (loan) => {
+    const code = loan?.orderCode || 'DON-KHAC';
+    const orderStatus = ordersByCode[code]?.status || loan?.orderStatus || 'BORROWED';
+    return getOrderStage(orderStatus) === 'BORROWED';
+  };
+
+  const selectableFilteredLoans = filteredLoans.filter(
+    (loan) => loan.status !== 'RETURNED' && loan.status !== 'LOST' && isLoanBorrowedStage(loan)
+  );
+  const allFilteredSelected =
+    selectableFilteredLoans.length > 0 &&
+    selectableFilteredLoans.every((loan) => selectedBookIds.includes(loan.id));
+
+  const handleToggleSelectAll = () => {
+    if (allFilteredSelected) {
+      setSelectedBookIds([]);
+    } else {
+      setSelectedBookIds(selectableFilteredLoans.map((loan) => loan.id));
+    }
+  };
+
+  const openRenewModal = (targetIds = null) => {
+    setRenewTargetLoanIds(Array.isArray(targetIds) && targetIds.length > 0 ? targetIds : null);
+    setIsRenewModalOpen(true);
+  };
+
+  const handleBatchRenewClick = () => {
+    const returnableSet = new Set(returnableLoans.map((l) => l.id));
+    const matchedIds = selectedBookIds.filter((id) => returnableSet.has(id));
+    if (selectedBookIds.length > 0 && matchedIds.length === 0) {
+      notify('Các sách đã chọn chưa nhận tại quầy hoặc đang nằm trong phiếu hẹn trả.');
+      return;
+    }
+    openRenewModal(matchedIds.length > 0 ? matchedIds : null);
+  };
+
+  const handleRemoveBookFromPendingOrder = async (order, bookIdx) => {
+    const orderKey = order.id || order.orderCode;
+    const currentBooks = Array.isArray(order.books) ? order.books : [];
+    const removedBook = currentBooks[bookIdx];
+    const remainingBooks = currentBooks.filter((_, idx) => idx !== bookIdx);
+
+    if (remainingBooks.length === 0) {
+      let syncedWithServer = false;
+      if (hasValidAuthToken() && order.orderId && typeof borrowApi.cancelBorrowOrder === 'function') {
+        try {
+          const cancelRes = await borrowApi.cancelBorrowOrder(order.orderId);
+          syncedWithServer = !cancelRes?.isOfflineSimulation;
+        } catch {
+          // Fallback hủy cục bộ
+        }
+      }
+      setPendingOrders((prev) => prev.filter((item) => (item.id || item.orderCode) !== orderKey));
+      if (syncedWithServer) emitOrdersChanged();
+      notify(`Đã xóa "${removedBook?.title || 'sách'}" và hủy đơn ${order.orderCode}.`);
+      return;
+    }
+
+    setPendingOrders((prev) =>
+      prev.map((item) =>
+        (item.id || item.orderCode) === orderKey ? { ...item, books: remainingBooks } : item
+      )
+    );
+    notify(`Đã bỏ "${removedBook?.title || 'sách'}" khỏi đơn ${order.orderCode}.`);
+  };
+
+  const executeCancelReturnTicket = async (ticket) => {
+    if (!ticket) return false;
+    const ticketKey = ticket.id || ticket.code;
+    const numericTicketId = Number(ticket.ticketId ?? ticket.id);
+    try {
+      let syncedWithServer = false;
+      if (
+        hasValidAuthToken() &&
+        Number.isFinite(numericTicketId) &&
+        numericTicketId > 0 &&
+        typeof returnApi.cancelReturnTicket === 'function'
+      ) {
+        const res = await returnApi.cancelReturnTicket(numericTicketId);
+        syncedWithServer = !res?.isOfflineSimulation;
+      }
+      setConfirmCancelTicketId(null);
+      setReturnTickets((prev) => prev.filter((t) => (t.id || t.code) !== ticketKey));
+      if (syncedWithServer) emitOrdersChanged();
+      notify(`Đã hủy phiếu hẹn trả ${ticket.code}.`);
+      return true;
+    } catch (err) {
+      if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
+        notify(err.message);
+        return false;
+      }
+      setConfirmCancelTicketId(null);
+      setReturnTickets((prev) => prev.filter((t) => (t.id || t.code) !== ticketKey));
+      notify(`Đã hủy phiếu hẹn trả ${ticket.code}.`);
+      return true;
+    }
+  };
+
+  const handleCancelReturnTicket = async (ticket) => {
+    const ticketKey = ticket.id || ticket.code;
+    if (confirmCancelTicketId !== ticketKey) {
+      setConfirmCancelTicketId(ticketKey);
+      return;
+    }
+    await executeCancelReturnTicket(ticket);
+  };
+
+  const toggleSelectBook = (id) => {
+    const target = loans.find((item) => item.id === id);
+    if (
+      target &&
+      (target.status === 'RETURNED' || target.status === 'LOST' || !isLoanBorrowedStage(target))
+    ) {
+      return;
+    }
+    setSelectedBookIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const primaryPendingOrder = pendingOrders[0] || null;
+
+  // Mở QR nhận sách tại banner Pick & Go (ưu tiên đơn chờ nhận thật mới nhất)
+  const handleOpenPickupQr = () => {
+    if (!onOpenQrModal) return;
+    if (primaryPendingOrder) {
+      onOpenQrModal({
+        mode: 'pickup',
+        lockMode: true,
+        orderCode: primaryPendingOrder.orderCode,
+        code: primaryPendingOrder.code || primaryPendingOrder.orderCode,
+        campus: primaryPendingOrder.campus,
+        pickupDate: primaryPendingOrder.pickupDate,
+        books: primaryPendingOrder.books,
+        status: primaryPendingOrder.status,
+        qrCodeBase64: primaryPendingOrder.qrCodeBase64 || null,
+      });
+      return;
+    }
+
+    if (loans.length === 0 && hasValidAuthToken()) {
+      notify('Hiện chưa có đơn mượn hay tài liệu đang theo dõi để tạo mã QR.');
+      return;
+    }
+
+    const sampleOrderCode = loans[0]?.orderCode || 'PM-UTH-2026-089';
+    const sameOrderLoans = loans.filter((l) => l.orderCode === sampleOrderCode);
+    const orderBooks = sameOrderLoans.length > 0
+      ? sameOrderLoans.map((l) => ({ title: l.title, code: l.code }))
+      : loans.slice(0, 2).map((l) => ({ title: l.title, code: l.code }));
+
+    onOpenQrModal({
+      mode: 'pickup',
+      lockMode: true,
+      orderCode: sampleOrderCode,
+      code: sampleOrderCode,
+      campus: sameOrderLoans[0]?.campus || 'Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)',
+      pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
+      books: orderBooks,
+      status: 'READY_FOR_PICKUP',
+      qrCodeBase64: sameOrderLoans[0]?.qrCodeBase64 || null,
+    });
+  };
+
+  // Mở QR nhận sách cho từng cuốn cụ thể (1 chạm từ thẻ hoặc trong modal Chi tiết)
+  const handleOpenSinglePickupQr = (loan) => {
+    if (!onOpenQrModal) return;
+    onOpenQrModal({
+      mode: 'pickup',
+      lockMode: true,
+      orderCode: loan.orderCode,
+      code: loan.orderCode,
+      campus: loan.campus,
+      pickupDate: `Mượn: ${loan.borrowDate} · Hạn trả: ${loan.dueDate}`,
+      books: [{ title: loan.title, code: loan.code }],
+      qrCodeBase64: loan.qrCodeBase64 || null,
+    });
+  };
 
   const enforcedMobileReturnCampusCode = useMemo(() => {
     const selected = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
@@ -1239,12 +1004,14 @@ export default function LoansCardListMobile({
 
     setCancellingOrderId(orderKey);
     try {
-      if (order.orderId && typeof borrowApi.cancelBorrowOrder === 'function') {
-        await borrowApi.cancelBorrowOrder(order.orderId);
+      let syncedWithServer = false;
+      if (hasValidAuthToken() && order.orderId && typeof borrowApi.cancelBorrowOrder === 'function') {
+        const res = await borrowApi.cancelBorrowOrder(order.orderId);
+        syncedWithServer = !res?.isOfflineSimulation;
       }
       setPendingOrders((prev) => prev.filter((item) => (item.id || item.orderCode) !== orderKey));
       setConfirmCancelOrderId(null);
-      emitOrdersChanged();
+      if (syncedWithServer) emitOrdersChanged();
       notify(`Đã hủy đơn ${order.orderCode} và hoàn tồn kho theo quy định!`);
     } catch (err) {
       if (err?.message && !err.message.includes('kết nối đến máy chủ')) {
@@ -1252,7 +1019,6 @@ export default function LoansCardListMobile({
       } else {
         setPendingOrders((prev) => prev.filter((item) => (item.id || item.orderCode) !== orderKey));
         setConfirmCancelOrderId(null);
-        emitOrdersChanged();
         notify(`Đã hủy đơn ${order.orderCode} (chế độ mô phỏng offline)!`);
       }
     } finally {
@@ -1316,7 +1082,7 @@ export default function LoansCardListMobile({
     }
   };
 
-  const handleOpenScheduleModal = () => {
+  const handleOpenScheduleModal = (explicitIds = null) => {
     if (returnableLoans.length === 0) {
       notify(
         allActiveBorrowedLoans.length > 0
@@ -1325,17 +1091,53 @@ export default function LoansCardListMobile({
       );
       return;
     }
+    const sourceIds = Array.isArray(explicitIds) ? explicitIds : selectedBookIds;
     const returnableSet = new Set(returnableLoans.map((l) => l.id));
-    const preselected = selectedBookIds.filter((id) => returnableSet.has(id));
+    const preselected = sourceIds.filter((id) => returnableSet.has(id));
     const preselectedBooks = returnableLoans.filter((l) => preselected.includes(l.id));
     const preselectedCampuses = new Set(preselectedBooks.map((b) => b.campusCode || 'CS1'));
 
+    const clampAppointmentDate = (booksForDate, campusCode) => {
+      const validIsos = booksForDate
+        .map((l) => parseViDateToIso(l.dueDate))
+        .filter((iso) => iso && iso >= todayIso)
+        .sort();
+      const minValidIso = validIsos[0];
+      const hasOverdue = booksForDate.some((l) => {
+        const iso = parseViDateToIso(l.dueDate);
+        return l.status === 'OVERDUE' || (iso && iso < todayIso);
+      });
+      const effectiveMaxIso = [minValidIso, hasOverdue ? getLocalIsoDate(3) : null]
+        .filter(Boolean)
+        .sort()[0];
+      let nextDate = appointmentDate;
+      if (nextDate < todayIso) {
+        nextDate = todayIso;
+      }
+      if (effectiveMaxIso && nextDate > effectiveMaxIso) {
+        nextDate = effectiveMaxIso;
+      }
+      // Nếu hôm nay đã hết ca và ngày mai vẫn hợp lệ thì tự chuyển sang ngày mai
+      if (
+        nextDate === todayIso &&
+        !getFirstAvailableSlot(MOBILE_RETURN_TIME_SLOTS, todayIso, campusCode)
+      ) {
+        const tomorrowIso = getLocalIsoDate(1);
+        if (!effectiveMaxIso || tomorrowIso <= effectiveMaxIso) {
+          nextDate = tomorrowIso;
+        }
+      }
+      setAppointmentDate(nextDate);
+    };
+
     if (preselectedCampuses.size > 1) {
       const firstCampus = preselectedBooks[0].campusCode || 'CS1';
-      const sameCampusIds = preselectedBooks
-        .filter((b) => (b.campusCode || 'CS1') === firstCampus)
-        .map((b) => b.id);
+      const sameCampusBooks = preselectedBooks.filter(
+        (b) => (b.campusCode || 'CS1') === firstCampus
+      );
+      const sameCampusIds = sameCampusBooks.map((b) => b.id);
       setReturnModalBookIds(sameCampusIds);
+      clampAppointmentDate(sameCampusBooks, firstCampus);
       notify(
         `Sách mượn ở cơ sở nào phải trả về đúng cơ sở đó! Hệ thống đang giữ ${sameCampusIds.length} cuốn thuộc ${getCampusInfo(firstCampus).name}.`
       );
@@ -1345,22 +1147,9 @@ export default function LoansCardListMobile({
 
     setReturnModalBookIds(preselected);
 
-    if (onOpenScheduleReturn && preselected.length > 0) {
-      onOpenScheduleReturn(preselectedBooks);
-      return;
-    }
-
     const booksForDate = preselectedBooks.length > 0 ? preselectedBooks : returnableLoans;
-    const validIsos = booksForDate
-      .map((l) => parseViDateToIso(l.dueDate))
-      .filter((iso) => iso && iso >= todayIso)
-      .sort();
-    const minValidIso = validIsos[0];
-    if (minValidIso && appointmentDate > minValidIso) {
-      setAppointmentDate(minValidIso);
-    } else if (appointmentDate < todayIso) {
-      setAppointmentDate(todayIso);
-    }
+    const targetCampus = booksForDate[0]?.campusCode || 'CS1';
+    clampAppointmentDate(booksForDate, targetCampus);
     setIsScheduleModalOpen(true);
   };
 
@@ -1383,6 +1172,10 @@ export default function LoansCardListMobile({
       notify(`Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`);
       return;
     }
+    if (!appointmentTimeSlot) {
+      notify(`Đã hết ca tiếp nhận trong ngày tại ${targetReturnCampusFull}. Vui lòng chọn ngày khác!`);
+      return;
+    }
 
     ticketSeqRef.current += 1;
     const fallbackCode = `PT-UTH-2026-${ticketSeqRef.current}`;
@@ -1396,12 +1189,14 @@ export default function LoansCardListMobile({
     let accountFineItems = mobileReturnFinePreview.accountFineItems;
     let totalPayableAmount = mobileReturnFinePreview.totalPayableAmount;
 
+    let syncedWithServer = false;
     try {
       const res = await returnApi.createReturnTicket({
         borrowDetailIds: returningBooks.map((b) => Number(b.borrowDetailId || b.id || 1)),
         scheduledReturnDate: appointmentDate,
         returnCampus: targetReturnCampusCode,
       });
+      syncedWithServer = Boolean(res && !res.isOfflineSimulation);
       ticketCode = res?.ticketCode || res?.code || fallbackCode;
       ticketId = res?.ticketId || res?.id || null;
       qrCodeBase64 = res?.qrCodeBase64 || null;
@@ -1426,12 +1221,13 @@ export default function LoansCardListMobile({
       code: ticketCode,
       returnCampus: targetReturnCampusCode,
       campus: targetReturnCampusFull,
-      pickupDate: `Hẹn trả: ${appointmentDate} (${appointmentTimeSlot})`,
+      scheduledReturnDate: formatDateDisplay(appointmentDate, appointmentDate),
+      pickupDate: `Hẹn trả: ${formatDateDisplay(appointmentDate, appointmentDate)} (${appointmentTimeSlot})`,
       borrowDetailIds: returningBooks
         .map((b) => Number(b.borrowDetailId ?? b.id))
         .filter(Number.isFinite),
       books: returningBooks,
-      status: 'PENDING_VERIFICATION',
+      status: 'PENDING_RETURN',
       qrCodeBase64,
       note: appointmentNote || 'Quét mã tại quầy tiếp nhận để hoàn tất trả sách trong 30 giây.',
       ticketLateFee,
@@ -1443,7 +1239,9 @@ export default function LoansCardListMobile({
     setReturnTickets((prev) => [newTicket, ...prev]);
     setIsSubmittingReturn(false);
     setIsScheduleModalOpen(false);
-    emitOrdersChanged();
+    if (hasValidAuthToken() && syncedWithServer) {
+      emitOrdersChanged();
+    }
     notify(`Đã tạo thành công Phiếu hẹn trả ${ticketCode}!`);
 
     if (onOpenQrModal) {
@@ -1456,12 +1254,20 @@ export default function LoansCardListMobile({
     setSelectedBookIds([]);
   };
 
-  const handleCopyBarcode = (barcode) => {
-    navigator.clipboard?.writeText(barcode);
-    setCopiedBarcode(true);
-    notify(`Đã sao chép mã bản sao: ${barcode}`);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopiedBarcode(false), 2000);
+  const handleCopyBarcode = async (barcode) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(barcode);
+        setCopiedBarcode(true);
+        notify(`Đã sao chép mã bản sao: ${barcode}`);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedBarcode(false), 2000);
+        return;
+      }
+    } catch {
+      // Trình duyệt chặn clipboard trên HTTP LAN
+    }
+    notify('Không thể sao chép mã bản sao trên trình duyệt này.');
   };
 
   return (
@@ -1502,7 +1308,7 @@ export default function LoansCardListMobile({
           </button>
           <button
             type="button"
-            onClick={() => setIsRenewModalOpen(true)}
+            onClick={() => openRenewModal(null)}
             className="w-full sm:w-auto shrink-0 px-3.5 py-2.5 rounded-xl bg-teal-900/40 hover:bg-teal-900/60 border border-white/30 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
           >
             <RefreshCw className="w-4 h-4 shrink-0" />
@@ -1762,7 +1568,7 @@ export default function LoansCardListMobile({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -1880,8 +1686,8 @@ export default function LoansCardListMobile({
       </div>
 
       {/* Thanh chọn tất cả / Bỏ chọn tất cả phiếu đang mượn */}
-      {!isLoading && filteredLoans.length > 0 && (
-        <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between gap-2 text-xs">
+      {!isLoading && selectableFilteredLoans.length > 0 && (
+        <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
           <button
             type="button"
             onClick={handleToggleSelectAll}
@@ -1904,24 +1710,6 @@ export default function LoansCardListMobile({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            {stats.overdueCount > 0 && (
-              <button
-                type="button"
-                onClick={handleDeleteOverdueLoans}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border transition-colors ${
-                  confirmDeleteOverdue
-                    ? 'bg-rose-600 text-white border-rose-600'
-                    : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                }`}
-              >
-                <Trash2 className="w-3 h-3" />
-                <span>
-                  {confirmDeleteOverdue
-                    ? `Xác nhận xóa (${stats.overdueCount})?`
-                    : `Xóa hết hạn (${stats.overdueCount})`}
-                </span>
-              </button>
-            )}
             {selectedBookIds.length > 0 ? (
               <button
                 type="button"
@@ -1930,25 +1718,10 @@ export default function LoansCardListMobile({
               >
                 Bỏ chọn ({selectedBookIds.length})
               </button>
-            ) : stats.overdueCount === 0 ? (
+            ) : (
               <span className="text-[11px] text-slate-400">Chạm để thao tác nhanh</span>
-            ) : null}
+            )}
           </div>
-        </div>
-      )}
-
-      {/* Thanh hoàn tác sau khi vừa xóa sách khỏi phiếu mượn */}
-      {lastRemovedLoans && (
-        <div className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs shadow-md flex items-center justify-between gap-2">
-          <span className="truncate text-slate-200">{lastRemovedLoans.label}</span>
-          <button
-            type="button"
-            onClick={handleUndoRemoveLoans}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-extrabold text-[11px] shrink-0 cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Hoàn tác</span>
-          </button>
         </div>
       )}
 
@@ -1980,36 +1753,22 @@ export default function LoansCardListMobile({
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setIsRenewModalOpen(true)}
+              onClick={handleBatchRenewClick}
               className="px-2.5 py-2 rounded-xl bg-white border border-[#00666b] text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-teal-50"
             >
               <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-              <span>Gia hạn</span>
+              <span>Gia hạn (+45 ngày)</span>
             </button>
             <button
               type="button"
-              onClick={handleOpenScheduleModal}
+              onClick={() => handleOpenScheduleModal()}
               className="px-2.5 py-2 rounded-xl bg-[#00666b] text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-[#005458]"
             >
               <Calendar className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Hẹn trả</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleBatchDeleteLoans}
-              className={`px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer border transition-colors ${
-                confirmBatchDelete
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
-              }`}
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {confirmBatchDelete ? 'Xác nhận?' : `Xóa (${selectedBookIds.length})`}
-              </span>
             </button>
           </div>
         </div>
@@ -2039,15 +1798,6 @@ export default function LoansCardListMobile({
             >
               Xem tất cả tài liệu đang mượn
             </button>
-            {removedLoanIdsCount > 0 && (
-              <button
-                type="button"
-                onClick={handleRestoreAllRemovedLoans}
-                className="text-xs font-bold text-amber-700 underline cursor-pointer"
-              >
-                Khôi phục {removedLoanIdsCount} sách đã xóa
-              </button>
-            )}
           </div>
         </div>
       ) : (
@@ -2057,11 +1807,15 @@ export default function LoansCardListMobile({
               (loan.status === 'GRACE_24H' || loan.overdueGraceActive) &&
               (!loan.overdueGraceUntilTs || loan.overdueGraceUntilTs > nowTick);
             const isCompletedOriginal = loan.status === 'RETURNED' || loan.status === 'LOST';
-            const pendingReturnTicket = !isCompletedOriginal
-              ? pendingReturnTicketByDetailId.get(Number(loan.borrowDetailId ?? loan.id))
-              : null;
+            const isOrderBorrowed = isLoanBorrowedStage(loan);
+            const pendingReturnTicket =
+              !isCompletedOriginal && isOrderBorrowed
+                ? pendingReturnTicketByDetailId.get(Number(loan.borrowDetailId ?? loan.id))
+                : null;
             const effectiveStatus = isCompletedOriginal
               ? loan.status
+              : !isOrderBorrowed
+              ? 'PENDING_PICKUP'
               : pendingReturnTicket
               ? 'PENDING_RETURN'
               : isGrace24h
@@ -2074,20 +1828,13 @@ export default function LoansCardListMobile({
             const isSelected = selectedBookIds.includes(loan.id);
             const isReturned = effectiveStatus === 'RETURNED';
             const isLost = effectiveStatus === 'LOST';
+            const isPendingPickup = effectiveStatus === 'PENDING_PICKUP';
             const isPendingReturn = effectiveStatus === 'PENDING_RETURN';
             const isOverdue = effectiveStatus === 'OVERDUE';
             const isCompletedItem = isReturned || isLost;
-            const isOrderBorrowed = !loan.orderStatus || loan.orderStatus === 'BORROWED';
-            const canRenew =
-              !isCompletedItem &&
-              isOrderBorrowed &&
-              !isPendingReturn &&
-              !stats.hasBlockingOverdue &&
-              !isOverdue &&
-              loan.renewCount < MAX_RENEWALS_ALLOWED;
             const progressPct = Math.min(
               100,
-              Math.max(8, Math.round((loan.elapsedDays / loan.totalDurationDays) * 100))
+              Math.max(8, Math.round((loan.elapsedDays / (loan.totalDurationDays || 45)) * 100))
             );
 
             return (
@@ -2103,14 +1850,14 @@ export default function LoansCardListMobile({
                     <input
                       type="checkbox"
                       checked={isSelected}
-                      disabled={isCompletedItem}
+                      disabled={isCompletedItem || !isOrderBorrowed}
                       onChange={() => toggleSelectBook(loan.id)}
                       className="w-4 h-4 rounded border-slate-300 text-[#00666b] focus:ring-[#00666b] shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     />
                     <button
                       type="button"
                       onClick={() => handleOpenSinglePickupQr(loan)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[11px] font-mono font-bold text-[#00666b] border border-teal-200 transition-colors cursor-pointer group"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[11px] font-mono font-bold text-[#00666b] border border-teal-200 transition-colors cursor-pointer group min-w-0 max-w-full"
                       title="Chạm để mở mã QR nhận sách nhanh"
                     >
                       <QrCode className="w-3 h-3 text-[#00666b] shrink-0 group-hover:scale-110 transition-transform" />
@@ -2121,20 +1868,6 @@ export default function LoansCardListMobile({
                     <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${badge.badgeClass}`}>
                       {badge.label}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSingleLoan(loan)}
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                        confirmDeleteLoanId === loan.id
-                          ? 'bg-rose-600 text-white border-rose-600'
-                          : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
-                      }`}
-                      aria-label={`Xóa ${loan.title} khỏi phiếu mượn`}
-                      title="Xóa sách khỏi danh sách phiếu mượn"
-                    >
-                      <Trash2 className="w-2.5 h-2.5" />
-                      <span>{confirmDeleteLoanId === loan.id ? 'Xác nhận?' : 'Xóa'}</span>
-                    </button>
                   </div>
                 </div>
 
@@ -2144,7 +1877,7 @@ export default function LoansCardListMobile({
                     className="w-11 h-14 rounded-xl text-white flex items-center justify-center text-[10px] font-black tracking-tight shrink-0 shadow-sm px-1 text-center leading-tight"
                     style={{ backgroundColor: loan.coverBg }}
                   >
-                    {loan.code.split('-')[0]}
+                    {(loan.code || 'UTH').split('-')[0]}
                   </div>
                   <div className="flex-1 min-w-0">
                     <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug line-clamp-2">
@@ -2164,7 +1897,10 @@ export default function LoansCardListMobile({
                 <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] gap-2">
                     <span className="text-slate-500">
-                      Hạn trả: <strong className="text-slate-800">{loan.dueDate}</strong>
+                      {isPendingPickup ? 'Dự kiến nhận:' : 'Hạn trả:'}{' '}
+                      <strong className="text-slate-800">
+                        {isPendingPickup ? loan.borrowDate : loan.dueDate}
+                      </strong>
                     </span>
                     {isReturned ? (
                       <span className="font-bold text-emerald-700 shrink-0">
@@ -2173,6 +1909,10 @@ export default function LoansCardListMobile({
                     ) : isLost ? (
                       <span className="font-bold text-slate-600 shrink-0">
                         Đã báo mất
+                      </span>
+                    ) : isPendingPickup ? (
+                      <span className="font-bold text-sky-700 shrink-0">
+                        Chờ nhận tại quầy
                       </span>
                     ) : isPendingReturn ? (
                       <span className="font-bold text-amber-800 shrink-0">
@@ -2195,21 +1935,25 @@ export default function LoansCardListMobile({
                   <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
-                        loan.status === 'OVERDUE'
+                        effectiveStatus === 'PENDING_PICKUP'
+                          ? 'bg-sky-500'
+                          : effectiveStatus === 'OVERDUE'
                           ? 'bg-rose-500'
-                          : loan.status === 'WARNING'
+                          : effectiveStatus === 'WARNING' || effectiveStatus === 'GRACE_24H' || effectiveStatus === 'PENDING_RETURN'
                           ? 'bg-amber-500'
                           : 'bg-[#00666b]'
                       }`}
-                      style={{ width: `${progressPct}%` }}
+                      style={{ width: `${isPendingPickup ? 15 : progressPct}%` }}
                     />
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>Mượn ngày {loan.borrowDate}</span>
+                    <span>{isPendingPickup ? 'Đặt mượn trực tuyến' : `Mượn ngày ${loan.borrowDate}`}</span>
                     {isReturned ? (
                       <span className="font-semibold text-emerald-700">
                         Ngày trả thực tế: {loan.actualReturnDate || 'Đã hoàn trả'}
                       </span>
+                    ) : isPendingPickup ? (
+                      <span className="font-semibold text-sky-700">Giữ quầy 48h (BR05)</span>
                     ) : (
                       <span>Gia hạn: {loan.renewCount}/{MAX_RENEWALS_ALLOWED} lần</span>
                     )}
@@ -2228,12 +1972,23 @@ export default function LoansCardListMobile({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleOpenSinglePickupQr(loan)}
+                    onClick={() => {
+                      if (pendingReturnTicket && onOpenQrModal) {
+                        onOpenQrModal({
+                          ...pendingReturnTicket,
+                          mode: 'return',
+                          lockMode: true,
+                          onCancelReturnTicket: () => executeCancelReturnTicket(pendingReturnTicket),
+                        });
+                        return;
+                      }
+                      handleOpenSinglePickupQr(loan);
+                    }}
                     className="min-h-[40px] px-2 py-2 rounded-xl border border-[#00666b] bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-sm"
-                    title="Mở mã QR nhận sách nhanh"
+                    title={pendingReturnTicket ? 'Mở mã QR phiếu hẹn trả' : 'Mở mã QR nhận sách nhanh'}
                   >
                     <QrCode className="w-3.5 h-3.5 shrink-0" />
-                    <span>Mã QR</span>
+                    <span>{pendingReturnTicket ? 'QR trả' : 'Mã QR'}</span>
                   </button>
                   {isOverdue && (
                     <button
@@ -2272,13 +2027,13 @@ export default function LoansCardListMobile({
         const detailReturned = selectedDetailLoan.status === 'RETURNED';
         const detailLost = selectedDetailLoan.status === 'LOST';
         const detailCompleted = detailReturned || detailLost;
-        const detailOrderBorrowed =
-          !selectedDetailLoan.orderStatus || selectedDetailLoan.orderStatus === 'BORROWED';
+        const detailOrderBorrowed = isLoanBorrowedStage(selectedDetailLoan);
         const detailInGrace =
           (selectedDetailLoan.status === 'GRACE_24H' || selectedDetailLoan.overdueGraceActive) &&
           (!selectedDetailLoan.overdueGraceUntilTs || selectedDetailLoan.overdueGraceUntilTs > nowTick);
         const detailIsOverdue =
           !detailCompleted &&
+          detailOrderBorrowed &&
           !detailInGrace &&
           (selectedDetailLoan.status === 'OVERDUE' ||
             (selectedDetailLoan.overdueGraceUntilTs > 0 && selectedDetailLoan.overdueGraceUntilTs <= nowTick));
@@ -2292,42 +2047,64 @@ export default function LoansCardListMobile({
           !stats.hasBlockingOverdue &&
           !detailIsOverdue &&
           selectedDetailLoan.renewCount < MAX_RENEWALS_ALLOWED;
+        const detailCanSchedule =
+          !detailCompleted && detailOrderBorrowed && !detailPendingTicket;
 
         return (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chi tiết tài liệu đang mượn"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
             onClick={() => setSelectedDetailLoan(null)}
           />
           <div className="relative z-10 w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden">
-            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-5 py-4 flex items-center justify-between">
+            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-5 py-4 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <span className="text-[10px] font-mono text-teal-200 block">
                   {selectedDetailLoan.orderCode} • {selectedDetailLoan.code}
                 </span>
                 <h3 className="text-sm font-bold truncate">{selectedDetailLoan.title}</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedDetailLoan(null)}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                aria-label="Đóng chi tiết"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!detailOrderBorrowed && (
+                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-300/40 text-sky-100 text-[10px] font-bold">
+                    Chờ nhận tại quầy
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedDetailLoan(null)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  aria-label="Đóng chi tiết"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-400 block">Ngày mượn</span>
+                  <span className="text-[10px] text-slate-400 block">
+                    {detailOrderBorrowed ? 'Ngày mượn' : 'Ngày hẹn nhận'}
+                  </span>
                   <strong className="text-slate-800">{selectedDetailLoan.borrowDate}</strong>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-400 block">Hạn trả hiện tại</span>
-                  <strong className={detailIsOverdue ? 'text-rose-600' : 'text-[#00666b]'}>
-                    {selectedDetailLoan.dueDate}
-                  </strong>
+                  <span className="text-[10px] text-slate-400 block">
+                    {detailOrderBorrowed ? 'Hạn trả dự kiến / hiện tại' : 'Trạng thái đơn'}
+                  </span>
+                  {detailOrderBorrowed ? (
+                    <strong className={detailIsOverdue ? 'text-rose-600' : 'text-[#00666b]'}>
+                      {selectedDetailLoan.dueDate}
+                    </strong>
+                  ) : (
+                    <strong className="text-sky-700">Chờ nhận tại quầy</strong>
+                  )}
                 </div>
                 {detailReturned && (
                   <div className="col-span-2 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
@@ -2384,7 +2161,13 @@ export default function LoansCardListMobile({
                 </div>
               )}
 
-              {!detailReturned && !detailLost && !detailIsOverdue && !detailInGrace && (
+              {!detailOrderBorrowed && !detailCompleted && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900">
+                  <strong>Chờ nhận tại quầy:</strong> Tài liệu thuộc đơn đặt chưa xác nhận đã nhận sách. Sau khi quét QR nhận sách tại quầy Pick &amp; Go, hệ thống sẽ kích hoạt đếm hạn trả, gia hạn (+45 ngày) và hẹn trả.
+                </div>
+              )}
+
+              {detailOrderBorrowed && !detailReturned && !detailLost && !detailIsOverdue && !detailInGrace && (
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800">
                   <strong>Nghĩa vụ tài chính &amp; Phạt quá hạn (BR04):</strong> 0 VNĐ (Không nợ). Vui lòng hoàn trả hoặc gia hạn trước ngày{' '}
                   <strong>{selectedDetailLoan.dueDate}</strong>.
@@ -2409,11 +2192,11 @@ export default function LoansCardListMobile({
               )}
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            <div className="p-4 border-t border-slate-100 bg-slate-50 grid grid-cols-2 sm:flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setSelectedDetailLoan(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold cursor-pointer"
+                className="py-2.5 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold cursor-pointer"
               >
                 Đóng
               </button>
@@ -2424,7 +2207,7 @@ export default function LoansCardListMobile({
                   handleOpenSinglePickupQr(selectedDetailLoan);
                   setSelectedDetailLoan(null);
                 }}
-                className="flex-1 py-2.5 rounded-xl border border-[#00666b] text-[#00666b] bg-teal-50 hover:bg-teal-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="py-2.5 px-3 rounded-xl border border-[#00666b] text-[#00666b] bg-teal-50 hover:bg-teal-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <QrCode className="w-3.5 h-3.5 shrink-0" />
                 <span>QR nhận sách</span>
@@ -2437,35 +2220,67 @@ export default function LoansCardListMobile({
                     setSelectedDetailLoan(null);
                     openOverdueFineQrModal([id]);
                   }}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                  className="py-2.5 px-3 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                 >
                   Đóng phạt QR
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => handleRenew(selectedDetailLoan.id)}
+                  onClick={() => {
+                    const targetId = selectedDetailLoan.id;
+                    setSelectedDetailLoan(null);
+                    openRenewModal([targetId]);
+                  }}
                   disabled={!detailCanRenew}
                   title={
                     detailPendingTicket
                       ? `Sách đang nằm trong phiếu hẹn trả ${detailPendingTicket.code} — vui lòng hủy phiếu trước khi gia hạn`
                       : undefined
                   }
-                  className={`flex-1 py-2.5 rounded-xl text-xs font-bold ${
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
                     detailCanRenew
-                      ? 'bg-[#00666b] text-white cursor-pointer'
+                      ? 'bg-[#00666b] hover:bg-[#005458] text-white cursor-pointer'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   }`}
                 >
-                  {detailLost
-                    ? 'Đã báo mất'
-                    : !detailOrderBorrowed
-                    ? 'Chờ nhận sách'
-                    : stats.hasBlockingOverdue
-                    ? 'Khóa quá hạn'
-                    : selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
-                    ? 'Đã hết lượt'
-                    : 'Gia hạn +7 ngày'}
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {detailReturned
+                      ? 'Đã hoàn trả'
+                      : detailLost
+                      ? 'Đã báo mất'
+                      : detailPendingTicket
+                      ? 'Đang hẹn trả'
+                      : !detailOrderBorrowed
+                      ? 'Chờ nhận sách'
+                      : stats.hasBlockingOverdue
+                      ? 'Khóa quá hạn'
+                      : selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
+                      ? 'Đã hết lượt'
+                      : 'Gia hạn (+45 ngày)'}
+                  </span>
+                </button>
+              )}
+              {!detailCompleted && (
+                <button
+                  type="button"
+                  disabled={!detailCanSchedule}
+                  onClick={() => {
+                    const targetId = selectedDetailLoan.id;
+                    setSelectedDetailLoan(null);
+                    handleOpenScheduleModal([targetId]);
+                  }}
+                  className="py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white disabled:bg-slate-200 disabled:text-slate-400 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {detailPendingTicket
+                      ? 'Đang hẹn trả'
+                      : !detailOrderBorrowed
+                      ? 'Chờ nhận sách'
+                      : 'Hẹn trả'}
+                  </span>
                 </button>
               )}
             </div>
@@ -2476,7 +2291,12 @@ export default function LoansCardListMobile({
 
       {/* Modal Đặt lịch hẹn trả (BR06) */}
       {isScheduleModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Đặt lịch hẹn trả sách"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
             onClick={() => setIsScheduleModalOpen(false)}
@@ -2495,6 +2315,7 @@ export default function LoansCardListMobile({
               <button
                 type="button"
                 onClick={() => setIsScheduleModalOpen(false)}
+                aria-label="Đóng"
                 className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -2741,7 +2562,7 @@ export default function LoansCardListMobile({
               </button>
               <button
                 type="submit"
-                disabled={isSubmittingReturn || returnModalBookIds.length === 0}
+                disabled={isSubmittingReturn || returnModalBookIds.length === 0 || !appointmentTimeSlot}
                 className="flex-1 py-2.5 rounded-xl bg-[#00666b] hover:bg-[#005458] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-4 h-4" />
@@ -2761,12 +2582,21 @@ export default function LoansCardListMobile({
 
       <RenewBooksModal
         isOpen={isRenewModalOpen}
-        renewableLoans={returnableLoans}
+        renewableLoans={
+          renewTargetLoanIds
+            ? returnableLoans.filter((l) => renewTargetLoanIds.includes(l.id))
+            : returnableLoans
+        }
         hasBlockingOverdue={stats.hasBlockingOverdue}
-        onClose={() => setIsRenewModalOpen(false)}
-        onOpenReturnSchedule={handleOpenScheduleModal}
-        onOpenOverdueFineQr={() =>
-          openOverdueFineQrModal(stats.overdueLoans.map((l) => l.borrowDetailId || l.id))
+        onClose={() => {
+          setIsRenewModalOpen(false);
+          setRenewTargetLoanIds(null);
+        }}
+        onOpenReturnSchedule={() => handleOpenScheduleModal()}
+        onOpenOverdueFineQr={
+          stats.overdueLoans.length > 0
+            ? () => openOverdueFineQrModal(stats.overdueLoans.map((l) => l.borrowDetailId || l.id))
+            : undefined
         }
         onShowToast={onShowToast}
       />

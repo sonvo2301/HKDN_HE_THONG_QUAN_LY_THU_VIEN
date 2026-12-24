@@ -4,20 +4,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HomePage from '../pages/HomePage';
 import bookApi from '../services/bookApi';
 
-vi.mock('../services/bookApi', () => {
+vi.mock('../services/bookApi', async (importOriginal) => {
+  const actual = await importOriginal();
   const mockBookApi = {
     getBooks: vi.fn(),
     getCategoryStats: vi.fn(),
     getRecommendedBooks: vi.fn(),
   };
   return {
+    ...actual,
     default: mockBookApi,
     bookApi: mockBookApi,
-    DEFAULT_UTH_CATEGORIES: [
-      'Công nghệ thông tin',
-      'Kinh tế vận tải & Khai thác vận tải',
-      'Logistics & Quản lý chuỗi cung ứng',
-    ],
   };
 });
 
@@ -100,14 +97,14 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
       })
     );
 
-    const { container } = render(<HomePage onAddToCart={vi.fn()} onViewDetail={vi.fn()} />);
+    render(<HomePage onAddToCart={vi.fn()} onViewDetail={vi.fn()} />);
 
-    expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('book-card-skeleton').length).toBeGreaterThan(0);
 
     rejectPromise(new Error('Network offline'));
 
     await waitFor(() => {
-      expect(container.querySelectorAll('[data-testid="book-card-skeleton"]').length).toBe(0);
+      expect(screen.queryAllByTestId('book-card-skeleton').length).toBe(0);
     });
 
     expect(screen.getByText(/Tiêu Điểm & Sách Mới Cập Nhật/i)).toBeInTheDocument();
@@ -137,10 +134,10 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
 
     expect(onQuickSearch).toHaveBeenCalledWith('Cấu trúc dữ liệu');
 
-    const pythonChip = screen.getByRole('button', { name: /Lập trình Python/i });
-    fireEvent.click(pythonChip);
+    const quickChip = screen.getByRole('button', { name: 'Lập trình' });
+    fireEvent.click(quickChip);
 
-    expect(onQuickSearch).toHaveBeenCalledWith('Lập trình Python');
+    expect(onQuickSearch).toHaveBeenCalledWith('Lập trình');
   });
 
   it('filters recommended books when clicking category recommendation tab', async () => {
@@ -152,7 +149,7 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
       expect(screen.getAllByText('Nhập môn Trí tuệ Nhân tạo').length).toBeGreaterThan(0);
     });
 
-    const econTab = screen.getByRole('button', { name: /Kinh tế vận tải/i });
+    const econTab = screen.getByRole('button', { name: 'Kinh tế vận tải' });
     fireEvent.click(econTab);
 
     expect(econTab.className).toContain('bg-[#00666B]');
@@ -209,5 +206,25 @@ describe('HomePage Component (TV2 Mobile & Tablet)', () => {
     fireEvent.click(cs1Btn);
 
     expect(onSelectCampus).toHaveBeenCalledWith('CS1');
+  });
+
+  it('renders 12 UTH categories fallback and reuses preloadedBooks without duplicate getBooks call', () => {
+    const onShowToast = vi.fn();
+    render(
+      <HomePage
+        preloadedBooks={[
+          ...MOCK_API_BOOKS,
+          { ...MOCK_API_BOOKS[0], id: 99, title: 'Sách hết hàng', availableQuantity: 0 },
+        ]}
+        isLoadingBooks={false}
+        onAddToCart={vi.fn()}
+        onViewDetail={vi.fn()}
+        onShowToast={onShowToast}
+      />
+    );
+
+    expect(bookApi.getBooks).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Lý luận chính trị & Pháp luật/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Hàng hải & Khoa học hàng hải/i })).toBeInTheDocument();
   });
 });

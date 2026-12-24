@@ -6,6 +6,7 @@ import MobileApp from '../pages/MobileApp';
 import bookApi from '../services/bookApi';
 import borrowApi from '../services/borrowApi';
 import authApi from '../services/authApi';
+import paymentApi from '../services/paymentApi';
 
 vi.mock('../services/bookApi', () => {
   const mockBookApi = {
@@ -49,6 +50,16 @@ vi.mock('../services/authApi', () => ({
   },
 }));
 
+vi.mock('../services/paymentApi', () => {
+  const mockPaymentApi = {
+    getMyStudentCardQr: vi.fn(),
+  };
+  return {
+    default: mockPaymentApi,
+    paymentApi: mockPaymentApi,
+  };
+});
+
 describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -69,6 +80,7 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     }
 
     bookApi.getBooks.mockResolvedValue({ content: [] });
+    bookApi.getCampusAvailability.mockResolvedValue({});
     bookApi.getCategoryStats.mockResolvedValue(null);
     bookApi.getFilterStats.mockResolvedValue(null);
     bookApi.getRecommendedBooks.mockResolvedValue({ content: [] });
@@ -76,9 +88,19 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     borrowApi.getMyFines.mockResolvedValue([]);
     borrowApi.getMyOrders.mockResolvedValue([]);
     authApi.getMe.mockResolvedValue(null);
+    paymentApi.getMyStudentCardQr.mockResolvedValue({
+      studentId: '225112000123',
+      dataUri: 'data:image/png;base64,FAKEQR',
+    });
   });
 
-  it('renders header menu without bottom nav, opens Account Drawer, and toggles Student QR Card & badge', async () => {
+  it('mounts BottomNavMobile, opens single external Account Drawer, and loads real Student QR Card', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    localStorage.setItem(
+      'user',
+      JSON.stringify({ fullName: 'Sinh viên UTH', studentId: '225112000123' })
+    );
+
     render(
       <MemoryRouter initialEntries={['/']}>
         <MobileApp onLogout={vi.fn()} />
@@ -86,8 +108,8 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     );
 
     expect(
-      screen.queryByRole('navigation', { name: /Điều hướng nhanh di động/i })
-    ).not.toBeInTheDocument();
+      screen.getByRole('navigation', { name: /Thanh điều hướng di động/i })
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Thanh điều hướng/i }));
     expect(screen.getByText('Thanh điều hướng hệ thống')).toBeInTheDocument();
@@ -97,16 +119,27 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     const qrToggleBtn = await screen.findByRole('button', { name: /Thẻ QR/i });
     fireEvent.click(qrToggleBtn);
 
+    await waitFor(() => {
+      expect(paymentApi.getMyStudentCardQr).toHaveBeenCalled();
+      expect(
+        screen.getByAltText(/Mã QR thẻ sinh viên 225112000123/i)
+      ).toBeInTheDocument();
+    });
+
     expect(screen.getByText(/Thẻ Thư Viện Số UTH/i)).toBeInTheDocument();
     expect(screen.getByText(/Huy hiệu Bạn đọc gương mẫu UTH/i)).toBeInTheDocument();
   });
 
-  it('opens CartDrawerMobile from header cart button', async () => {
+  it('opens CartDrawerMobile from header cart button and hides BottomNavMobile while open', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <MobileApp onLogout={vi.fn()} />
       </MemoryRouter>
     );
+
+    expect(
+      screen.getByRole('navigation', { name: /Thanh điều hướng di động/i })
+    ).toBeInTheDocument();
 
     const cartBtn = screen.getByRole('button', { name: /Giỏ mượn sách/i });
     fireEvent.click(cartBtn);
@@ -114,6 +147,9 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
     await waitFor(() => {
       expect(screen.getByText('Giỏ Mượn Giáo Trình')).toBeInTheDocument();
     });
+    expect(
+      screen.queryByRole('navigation', { name: /Thanh điều hướng di động/i })
+    ).not.toBeInTheDocument();
   });
 
   it('displays offline alert banner on offline event and restores state on online event', async () => {
@@ -177,5 +213,6 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Nội quy & Hướng dẫn mượn trả/i }));
     expect(screen.getByText(/Nội quy & Quy trình Pick & Go UTH/i)).toBeInTheDocument();
+    expect(screen.getByText(/\+45 ngày\/lần/i)).toBeInTheDocument();
   });
 });

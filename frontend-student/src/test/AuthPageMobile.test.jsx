@@ -68,11 +68,15 @@ describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
       target: { value: 'Nguyễn Minh Khôi' },
     });
     fireEvent.change(screen.getByLabelText(/Mã số sinh viên/i), {
-      target: { value: '2251120045' },
+      target: { value: '225112000045' },
     });
 
-    const emailChip = screen.getByRole('button', { name: /2251120045@ut.edu.vn/i });
+    const emailChip = screen.getByRole('button', { name: /225112000045@ut.edu.vn/i });
     fireEvent.click(emailChip);
+
+    fireEvent.change(screen.getByLabelText(/Chuyên ngành đào tạo/i), {
+      target: { value: 'Công nghệ thông tin' },
+    });
 
     fireEvent.change(screen.getByLabelText(/^Mật khẩu/i), {
       target: { value: 'Matkhau@2026' },
@@ -90,11 +94,59 @@ describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
 
     await waitFor(() => {
       expect(authApi.register).toHaveBeenCalledWith({
-        username: '2251120045',
+        username: '225112000045',
         password: 'Matkhau@2026',
         fullName: 'Nguyễn Minh Khôi',
-        email: '2251120045@ut.edu.vn',
+        email: '225112000045@ut.edu.vn',
+        major: 'Công nghệ thông tin',
       });
     });
+  });
+
+  it('validates major before password during registration and clears forgotError on modal reopen', async () => {
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <AuthPageMobile initialMode="register" />
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Họ và tên sinh viên/i), {
+      target: { value: 'Nguyễn Minh Khôi' },
+    });
+    fireEvent.change(screen.getByLabelText(/Mã số sinh viên/i), {
+      target: { value: '225112000045' },
+    });
+    fireEvent.change(screen.getByLabelText(/Email sinh viên/i), {
+      target: { value: '225112000045@ut.edu.vn' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu/i), {
+      target: { value: '123' },
+    });
+    const submitRegisterBtn = screen.getByRole('button', {
+      name: /Hoàn tất đăng ký tài khoản/i,
+    });
+    fireEvent.submit(submitRegisterBtn.closest('form'));
+
+    expect(
+      await screen.findByText(/Vui lòng chọn chuyên ngành đào tạo/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Đăng nhập/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Quên mật khẩu/i }));
+
+    const forgotInput = screen.getByLabelText(/Mã số sinh viên hoặc Email UTH/i);
+    fireEvent.change(forgotInput, { target: { value: '   ' } });
+    fireEvent.submit(forgotInput.closest('form'));
+
+    expect(
+      await screen.findByText(/Vui lòng nhập mã số sinh viên hoặc email @ut\.edu\.vn/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng cửa sổ khôi phục/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Quên mật khẩu/i }));
+
+    expect(
+      screen.queryByText(/Vui lòng nhập mã số sinh viên hoặc email @ut\.edu\.vn/i)
+    ).not.toBeInTheDocument();
   });
 });
