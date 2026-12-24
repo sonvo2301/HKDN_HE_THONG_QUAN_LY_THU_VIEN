@@ -1,19 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Anchor,
   ArrowRight,
   BookOpen,
+  Boxes,
+  Briefcase,
+  Building2,
   Check,
   Clock,
+  Code2,
+  Cpu,
+  FlaskConical,
+  Languages,
   Laptop,
   Layers,
+  Leaf,
+  LineChart,
   MapPin,
   Navigation,
   Phone,
   RotateCcw,
+  Scale,
   Search,
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  Wrench,
   X,
   Zap,
 } from "lucide-react";
@@ -21,7 +33,8 @@ import BookCard from "../components/common/BookCard";
 import BookCardSkeleton from "../components/common/BookCardSkeleton";
 import DataLoadError from "../components/common/DataLoadError";
 import RecommendationControls from "../components/common/RecommendationControls";
-import { bookApi, DEFAULT_UTH_CATEGORIES } from "../services/bookApi";
+import AcademicServicesSection from "../components/pages/sections/AcademicServicesSection";
+import { bookApi } from "../services/bookApi";
 import { useRecommendations } from "../hooks/useRecommendations";
 import { UTH_CAMPUSES } from "../utils/campusStock";
 import campusesData from "../data/campusesData";
@@ -31,6 +44,69 @@ import mockPCBooks from "../mockPCBooks.json";
  * HomePage - Trang chủ Cổng Dịch Vụ Sinh Viên Thư Viện UTH (Mobile & Tablet < 1024px - TV2)
  * Đồng bộ dữ liệu sách, 12 chuyên ngành chuẩn UTH, 3 cơ sở UTH và quy trình Pick & Go từ Backend & TV3 PC.
  */
+const CARD_THEMES = {
+  teal: {
+    cardClass:
+      "bg-gradient-to-br from-[#e8f7f3] via-[#f0faf7] to-white border border-teal-200/90 hover:border-[#00666B]",
+    iconBoxClass: "bg-teal-100/80 border-teal-200 text-[#00666B]",
+    badgeClass: "text-teal-800 border-teal-200/60",
+    titleHoverClass: "group-hover:text-[#00666B]",
+    footerClass: "border-teal-100 text-[#00666B]",
+  },
+  amber: {
+    cardClass:
+      "bg-gradient-to-br from-[#fdf4ed] via-[#fef7f2] to-white border border-amber-200/90 hover:border-amber-600",
+    iconBoxClass: "bg-amber-100/80 border-amber-200 text-amber-800",
+    badgeClass: "text-amber-800 border-amber-200/60",
+    titleHoverClass: "group-hover:text-amber-800",
+    footerClass: "border-amber-100 text-amber-800",
+  },
+  cyan: {
+    cardClass:
+      "bg-gradient-to-br from-[#eaf4f6] via-[#f2f8fa] to-white border border-cyan-200/90 hover:border-cyan-600",
+    iconBoxClass: "bg-cyan-100/80 border-cyan-200 text-cyan-800",
+    badgeClass: "text-cyan-800 border-cyan-200/60",
+    titleHoverClass: "group-hover:text-cyan-800",
+    footerClass: "border-cyan-100 text-cyan-800",
+  },
+  blue: {
+    cardClass:
+      "bg-gradient-to-br from-[#eef4fb] via-[#f5f8fc] to-white border border-blue-200/90 hover:border-blue-600",
+    iconBoxClass: "bg-blue-100/80 border-blue-200 text-blue-800",
+    badgeClass: "text-blue-800 border-blue-200/60",
+    titleHoverClass: "group-hover:text-blue-800",
+    footerClass: "border-blue-100 text-blue-800",
+  },
+  emerald: {
+    cardClass:
+      "bg-gradient-to-br from-[#ecf9f1] via-[#f4fbf7] to-white border border-emerald-200/90 hover:border-emerald-600",
+    iconBoxClass: "bg-emerald-100/80 border-emerald-200 text-emerald-800",
+    badgeClass: "text-emerald-800 border-emerald-200/60",
+    titleHoverClass: "group-hover:text-emerald-800",
+    footerClass: "border-emerald-100 text-emerald-800",
+  },
+};
+
+const DEPARTMENT_CATALOG = [
+  { category: "Công nghệ thông tin", shelf: "A1", Icon: Code2, theme: CARD_THEMES.teal },
+  { category: "Kỹ thuật điện, Điện tử & Tự động hóa", shelf: "A2", Icon: Cpu, theme: CARD_THEMES.amber },
+  { category: "Kỹ thuật cơ khí & Ô tô - Tàu thủy", shelf: "A3", Icon: Wrench, theme: CARD_THEMES.cyan },
+  { category: "Logistics & Quản lý chuỗi cung ứng", shelf: "B1", Icon: Boxes, theme: CARD_THEMES.blue },
+  { category: "Kinh tế vận tải & Khai thác vận tải", shelf: "B2", Icon: LineChart, theme: CARD_THEMES.amber },
+  { category: "Hàng hải & Khoa học hàng hải", shelf: "B3", Icon: Anchor, theme: CARD_THEMES.cyan },
+  { category: "Công trình giao thông & Xây dựng", shelf: "C1", Icon: Building2, theme: CARD_THEMES.teal },
+  { category: "Kinh tế xây dựng & Quản lý dự án", shelf: "C2", Icon: Briefcase, theme: CARD_THEMES.blue },
+  { category: "Kỹ thuật & Quản lý môi trường", shelf: "C3", Icon: Leaf, theme: CARD_THEMES.emerald },
+  { category: "Khoa học cơ bản & Tài liệu khác", shelf: "D1", Icon: FlaskConical, theme: CARD_THEMES.teal },
+  { category: "Ngoại ngữ & Kỹ năng xã hội", shelf: "D2", Icon: Languages, theme: CARD_THEMES.blue },
+  { category: "Lý luận chính trị & Pháp luật", shelf: "D3", Icon: Scale, theme: CARD_THEMES.amber },
+];
+
+const DEPARTMENT_META = Object.fromEntries(
+  DEPARTMENT_CATALOG.map((item, idx) => [item.category, { ...item, order: idx }]),
+);
+const FALLBACK_THEMES = Object.values(CARD_THEMES);
+
 const QUICK_KEYWORDS = [
   "Lập trình",
   "Kinh tế vi mô",
@@ -73,7 +149,7 @@ function matchCategoryGroup(bookCat = "", groupKey = "ALL") {
 export default function HomePage({
   onAddToCart,
   onRemoveFromCart,
-  onAddBatchToCart,
+  onAddBatchToCart: _onAddBatchToCart,
   onViewDetail,
   cartItems = [],
   borrowedBookIds = [],
@@ -94,6 +170,16 @@ export default function HomePage({
   const hasPreloadedBooks = Array.isArray(preloadedBooks);
   const [internalBooks, setInternalBooks] = useState(mockPCBooks);
   const [categoryStats, setCategoryStats] = useState(null);
+  const [catalogStats, setCatalogStats] = useState(() => {
+    const base = Array.isArray(preloadedBooks) && preloadedBooks.length > 0 ? preloadedBooks : mockPCBooks;
+    return {
+      totalTitles: base.length,
+      totalCopies: base.reduce(
+        (sum, b) => sum + (Number(b.totalQuantity ?? b.quantity ?? 1) || 0),
+        0,
+      ),
+    };
+  });
   const [internalLoading, setInternalLoading] = useState(!hasPreloadedBooks);
   const [internalError, setInternalError] = useState("");
   const [retryTick, setRetryTick] = useState(0);
@@ -147,6 +233,7 @@ export default function HomePage({
       typeof bookApi?.getFilterStats === "function"
         ? bookApi.getFilterStats().then((res) => ({
             items: Array.isArray(res?.categories) ? res.categories : [],
+            totalBooks: res?.totalBooks,
           }))
         : typeof bookApi?.getCategoryStats === "function"
           ? bookApi.getCategoryStats()
@@ -155,13 +242,15 @@ export default function HomePage({
     let cancelled = false;
     statsPromise
       .then((res) => {
-        if (
-          !cancelled &&
-          res &&
-          Array.isArray(res.items) &&
-          res.items.length > 0
-        ) {
+        if (cancelled || !res) return;
+        if (Array.isArray(res.items) && res.items.length > 0) {
           setCategoryStats(res);
+        }
+        if (Number.isFinite(Number(res.totalBooks)) && Number(res.totalBooks) > 0) {
+          setCatalogStats((prev) => ({
+            ...prev,
+            totalTitles: Number(res.totalBooks),
+          }));
         }
       })
       .catch(() => {});
@@ -169,6 +258,62 @@ export default function HomePage({
       cancelled = true;
     };
   }, []);
+
+  // Đồng bộ tổng số đầu sách & số bản sách giống bản PC
+  useEffect(() => {
+    let cancelled = false;
+    const sumCopies = (list) =>
+      list.reduce(
+        (sum, b) => sum + (Number(b.totalQuantity ?? b.quantity ?? 1) || 0),
+        0,
+      );
+
+    bookApi
+      .getBooks({ size: 50 })
+      .then((res) => {
+        if (
+          cancelled ||
+          !Array.isArray(res?.content) ||
+          res?.isFallback ||
+          res?.isOfflineFallback
+        ) {
+          return;
+        }
+        const totalTitles =
+          Number(res.totalElements ?? res.content.length) || res.content.length;
+        if (totalTitles <= res.content.length) {
+          setCatalogStats({
+            totalTitles,
+            totalCopies: sumCopies(res.content),
+          });
+        } else {
+          setCatalogStats((prev) => ({ ...prev, totalTitles }));
+          bookApi
+            .getBooks({ size: totalTitles })
+            .then((allRes) => {
+              if (
+                !cancelled &&
+                Array.isArray(allRes?.content) &&
+                !allRes?.isFallback &&
+                !allRes?.isOfflineFallback
+              ) {
+                setCatalogStats({
+                  totalTitles:
+                    Number(allRes.totalElements ?? allRes.content.length) ||
+                    totalTitles,
+                  totalCopies: sumCopies(allRes.content),
+                });
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [retryTick]);
 
   const categoryStatNames = useMemo(
     () =>
@@ -239,29 +384,34 @@ export default function HomePage({
     return () => clearInterval(timer);
   }, []);
 
-  const categories = useMemo(() => {
-    const baseItems =
+  const departments = useMemo(() => {
+    const rawItems =
       Array.isArray(categoryStats?.items) && categoryStats.items.length > 0
-        ? categoryStats.items
-        : DEFAULT_UTH_CATEGORIES.map((category) => ({ category }));
+        ? [...categoryStats.items].sort((a, b) => {
+            const orderA = DEPARTMENT_META[a.category]?.order ?? 999;
+            const orderB = DEPARTMENT_META[b.category]?.order ?? 999;
+            return orderA !== orderB
+              ? orderA - orderB
+              : String(a.category).localeCompare(String(b.category), "vi");
+          })
+        : DEPARTMENT_CATALOG.map((item) => ({
+            category: item.category,
+            count: undefined,
+          }));
 
-    return [
-      {
-        id: "ALL",
-        label: "Tất cả tài liệu",
-        count:
-          categoryStats?.totalCount ??
-          (books.length > 0 ? books.length : undefined),
-      },
-      ...baseItems
-        .filter((item) => item && item.category)
-        .map((item) => ({
-          id: item.category,
-          label: item.category,
-          ...(item.count !== undefined ? { count: item.count } : {}),
-        })),
-    ];
-  }, [categoryStats, books.length]);
+    return rawItems
+      .filter((item) => item && item.category)
+      .map((item, idx) => {
+        const meta = DEPARTMENT_META[item.category];
+        return {
+          category: item.category,
+          shelf: meta?.shelf || "UTH",
+          Icon: meta?.Icon || BookOpen,
+          theme: meta?.theme || FALLBACK_THEMES[idx % FALLBACK_THEMES.length],
+          count: item.count,
+        };
+      });
+  }, [categoryStats]);
 
   const newBooks = useMemo(
     () =>
@@ -290,49 +440,6 @@ export default function HomePage({
       .sort((a, b) => (b.borrowCount || 0) - (a.borrowCount || 0))
       .slice(0, 4);
   }, [recommendedBooks, books, effectiveRecommendCategory]);
-
-  const courseCombos = useMemo(() => {
-    const pickBooks = (cat) =>
-      books
-        .filter(
-          (b) =>
-            matchCategoryGroup(b.category, cat) &&
-            (b.availableQuantity ?? 1) > 0,
-        )
-        .slice(0, 3);
-    const defs = [
-      {
-        id: "combo-cntt",
-        title: "Combo CNTT & AI",
-        major: "Công nghệ thông tin",
-        accent: "from-teal-700 to-[#00474b]",
-        books: pickBooks("CÔNG NGHỆ THÔNG TIN"),
-      },
-      {
-        id: "combo-kinhte",
-        title: "Combo Kinh tế & Quản trị",
-        major: "Kinh tế vận tải",
-        accent: "from-amber-600 to-orange-700",
-        books: pickBooks("KINH TẾ"),
-      },
-      {
-        id: "combo-logistics",
-        title: "Combo Logistics & Vận tải",
-        major: "Chuỗi cung ứng UTH",
-        accent: "from-sky-700 to-indigo-800",
-        books: pickBooks("LOGISTICS & VẬN TẢI"),
-      },
-    ];
-    return defs.filter((c) => c.books.length > 0);
-  }, [books]);
-
-  const handleBorrowCombo = (combo) => {
-    if (onAddBatchToCart) {
-      onAddBatchToCart(combo.books, combo.title);
-      return;
-    }
-    combo.books.forEach((b) => handleAdd(b));
-  };
 
   const currentCampus =
     campuses.find((c) => c.id === heroCampus) || campuses[0];
@@ -468,42 +575,42 @@ export default function HomePage({
             </div>
 
             {/* 3 Cam kết tốc độ Pick & Go */}
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="flex items-center gap-2.5 bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl border border-white/15">
+            <div className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-2">
+              <div className="flex flex-col sm:flex-row items-center text-center sm:text-left gap-1.5 sm:gap-2.5 bg-white/10 backdrop-blur-md px-2 py-2.5 sm:px-3 sm:py-2 rounded-xl border border-white/15">
                 <div className="w-7 h-7 rounded-lg bg-emerald-400/20 text-emerald-300 flex items-center justify-center shrink-0">
                   <Zap className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
-                  <strong className="block text-[11px] font-bold text-white leading-tight truncate">
+                  <strong className="block text-[10.5px] sm:text-[11px] font-bold text-white leading-tight">
                     Nhận sách tại quầy
                   </strong>
-                  <span className="text-[10px] text-teal-200/80 block truncate">
+                  <span className="text-[9.5px] sm:text-[10px] text-teal-200/80 block mt-0.5 leading-tight">
                     Quy trình Pick &amp; Go
                   </span>
                 </div>
               </div>
-              <div className="flex items-center gap-2.5 bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl border border-white/15">
+              <div className="flex flex-col sm:flex-row items-center text-center sm:text-left gap-1.5 sm:gap-2.5 bg-white/10 backdrop-blur-md px-2 py-2.5 sm:px-3 sm:py-2 rounded-xl border border-white/15">
                 <div className="w-7 h-7 rounded-lg bg-teal-400/20 text-teal-200 flex items-center justify-center shrink-0">
                   <Clock className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
-                  <strong className="block text-[11px] font-bold text-white leading-tight truncate">
+                  <strong className="block text-[10.5px] sm:text-[11px] font-bold text-white leading-tight">
                     Thủ thư gom trước
                   </strong>
-                  <span className="text-[10px] text-teal-200/80 block truncate">
+                  <span className="text-[9.5px] sm:text-[10px] text-teal-200/80 block mt-0.5 leading-tight">
                     Sắp sẵn ra khay chờ
                   </span>
                 </div>
               </div>
-              <div className="flex items-center gap-2.5 bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl border border-white/15">
+              <div className="flex flex-col sm:flex-row items-center text-center sm:text-left gap-1.5 sm:gap-2.5 bg-white/10 backdrop-blur-md px-2 py-2.5 sm:px-3 sm:py-2 rounded-xl border border-white/15">
                 <div className="w-7 h-7 rounded-lg bg-cyan-400/20 text-cyan-200 flex items-center justify-center shrink-0">
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
-                  <strong className="block text-[11px] font-bold text-white leading-tight truncate">
+                  <strong className="block text-[10.5px] sm:text-[11px] font-bold text-white leading-tight">
                     Minh bạch hạn trả
                   </strong>
-                  <span className="text-[10px] text-teal-200/80 block truncate">
+                  <span className="text-[9.5px] sm:text-[10px] text-teal-200/80 block mt-0.5 leading-tight">
                     Gia hạn online 24/7
                   </span>
                 </div>
@@ -616,28 +723,30 @@ export default function HomePage({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 xs:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600">
             <div className="flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
               <span>
-                Tài liệu in:{" "}
-                <strong className="text-slate-900">
-                  {categoryStats?.totalCount
-                    ? `${categoryStats.totalCount.toLocaleString("vi-VN")}+`
-                    : "50.000+"}
+                Số đầu sách:{" "}
+                <strong className="text-slate-900 tabular-nums">
+                  {catalogStats.totalTitles.toLocaleString("vi-VN")}
                 </strong>
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <Laptop className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
               <span>
-                E-Book số: <strong className="text-slate-900">120.000+</strong>
+                Số bản sách:{" "}
+                <strong className="text-slate-900 tabular-nums">
+                  {catalogStats.totalCopies.toLocaleString("vi-VN")}
+                </strong>
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
               <span>
-                Phục vụ: <strong className="text-slate-900">3 Cơ sở UTH</strong>
+                Mạng lưới phục vụ:{" "}
+                <strong className="text-slate-900">3 Cơ sở UTH</strong>
               </span>
             </div>
           </div>
@@ -668,22 +777,36 @@ export default function HomePage({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 text-xs md:flex-wrap">
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => triggerCategoryOpen(cat.id)}
-                className="px-3.5 py-2 rounded-xl bg-white text-slate-700 border border-slate-200/90 hover:border-[#00666b] hover:text-[#00666b] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
-              >
-                <span>{cat.label}</span>
-                {cat.count !== undefined && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600">
-                    {cat.count}
-                  </span>
-                )}
-              </button>
-            ))}
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 items-stretch">
+            {departments.map((dept) => {
+              const DeptIcon = dept.Icon;
+              return (
+                <button
+                  key={dept.category}
+                  type="button"
+                  onClick={() => triggerCategoryOpen(dept.category)}
+                  className={`${dept.theme.cardClass} rounded-xl p-2.5 sm:p-3 flex items-center gap-2.5 text-left w-full h-full transition-all shadow-2xs active:scale-[0.98] cursor-pointer group`}
+                >
+                  <div
+                    className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border ${dept.theme.iconBoxClass} flex items-center justify-center shrink-0`}
+                  >
+                    <DeptIcon className="w-4 h-4 stroke-[2.2]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span
+                      className={`block text-[11.5px] sm:text-xs font-bold text-slate-900 leading-snug line-clamp-2 ${dept.theme.titleHoverClass}`}
+                    >
+                      {dept.category}
+                    </span>
+                    <span className="block text-[10px] font-semibold text-slate-500 mt-0.5 tabular-nums">
+                      {dept.count !== undefined
+                        ? `${dept.count.toLocaleString("vi-VN")} đầu sách`
+                        : `Kệ ${dept.shelf}`}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </section>
 
@@ -976,68 +1099,6 @@ export default function HomePage({
           </div>
         </section>
 
-        {/* COMBO GIÁO TRÌNH THEO HỌC PHẦN (MƯỢN TRỌN BỘ 1 CHẠM) */}
-        {courseCombos.length > 0 && (
-          <section
-            aria-label="Combo giáo trình theo học phần"
-            className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-sm space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm sm:text-base font-black text-slate-900 font-heading flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-amber-500" />
-                  <span>Combo Giáo Trình Học Phần UTH</span>
-                </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Thêm trọn bộ tài liệu trọng tâm vào giỏ chỉ với 1 chạm (tối đa
-                  20 cuốn BR01).
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {courseCombos.map((combo) => (
-                <div
-                  key={combo.id}
-                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full bg-gradient-to-r ${combo.accent}`}
-                      >
-                        {combo.major}
-                      </span>
-                      <span className="text-[10px] font-mono font-bold text-slate-500">
-                        {combo.books.length} cuốn
-                      </span>
-                    </div>
-                    <h3 className="text-xs sm:text-sm font-black text-slate-900">
-                      {combo.title}
-                    </h3>
-                    <ul className="space-y-1 text-[11px] text-slate-600">
-                      {combo.books.map((b) => (
-                        <li key={b.id} className="truncate">
-                          • {b.title}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleBorrowCombo(combo)}
-                    className="w-full py-2 px-3 rounded-xl bg-[#00666B] hover:bg-[#005256] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>Mượn trọn bộ</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* HỆ THỐNG 3 CƠ SỞ THƯ VIỆN UTH */}
         <section
           aria-label="Hệ thống 3 cơ sở thư viện UTH"
@@ -1120,62 +1181,8 @@ export default function HomePage({
           </div>
         </section>
 
-        {/* DẢI QUY TRÌNH PICK & GO 3 BƯỚC */}
-        <section
-          aria-label="Quy trình mượn sách Pick & Go"
-          className="bg-gradient-to-r from-[#00383b] via-[#004f54] to-[#00383b] rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-md border border-teal-800 space-y-4"
-        >
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300 block">
-              Đặc quyền sinh viên UTH
-            </span>
-            <h3 className="text-base sm:text-lg font-black font-heading text-white mt-0.5">
-              Mượn giáo trình tiện lợi với Pick &amp; Go
-            </h3>
-            <p className="text-[11px] text-teal-100/80 mt-1 leading-relaxed">
-              Thủ thư gom sẵn sách lên khay giữ chỗ trước khi bạn đến quầy. Tiết
-              kiệm tối đa thời gian trong giờ cao điểm học kỳ.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-white/10 backdrop-blur-sm p-3.5 rounded-2xl border border-white/10 space-y-1">
-              <div className="w-7 h-7 rounded-lg bg-teal-500/25 text-teal-200 flex items-center justify-center text-xs font-bold font-mono">
-                01
-              </div>
-              <strong className="block text-xs sm:text-sm font-bold text-white">
-                Thêm vào giỏ mượn
-              </strong>
-              <p className="text-[11px] text-teal-200/80 leading-normal">
-                Chọn tối đa 20 đầu sách trực tuyến mọi lúc.
-              </p>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-sm p-3.5 rounded-2xl border border-white/10 space-y-1">
-              <div className="w-7 h-7 rounded-lg bg-teal-500/25 text-teal-200 flex items-center justify-center text-xs font-bold font-mono">
-                02
-              </div>
-              <strong className="block text-xs sm:text-sm font-bold text-white">
-                Chọn lịch hẹn nhận
-              </strong>
-              <p className="text-[11px] text-teal-200/80 leading-normal">
-                Thủ thư gom sẵn ra khay tiếp nhận riêng.
-              </p>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-sm p-3.5 rounded-2xl border border-white/10 space-y-1">
-              <div className="w-7 h-7 rounded-lg bg-teal-500/25 text-teal-200 flex items-center justify-center text-xs font-bold font-mono">
-                03
-              </div>
-              <strong className="block text-xs sm:text-sm font-bold text-white">
-                Quét QR &amp; Nhận ngay
-              </strong>
-              <p className="text-[11px] text-teal-200/80 leading-normal">
-                Xác thực tức thì tại quầy tiếp nhận 3 cơ sở.
-              </p>
-            </div>
-          </div>
-        </section>
+        {/* HỆ SINH THÁI DỊCH VỤ HỌC THUẬT UTH */}
+        <AcademicServicesSection />
       </main>
 
       {toastMessage && (
