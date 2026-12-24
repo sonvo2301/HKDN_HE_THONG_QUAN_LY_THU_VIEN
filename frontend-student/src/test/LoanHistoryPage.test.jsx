@@ -137,6 +137,9 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
       expect(screen.getByText('Mạng máy tính UTH')).toBeInTheDocument();
     });
     expect(screen.getByText(/08\/12\/2026 · 14:35/i)).toBeInTheDocument();
+    expect(screen.getByText(/lượt \(100%\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Dư nợ phạt hiện tại')).toBeInTheDocument();
+    expect(screen.getByText('Cần nộp phạt (BR01)')).toBeInTheDocument();
     expect(
       screen.getByText(/Đang còn khoản phạt chưa thanh toán: 15\.000 VNĐ/i)
     ).toBeInTheDocument();

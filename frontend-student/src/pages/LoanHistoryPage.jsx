@@ -267,8 +267,10 @@ export default function LoanHistoryPage({
     const total = history.length;
     const onTime = history.filter((h) => h.status === 'ON_TIME').length;
     const late = history.filter((h) => h.status === 'LATE').length;
+    const completed = onTime + late;
+    const onTimeRate = completed > 0 ? Math.round((onTime / completed) * 100) : 100;
     const totalFine = history.reduce((sum, h) => sum + (h.fineAmount || 0), 0);
-    return { total, onTime, late, totalFine };
+    return { total, onTime, late, onTimeRate, totalFine };
   }, [history]);
 
   const filteredHistory = useMemo(() => {
@@ -384,7 +386,7 @@ export default function LoanHistoryPage({
         <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
           <span className="text-xs text-slate-500 font-medium block">Trả đúng hạn</span>
           <strong className="text-xl font-black text-emerald-600 tabular-nums mt-1 block">
-            {summary.onTime} <span className="text-xs font-normal text-slate-400">lượt</span>
+            {summary.onTime} <span className="text-xs font-normal text-slate-400">lượt ({summary.onTimeRate}%)</span>
           </strong>
         </div>
 
@@ -396,10 +398,21 @@ export default function LoanHistoryPage({
         </div>
 
         <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
-          <span className="text-xs text-slate-500 font-medium block">Tổng phạt đã nộp</span>
-          <strong className="text-xl font-black text-[#00666b] tabular-nums mt-1 block truncate">
-            {summary.totalFine.toLocaleString('vi-VN')} VNĐ
+          <span className="text-xs text-slate-500 font-medium block">Dư nợ phạt hiện tại</span>
+          <strong
+            className={`text-xl font-black tabular-nums mt-1 block truncate ${
+              unpaidFineTotal > 0 ? 'text-rose-600' : 'text-[#00666b]'
+            }`}
+          >
+            {unpaidFineTotal.toLocaleString('vi-VN')} đ
           </strong>
+          <span
+            className={`text-[10px] font-semibold block mt-0.5 ${
+              unpaidFineTotal > 0 ? 'text-rose-600' : 'text-emerald-700'
+            }`}
+          >
+            {unpaidFineTotal > 0 ? 'Cần nộp phạt (BR01)' : 'Đủ điều kiện BR01'}
+          </span>
         </div>
       </div>
 

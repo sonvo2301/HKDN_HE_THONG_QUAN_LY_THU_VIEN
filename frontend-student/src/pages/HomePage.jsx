@@ -141,12 +141,19 @@ export default function HomePage({
     };
   }, []);
 
-  // Kết nối API thống kê chuyên ngành UTH (12 chuyên ngành từ DB)
+  // Kết nối API thống kê chuyên ngành UTH (ưu tiên getFilterStats(), fallback getCategoryStats())
   useEffect(() => {
-    if (typeof bookApi?.getCategoryStats !== "function") return;
+    const statsPromise =
+      typeof bookApi?.getFilterStats === "function"
+        ? bookApi.getFilterStats().then((res) => ({
+            items: Array.isArray(res?.categories) ? res.categories : [],
+          }))
+        : typeof bookApi?.getCategoryStats === "function"
+          ? bookApi.getCategoryStats()
+          : null;
+    if (!statsPromise) return undefined;
     let cancelled = false;
-    bookApi
-      .getCategoryStats()
+    statsPromise
       .then((res) => {
         if (
           !cancelled &&

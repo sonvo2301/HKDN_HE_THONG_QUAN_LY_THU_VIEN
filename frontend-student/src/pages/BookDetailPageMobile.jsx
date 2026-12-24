@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import BookCard from "../components/common/BookCard";
 import { bookApi } from "../services/bookApi";
+import { MAX_BOOKS_PER_STUDENT } from "../services/borrowApi";
 import { getBookCampusQty, getCampusInfo } from "../utils/campusStock";
 
 /**
@@ -245,10 +246,10 @@ export default function BookDetailPage({
     if (
       !isInCart &&
       activeLoansCount > 0 &&
-      activeLoansCount + cartCount >= 20
+      activeLoansCount + cartCount >= MAX_BOOKS_PER_STUDENT
     ) {
       showToast(
-        `Lưu ý hạn mức 20 cuốn (BR01): bạn đang giữ ${activeLoansCount} cuốn và giỏ hiện có ${cartCount} cuốn.`,
+        `Lưu ý hạn mức ${MAX_BOOKS_PER_STUDENT} cuốn (BR01): bạn đang giữ ${activeLoansCount} cuốn và giỏ hiện có ${cartCount} cuốn.`,
       );
     }
     if (onAddToCart) {
@@ -416,7 +417,7 @@ export default function BookDetailPage({
         <aside
           role="status"
           aria-live="polite"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] select-none max-w-xs w-full px-4"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[110] select-none max-w-xs w-full px-4"
         >
           <div className="rounded-2xl bg-slate-900/95 text-white p-3 shadow-xl border border-slate-700/80 backdrop-blur-md flex items-center gap-2.5 text-xs">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />

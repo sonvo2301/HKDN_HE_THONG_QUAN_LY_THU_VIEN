@@ -79,6 +79,8 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
     expect(
       screen.getByText('Lập trình Python từ cơ bản đến nâng cao')
     ).toBeInTheDocument();
+    expect(screen.getByText(/Đặt lịch trong vòng 7 ngày tới/i)).toBeInTheDocument();
+    expect(screen.queryByText(/45 ngày tới/i)).not.toBeInTheDocument();
   });
 
   it('locks return schedule max date to earliest dueDate under BR06', () => {
