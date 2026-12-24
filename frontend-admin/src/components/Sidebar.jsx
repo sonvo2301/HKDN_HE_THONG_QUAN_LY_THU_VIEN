@@ -17,9 +17,9 @@ import {
 const navItems = [
   { to: '/dashboard', label: 'Tổng quan', icon: LayoutDashboard },
   { to: '/inventory', label: 'Kho sách', icon: Boxes },
-  { to: '/orders', label: 'Luồng đơn mượn', icon: ClipboardList },
-  { to: '/returns', label: 'Luồng đơn trả', icon: RotateCcw },
-  { to: '/desk-renewal', label: 'Gia hạn tại quầy', icon: CalendarClock },
+  { to: '/orders', label: 'Đơn mượn', icon: ClipboardList },
+  { to: '/returns', label: 'Đơn trả', icon: RotateCcw },
+  { to: '/desk-renewal', label: 'Gia hạn', icon: CalendarClock },
   { to: '/scan-station', label: 'Trạm quét QR', icon: QrCode },
   { to: '/fines', label: 'Tiền phạt', icon: ReceiptText },
   { to: '/users', label: 'Người dùng', icon: Users, adminOnly: true },

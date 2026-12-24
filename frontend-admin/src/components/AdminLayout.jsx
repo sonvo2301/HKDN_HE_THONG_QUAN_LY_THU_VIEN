@@ -20,9 +20,9 @@ import {
 const pageTitles = {
   '/dashboard': 'Tổng quan thư viện',
   '/inventory': 'Quản lý kho sách',
-  '/orders': 'Quản lý đơn mượn',
-  '/returns': 'Quản lý đơn trả',
-  '/desk-renewal': 'Gia hạn trực tiếp tại quầy',
+  '/orders': 'Đơn mượn',
+  '/returns': 'Đơn trả',
+  '/desk-renewal': 'Gia hạn',
   '/scan-station': 'Trạm quét tại quầy',
   '/fines': 'Quản lý tiền phạt',
   '/users': 'Quản lý người dùng',
@@ -61,12 +61,6 @@ export default function AdminLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const title = pageTitles[location.pathname] ?? 'Quản trị thư viện'
-  const currentDate = new Intl.DateTimeFormat('vi-VN', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date())
 
   function showGlobalScanToast(text) {
     setScanToast(text)
@@ -197,7 +191,7 @@ export default function AdminLayout() {
         <header className="topbar">
           <div className="topbar__title">
             <button className="icon-button menu-button" aria-label="Mở menu" onClick={() => setSidebarOpen(true)}><Menu size={21} /></button>
-            <div><h1>{title}</h1><p>{currentDate}</p></div>
+            <div><h1>{title}</h1></div>
           </div>
           <div className="topbar__actions">
             <button

@@ -108,12 +108,21 @@ export default function FineTrackingPage() {
           studentEmail: f.user?.email || f.studentEmail || '',
           orderCode: f.returnTicket?.ticketCode || f.orderCode || '',
           bookTitle: f.borrowDetail?.book?.title || f.bookTitle || 'Phiếu trả sách',
+          bookCode:
+            f.bookCode ||
+            f.documentCode ||
+            f.borrowDetail?.book?.documentCode ||
+            f.borrowDetail?.bookCopy?.copyCode ||
+            f.returnTicket?.ticketCode ||
+            f.orderCode ||
+            '',
           overdueDays: f.overdueDays ?? 0,
           lateFee: Number(f.lateFee ?? 0),
           damageFee: Number(f.damageFee ?? 0),
           totalAmount: Number(f.totalAmount ?? 0),
           status: f.status,
           statusLabel: f.status === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán',
+          createdAt: f.createdAt ? String(f.createdAt).slice(0, 10) : '',
           paymentDate: f.paymentDate || null,
           paymentMethod: f.paymentMethod || null,
           note: f.note || ''
@@ -301,18 +310,18 @@ export default function FineTrackingPage() {
               Không tìm thấy biên lai nợ phạt nào phù hợp.
             </div>
           ) : (
-            <table>
+            <table className="fit-table">
               <thead>
                 <tr>
-                  <th>MÃ BIÊN LAI</th>
-                  <th>SINH VIÊN</th>
-                  <th>TÀI LIỆU QUÁ HẠN</th>
-                  <th style={{ textAlign: 'center' }}>SỐ NGÀY TRỄ</th>
-                  <th style={{ textAlign: 'right' }}>PHÍ TRỄ HẠN</th>
-                  <th style={{ textAlign: 'right' }}>PHỤ THU</th>
-                  <th style={{ textAlign: 'right' }}>TỔNG TIỀN</th>
-                  <th>TRẠNG THÁI</th>
-                  <th style={{ textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '13%' }}>MÃ BIÊN LAI</th>
+                  <th style={{ width: '14%' }}>SINH VIÊN</th>
+                  <th style={{ width: '17%' }}>TÀI LIỆU QUÁ HẠN</th>
+                  <th style={{ width: '8%', textAlign: 'center' }}>SỐ NGÀY TRỄ</th>
+                  <th style={{ width: '9%', textAlign: 'right' }}>PHÍ TRỄ HẠN</th>
+                  <th style={{ width: '9%', textAlign: 'right' }}>PHỤ THU</th>
+                  <th style={{ width: '10%', textAlign: 'right' }}>TỔNG TIỀN</th>
+                  <th style={{ width: '10%' }}>TRẠNG THÁI</th>
+                  <th style={{ width: '10%', textAlign: 'right' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
@@ -324,7 +333,9 @@ export default function FineTrackingPage() {
                         <strong style={{ color: '#2563eb', fontFamily: 'monospace' }}>
                           {fine.fineCode}
                         </strong>
-                        <div style={{ fontSize: '10px', color: '#98a2b3' }}>Đơn: {fine.orderCode}</div>
+                        {fine.orderCode && (
+                          <div style={{ fontSize: '10px', color: '#98a2b3' }}>Đơn: {fine.orderCode}</div>
+                        )}
                       </td>
                       <td>
                         <strong>{fine.studentName}</strong>
@@ -333,10 +344,12 @@ export default function FineTrackingPage() {
                         </div>
                       </td>
                       <td>
-                        <div style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={fine.bookTitle}>
+                        <div style={{ fontSize: '12px', color: '#334155' }} title={fine.bookTitle}>
                           {fine.bookTitle}
                         </div>
-                        <div style={{ fontSize: '10px', color: '#98a2b3' }}>Mã: {fine.bookCode}</div>
+                        <div style={{ fontSize: '10px', color: '#98a2b3', fontFamily: 'monospace' }}>
+                          Mã: {fine.bookCode || '—'}
+                        </div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <span
@@ -393,25 +406,26 @@ export default function FineTrackingPage() {
                             type="button"
                             className="button button--primary"
                             style={{
-                              padding: '5px 10px',
-                              fontSize: '11px',
+                              padding: '5px 7px',
+                              fontSize: '10.5px',
                               background: '#16a34a',
-                              borderColor: '#16a34a'
+                              borderColor: '#16a34a',
+                              whiteSpace: 'nowrap'
                             }}
                             onClick={() => handleOpenCollectModal(fine)}
                           >
-                            <Banknote size={13} /> Thu phạt
+                            <Banknote size={12} /> Thu phạt
                           </button>
                         ) : (
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '4px' }}>
                             <button
                               type="button"
                               className="button button--secondary"
-                              style={{ padding: '5px 8px', fontSize: '11px' }}
+                              style={{ padding: '5px 7px', fontSize: '10.5px', whiteSpace: 'nowrap' }}
                               title="Xem và in biên lai thu phạt"
                               onClick={() => setSelectedReceipt(fine)}
                             >
-                              <Printer size={13} /> In biên lai
+                              <Printer size={12} /> In biên lai
                             </button>
                           </div>
                         )}
@@ -687,9 +701,11 @@ export default function FineTrackingPage() {
                 <span style={{ color: '#64748b' }}>Mã số sinh viên (MSSV):</span>
                 <strong style={{ color: '#0f172a' }}>{selectedReceipt.studentId}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ color: '#64748b' }}>Tài liệu liên quan:</span>
-                <span style={{ color: '#1e293b', fontWeight: 500 }}>{selectedReceipt.bookTitle}</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
+                <span style={{ color: '#64748b', flexShrink: 0 }}>Tài liệu liên quan:</span>
+                <strong style={{ color: '#1e293b', fontFamily: 'monospace', textAlign: 'right' }}>
+                  {selectedReceipt.bookCode || selectedReceipt.orderCode || '—'}
+                </strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                 <span style={{ color: '#64748b' }}>Phí trễ hạn ({selectedReceipt.overdueDays || 0} ngày):</span>
