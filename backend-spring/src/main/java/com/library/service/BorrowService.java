@@ -649,6 +649,9 @@ public class BorrowService {
                     item.put("pickupCampus", pickupCampus);
                     item.put("campus", CampusCode.getFullAddress(pickupCampus));
                     item.put("bookId", bd.getBook().getId());
+                    item.put("documentCode", bd.getBook().getDocumentCode());
+                    item.put("category", bd.getBook().getCategory());
+                    item.put("shelfLocation", bd.getBook().getShelfLocation() != null ? bd.getBook().getShelfLocation().name() : null);
                     item.put("bookCopyId", bd.getBookCopyId());
                     item.put("copyCode", bd.getCopyCode());
                     item.put("copyNumber", bd.getCopyNumber());

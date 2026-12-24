@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { getStoredStudentProfile } from '../../utils/studentSession';
+import { getCampusInfo } from '../../utils/campusStock';
 
 /**
  * ReturnQrModal - Modal đa năng hiển thị mã QR cho cả 2 luồng:
@@ -256,7 +257,7 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
           </div>
 
           <div>
-            <p className="text-sm font-bold text-slate-900">{current.campus}</p>
+            <p className="text-sm font-bold text-slate-900">{getCampusInfo(current.campus).name}</p>
           </div>
 
           <button
@@ -411,7 +412,7 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
                 <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: ui.themeColor }} />
                 <div>
                   <span className="text-slate-500 block text-[10px]">Cơ sở tiếp nhận:</span>
-                  <strong className="text-slate-800 font-bold block">{current.campus}</strong>
+                  <strong className="text-slate-800 font-bold block">{getCampusInfo(current.campus).name}</strong>
                 </div>
               </div>
 

@@ -259,7 +259,21 @@ export function mapLoanFromApi(raw) {
       : 0;
   const totalDurationDays = 45 + renewCount * 7;
   const elapsedDays = Math.max(0, totalDurationDays - Math.max(0, daysLeft));
-  const code = raw.documentCode || raw.code || `UTH-BK-${raw.bookId || id}`;
+  const stripCopySuffix = (val) =>
+    val ? String(val).trim().replace(/-BC\d+$/i, '') : '';
+  const normalizeShelfCode = (val) => {
+    if (!val) return '—';
+    const str = String(val).trim();
+    const match = str.match(/\b([A-D]\d)\b/i);
+    if (match) return match[1].toUpperCase();
+    if (/^[A-Z]\d+$/i.test(str)) return str.toUpperCase();
+    return '—';
+  };
+  const code =
+    stripCopySuffix(raw.documentCode) ||
+    stripCopySuffix(raw.code) ||
+    stripCopySuffix(raw.copyCode) ||
+    `UTH-BK-${raw.bookId || id}`;
   const actualReturnIso = raw.actualReturnDate ? String(raw.actualReturnDate).slice(0, 10) : null;
   const campusCode = normalizeCampusCode(raw.pickupCampus || raw.campusCode || raw.campus) || 'CS1';
   const campusInfo = getCampusInfo(campusCode);
@@ -305,10 +319,10 @@ export function mapLoanFromApi(raw) {
     blockedByOverdue: Boolean(raw.blockedByOverdue),
     campusCode,
     campus: campusInfo.fullName,
-    shelfLocation: raw.shelfLocation || `Khu Giáo trình · ${campusInfo.name}`,
-    callNumber: raw.callNumber || `UTH ${code}`,
+    shelfLocation: normalizeShelfCode(raw.shelfLocation),
+    callNumber: raw.callNumber || code,
     coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
-    copyBarcode: raw.copyBarcode || `UTH-BC-${id}`,
+    copyBarcode: raw.copyCode || raw.copyBarcode || `UTH-BC-${id}`,
     librarian: raw.librarian || 'Thủ thư trực quầy UTH',
     canRenew:
       status === 'RETURNED' || status === 'LOST' || raw.blockedByOverdue

@@ -9,7 +9,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -31,8 +30,8 @@ public class EmailService {
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
     private static final String DEFAULT_FROM_EMAIL = "thuvien@ut.edu.vn";
     private static final String QR_CID = "qrCodeImage";
-    private static final Pattern INLINE_PNG_DATA_URI =
-            Pattern.compile("src=\"data:image/png;base64,([A-Za-z0-9+/=\\r\\n]+)\"");
+    private static final Pattern INLINE_PNG_DATA_URI = Pattern
+            .compile("src=\"data:image/png;base64,([A-Za-z0-9+/=\\r\\n]+)\"");
 
     private final JavaMailSender mailSender;
     private final EmailTemplateHelper emailTemplateHelper;
@@ -77,7 +76,8 @@ public class EmailService {
             helper.setTo(to.trim());
             helper.setSubject(subject);
 
-            // Chuyen data:image/png;base64 thanh dinh kem inline CID de Gmail/Outlook hien thi anh QR
+            // Chuyen data:image/png;base64 thanh dinh kem inline CID de Gmail/Outlook hien
+            // thi anh QR
             String processedHtml = htmlContent;
             byte[] inlineQrBytes = null;
             if (htmlContent != null) {
@@ -141,13 +141,15 @@ public class EmailService {
                     <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Nếu bạn không thực hiện đăng ký này, vui lòng bỏ qua email.</p>
                   </div>
                 </div>
-                """.formatted(safeName, safeId, safeUrl, safeUrl);
+                """
+                .formatted(safeName, safeId, safeUrl, safeUrl);
 
         sendHtmlEmailSync(toEmail, subject, html);
     }
 
     private String escapeHtml(String input) {
-        if (input == null) return "";
+        if (input == null)
+            return "";
         return input.replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
@@ -175,25 +177,27 @@ public class EmailService {
     }
 
     /*
-     * Gửi email thử nghiệm theo loại mẫu (ORDER_READY, DUE_REMINDER, OVERDUE, RETURN_CONFIRMATION).
+     * Gửi email thử nghiệm theo loại mẫu (ORDER_READY, DUE_REMINDER, OVERDUE,
+     * RETURN_CONFIRMATION).
      */
     public void sendTestEmailSync(String toEmail, String type, String qrDataUri) {
         String normalizedType = (type != null && !type.isBlank()) ? type.trim().toUpperCase() : "ORDER_READY";
         List<EmailTemplateHelper.BookItem> sampleBooks = List.of(
-                new EmailTemplateHelper.BookItem("Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật", "IT-001", 1)
-        );
+                new EmailTemplateHelper.BookItem("Giáo Trình Cấu Trúc Dữ Liệu & Giải Thuật", "IT-001", 1));
         String today = LocalDate.now().toString();
         switch (normalizedType) {
             case "DUE_REMINDER" -> {
                 String subject = "[TEST] Nhắc nhở: Sắp đến hạn trả sách đơn #1001 - Thư viện UTH";
                 String html = emailTemplateHelper.buildDueReminderHtml(
-                        "Sinh viên UTH (Test)", "sv2026", 1001L, LocalDate.now().plusDays(1).toString(), 1, sampleBooks);
+                        "Sinh viên UTH (Test)", "sv2026", 1001L, LocalDate.now().plusDays(1).toString(), 1,
+                        sampleBooks);
                 sendHtmlEmailSync(toEmail, subject, html);
             }
             case "OVERDUE" -> {
                 String subject = "[TEST] CẢNH BÁO QUÁ HẠN: Vui lòng hoàn trả sách đơn #1001 - Thư viện UTH";
                 String html = emailTemplateHelper.buildOverdueReminderHtml(
-                        "Sinh viên UTH (Test)", "sv2026", 1001L, LocalDate.now().minusDays(2).toString(), 2, 10000L, sampleBooks);
+                        "Sinh viên UTH (Test)", "sv2026", 1001L, LocalDate.now().minusDays(2).toString(), 2, 10000L,
+                        sampleBooks);
                 sendHtmlEmailSync(toEmail, subject, html);
             }
             case "RETURN_CONFIRMATION" -> {
@@ -205,14 +209,16 @@ public class EmailService {
             default -> {
                 String subject = "[TEST] Đơn mượn sách #1001 đã sẵn sàng nhận tại quầy - Thư viện UTH";
                 String html = emailTemplateHelper.buildOrderReadyNoticeHtml(
-                        "Sinh viên UTH (Test)", "sv2026", 1001L, today + " (giữ sách tối đa 48 giờ)", sampleBooks, qrDataUri);
+                        "Sinh viên UTH (Test)", "sv2026", 1001L, today + " (giữ sách tối đa 48 giờ)", sampleBooks,
+                        qrDataUri);
                 sendHtmlEmailSync(toEmail, subject, html);
             }
         }
     }
 
     /*
-     * Gửi mail thông báo đơn mượn sách đã được thủ thư soạn sẵn sàng để sinh viên đến nhận.
+     * Gửi mail thông báo đơn mượn sách đã được thủ thư soạn sẵn sàng để sinh viên
+     * đến nhận.
      */
     @Async
     public void sendOrderReadyNotice(
