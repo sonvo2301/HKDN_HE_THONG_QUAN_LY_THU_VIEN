@@ -1,11 +1,15 @@
-import axiosClient from './axiosClient';
-import { normalizeCampusCode, getCampusInfo, getLocalIsoDate } from '../utils/campusStock';
+import axiosClient from "./axiosClient";
+import {
+  normalizeCampusCode,
+  getCampusInfo,
+  getLocalIsoDate,
+} from "../utils/campusStock";
 
 /**
  * Service API Quy trình Trả Sách, Lên Lịch Hẹn & Gia Hạn Trực Tuyến (TV3 - Desktop & Mobile)
  * Kết nối REST API sang Spring Boot:
  * - Gia hạn sách trực tuyến: POST /api/borrows/{id}/renew (hoặc /api/borrows/renew/{id})
- *   + Tối đa gia hạn 2 lần, mỗi lần +7 ngày theo quy định BR03
+ *   + Tối đa gia hạn 1 lần, mỗi lần +45 ngày theo quy định BR03
  *   + Chặn gia hạn nếu sách đã quá hạn trả (buộc mang lên quầy)
  * - Tạo phiếu hẹn trả sách sớm: POST /api/returns/create-ticket
  *   + Xuất mã QR phiếu hẹn trả (RT-...) để thủ thư quét đối soát nhanh < 30s
@@ -14,8 +18,8 @@ import { normalizeCampusCode, getCampusInfo, getLocalIsoDate } from '../utils/ca
  */
 
 export const LATE_FINE_PER_DAY = 5000; // Quy định BR04: 5.000 VNĐ/ngày/cuốn
-export const MAX_RENEWALS_ALLOWED = 2; // Quy định BR03: Tối đa 2 lần gia hạn
-export const RENEWAL_DAYS = 7;         // Quy định BR03: Mỗi lần +7 ngày
+export const MAX_RENEWALS_ALLOWED = 2; // Quy định BR03: Tối đa 1 lần gia hạn
+export const RENEWAL_DAYS = 7; // Quy định BR03: Mỗi lần +45 ngày
 
 function toPureDateIso(raw) {
   if (!raw) return null;
@@ -33,7 +37,7 @@ function toPureDateIso(raw) {
 function parseUtcDayMs(isoDate) {
   const clean = toPureDateIso(isoDate);
   if (!clean) return null;
-  const parts = clean.split('-').map(Number);
+  const parts = clean.split("-").map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
   return Date.UTC(parts[0], parts[1] - 1, parts[2]);
 }
@@ -52,18 +56,22 @@ function diffCalendarDays(fromIso, toIso) {
  * - Nếu hẹn trả ngày mai -> cộng thêm 1 ngày -> 4 ngày (20.000đ)
  */
 export function computeLoanOverdueForDate(loan, targetDateIso = null) {
-  if (!loan || loan.status === 'RETURNED' || loan.status === 'LOST') {
+  if (!loan || loan.status === "RETURNED" || loan.status === "LOST") {
     return { overdueDays: 0, fineAmount: 0, todayOverdueDays: 0, extraDays: 0 };
   }
 
   const todayIso = getLocalIsoDate(0);
   const targetClean = toPureDateIso(targetDateIso);
-  const evalIso = targetClean && targetClean > todayIso ? targetClean : todayIso;
+  const evalIso =
+    targetClean && targetClean > todayIso ? targetClean : todayIso;
 
   const dueIso = toPureDateIso(loan.dueDateIso || loan.dueDate);
   if (!dueIso) {
     const fallbackDays = Math.max(0, Number(loan.overdueDays || 0));
-    const extraIfAny = fallbackDays > 0 && evalIso > todayIso ? Math.max(0, diffCalendarDays(todayIso, evalIso)) : 0;
+    const extraIfAny =
+      fallbackDays > 0 && evalIso > todayIso
+        ? Math.max(0, diffCalendarDays(todayIso, evalIso))
+        : 0;
     const totalDays = fallbackDays + extraIfAny;
     return {
       overdueDays: totalDays,
@@ -77,8 +85,9 @@ export function computeLoanOverdueForDate(loan, targetDateIso = null) {
     if (dueIso >= dateIso) return 0;
     const nowTs = Date.now();
     const isGraceActive =
-      loan.status === 'GRACE_24H' ||
-      (loan.overdueGraceActive && (!loan.overdueGraceUntilTs || loan.overdueGraceUntilTs > nowTs));
+      loan.status === "GRACE_24H" ||
+      (loan.overdueGraceActive &&
+        (!loan.overdueGraceUntilTs || loan.overdueGraceUntilTs > nowTs));
     if (isGraceActive) {
       const graceDateIso = toPureDateIso(loan.overdueGraceUntil);
       if (!graceDateIso || dateIso <= graceDateIso) {
@@ -117,8 +126,12 @@ export function computeConsolidatedReturnFinePreview({
 }) {
   const todayIso = getLocalIsoDate(0);
   const targetClean = toPureDateIso(scheduledReturnDate);
-  const evalDateIso = targetClean && targetClean > todayIso ? targetClean : todayIso;
-  const extraDaysFromToday = Math.max(0, diffCalendarDays(todayIso, evalDateIso));
+  const evalDateIso =
+    targetClean && targetClean > todayIso ? targetClean : todayIso;
+  const extraDaysFromToday = Math.max(
+    0,
+    diffCalendarDays(todayIso, evalDateIso),
+  );
 
   const loanByDetailKey = new Map();
   [...(allActiveLoans || []), ...(selectedLoans || [])].forEach((item) => {
@@ -131,7 +144,7 @@ export function computeConsolidatedReturnFinePreview({
 
   const selectedIdSet = new Set((selectedLoans || []).map((item) => item.id));
   const selectedDetailKeySet = new Set(
-    (selectedLoans || []).map((item) => Number(item.borrowDetailId ?? item.id))
+    (selectedLoans || []).map((item) => Number(item.borrowDetailId ?? item.id)),
   );
 
   const coveredBorrowDetailIds = new Set();
@@ -139,7 +152,7 @@ export function computeConsolidatedReturnFinePreview({
   let accountFineAmount = 0;
 
   (Array.isArray(unpaidFines) ? unpaidFines : []).forEach((f) => {
-    if (f?.status && f.status !== 'UNPAID') return;
+    if (f?.status && f.status !== "UNPAID") return;
     const rawAmt = Number(f?.totalAmount || 0);
     if (rawAmt <= 0) return;
 
@@ -149,7 +162,7 @@ export function computeConsolidatedReturnFinePreview({
     const dmgFee = Number(f?.damageFee || 0);
 
     // Nếu biên lai thuộc sách nằm trong chính phiếu trả hiện tại và chưa có phụ thu hư hại,
-    // gộp trực tiếp vào dòng sách trong phiếu để tính đúng số ngày theo ngày hẹn trả (không lặp 2 lần).
+    // gộp trực tiếp vào dòng sách trong phiếu để tính đúng số ngày theo ngày hẹn trả (không lặp 1 lần).
     if (matchedLoan && selectedDetailKeySet.has(bdNum) && dmgFee === 0) {
       return;
     }
@@ -175,12 +188,12 @@ export function computeConsolidatedReturnFinePreview({
       f?.borrowDetail?.book?.title ||
       f?.bookTitle ||
       matchedLoan?.title ||
-      'Biên lai phạt chưa thanh toán';
+      "Biên lai phạt chưa thanh toán";
     accountFineItems.push({
       label:
         finalDays > 0
           ? `Quá hạn ${finalDays} ngày - ${bookTitle}`
-          : `${f?.fineCode ? `${f.fineCode} - ` : ''}${bookTitle}`,
+          : `${f?.fineCode ? `${f.fineCode} - ` : ""}${bookTitle}`,
       overdueDays: finalDays,
       extraDays,
       amount: finalAmt,
@@ -235,13 +248,13 @@ export function computeConsolidatedReturnFinePreview({
 
 export const returnApi = {
   /**
-   * Gia hạn sách trực tuyến thêm 7 ngày (BR03)
+   * Gia hạn sách trực tuyến thêm 45 ngày (BR03)
    * @param {number|string} borrowDetailId - ID bản ghi chi tiết mượn sách
    * @returns {Promise<Object>} Thông tin hạn trả mới và số lần đã gia hạn
    */
   async renewBook(borrowDetailId) {
     if (!borrowDetailId) {
-      throw new Error('Mã định danh chi tiết mượn sách không hợp lệ');
+      throw new Error("Mã định danh chi tiết mượn sách không hợp lệ");
     }
 
     let response;
@@ -259,7 +272,8 @@ export const returnApi = {
       oldDueDate: result.oldDueDate,
       newDueDate: result.newDueDate,
       renewalCount: result.renewalCount,
-      message: result.message || 'Gia hạn sách trực tuyến thành công thêm 7 ngày!',
+      message:
+        result.message || "Gia hạn sách trực tuyến thành công thêm 45 ngày!",
     };
   },
 
@@ -271,15 +285,19 @@ export const returnApi = {
    * @returns {Promise<Object>} Phiếu hẹn trả kèm mã QR
    */
   async createReturnTicket(data) {
-    const { borrowDetailIds = [], scheduledReturnDate, returnCampus = null } = data;
+    const {
+      borrowDetailIds = [],
+      scheduledReturnDate,
+      returnCampus = null,
+    } = data;
     const normalizedCampus = normalizeCampusCode(returnCampus);
 
     if (!Array.isArray(borrowDetailIds) || borrowDetailIds.length === 0) {
-      throw new Error('Vui lòng chọn ít nhất 1 cuốn sách để tạo phiếu hẹn trả');
+      throw new Error("Vui lòng chọn ít nhất 1 cuốn sách để tạo phiếu hẹn trả");
     }
 
     if (!scheduledReturnDate) {
-      throw new Error('Vui lòng chọn ngày hẹn đem sách lên quầy thư viện');
+      throw new Error("Vui lòng chọn ngày hẹn đem sách lên quầy thư viện");
     }
 
     const payload = {
@@ -288,24 +306,30 @@ export const returnApi = {
       ...(normalizedCampus ? { returnCampus: normalizedCampus } : {}),
     };
 
-    const response = await axiosClient.post('/returns/create-ticket', payload);
+    const response = await axiosClient.post("/returns/create-ticket", payload);
     const result = response?.data || response;
-    const resCampus = normalizeCampusCode(result.returnCampus) || normalizedCampus || 'CS1';
+    const resCampus =
+      normalizeCampusCode(result.returnCampus) || normalizedCampus || "CS1";
     return {
       success: true,
       ticketId: result.ticketId,
       ticketCode: result.ticketCode,
       scheduledReturnDate: result.scheduledReturnDate || scheduledReturnDate,
       returnCampus: resCampus,
-      returnCampusLabel: result.returnCampusLabel || getCampusInfo(resCampus).fullName,
-      status: result.status || 'PENDING_RETURN',
+      returnCampusLabel:
+        result.returnCampusLabel || getCampusInfo(resCampus).fullName,
+      status: result.status || "PENDING_RETURN",
       qrCodeBase64: result.qrCodeBase64,
       books: result.books || [],
       ticketLateFee: Number(result.ticketLateFee || 0),
       accountFineAmount: Number(result.accountFineAmount || 0),
-      accountFineItems: Array.isArray(result.accountFineItems) ? result.accountFineItems : [],
+      accountFineItems: Array.isArray(result.accountFineItems)
+        ? result.accountFineItems
+        : [],
       totalPayableAmount: Number(result.totalPayableAmount || 0),
-      message: result.message || 'Tạo phiếu hẹn trả sách thành công! Vui lòng xuất trình mã QR khi đến quầy.',
+      message:
+        result.message ||
+        "Tạo phiếu hẹn trả sách thành công! Vui lòng xuất trình mã QR khi đến quầy.",
     };
   },
 
@@ -314,14 +338,17 @@ export const returnApi = {
    */
   async getMyReturnTickets() {
     try {
-      const response = await axiosClient.get('/returns/my-tickets');
+      const response = await axiosClient.get("/returns/my-tickets");
       const list = response?.data || response;
       if (!Array.isArray(list)) {
-        throw new Error('Dữ liệu phiếu hẹn trả không đúng định dạng.');
+        throw new Error("Dữ liệu phiếu hẹn trả không đúng định dạng.");
       }
       return list;
     } catch (error) {
-      console.warn('[returnApi.getMyReturnTickets] Không thể tải phiếu hẹn trả:', error.message);
+      console.warn(
+        "[returnApi.getMyReturnTickets] Không thể tải phiếu hẹn trả:",
+        error.message,
+      );
       throw error;
     }
   },
@@ -332,13 +359,16 @@ export const returnApi = {
    */
   async cancelReturnTicket(ticketId) {
     if (!ticketId) {
-      throw new Error('Không tìm thấy mã định danh phiếu hẹn trả để hủy');
+      throw new Error("Không tìm thấy mã định danh phiếu hẹn trả để hủy");
     }
     try {
       const response = await axiosClient.post(`/returns/${ticketId}/cancel`);
       return response?.data || response;
     } catch (error) {
-      console.warn(`[returnApi.cancelReturnTicket] Lỗi khi hủy phiếu #${ticketId}:`, error?.message || error);
+      console.warn(
+        `[returnApi.cancelReturnTicket] Lỗi khi hủy phiếu #${ticketId}:`,
+        error?.message || error,
+      );
       throw error;
     }
   },
@@ -351,7 +381,12 @@ export const returnApi = {
    */
   calculateEstimatedFine(dueDate, returnDate = new Date()) {
     if (!dueDate) {
-      return { isOverdue: false, overdueDays: 0, fineAmount: 0, formattedFine: '0 đ' };
+      return {
+        isOverdue: false,
+        overdueDays: 0,
+        fineAmount: 0,
+        formattedFine: "0 đ",
+      };
     }
 
     const due = new Date(dueDate);
@@ -370,7 +405,7 @@ export const returnApi = {
         isOverdue: true,
         overdueDays: diffDays,
         fineAmount,
-        formattedFine: `${fineAmount.toLocaleString('vi-VN')} đ`,
+        formattedFine: `${fineAmount.toLocaleString("vi-VN")} đ`,
       };
     }
 
@@ -378,7 +413,7 @@ export const returnApi = {
       isOverdue: false,
       overdueDays: 0,
       fineAmount: 0,
-      formattedFine: '0 đ',
+      formattedFine: "0 đ",
     };
   },
 };

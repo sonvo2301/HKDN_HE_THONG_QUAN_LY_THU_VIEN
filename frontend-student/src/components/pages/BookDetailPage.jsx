@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -20,9 +20,9 @@ import {
   Building2,
   Eye,
   Download,
-  X
-} from 'lucide-react';
-import BookCard from '../common/BookCard';
+  X,
+} from "lucide-react";
+import BookCard from "../common/BookCard";
 
 /**
  * BookDetailPage - Giao diện chi tiết giáo trình & tài liệu học thuật (Desktop Web - TV3)
@@ -43,12 +43,12 @@ export default function BookDetailPage({
   borrowedBookIds = [],
   onOpenCart,
   allBooks = [],
-  onSelectBook
+  onSelectBook,
 }) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [bookmarkedIds, setBookmarkedIds] = useState(() => {
     try {
-      const raw = localStorage.getItem('uth_mobile_bookmarks');
+      const raw = localStorage.getItem("uth_mobile_bookmarks");
       const parsed = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed) ? parsed : [];
     } catch {
@@ -56,13 +56,13 @@ export default function BookDetailPage({
     }
   });
   const isBookmarked = Boolean(book?.id && bookmarkedIds.includes(book.id));
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'toc' | 'copies' | 'reviews'
+  const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'toc' | 'copies' | 'reviews'
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState("");
 
   const showToast = (msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2500);
+    setTimeout(() => setToastMsg(""), 2500);
   };
 
   if (!book) {
@@ -71,8 +71,13 @@ export default function BookDetailPage({
         <div className="w-16 h-16 rounded-3xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
           <BookOpen className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-800">Không tìm thấy tài liệu này</h2>
-        <p className="text-sm text-slate-500">Giáo trình có thể đã được cập nhật hoặc không còn trong danh mục tra cứu.</p>
+        <h2 className="text-xl font-bold text-slate-800">
+          Không tìm thấy tài liệu này
+        </h2>
+        <p className="text-sm text-slate-500">
+          Giáo trình có thể đã được cập nhật hoặc không còn trong danh mục tra
+          cứu.
+        </p>
         <button
           type="button"
           onClick={onBack}
@@ -86,7 +91,7 @@ export default function BookDetailPage({
   }
 
   const handleCopyCode = () => {
-    navigator.clipboard?.writeText(book.code || 'UTH-BOOK');
+    navigator.clipboard?.writeText(book.code || "UTH-BOOK");
     setCopiedCode(true);
     showToast(`Đã sao chép mã tài liệu: ${book.code}`);
     setTimeout(() => setCopiedCode(false), 2000);
@@ -94,7 +99,7 @@ export default function BookDetailPage({
 
   const handleShare = () => {
     navigator.clipboard?.writeText(window.location.href);
-    showToast('Đã sao chép liên kết tài liệu vào bộ nhớ tạm!');
+    showToast("Đã sao chép liên kết tài liệu vào bộ nhớ tạm!");
   };
 
   const handleToggleBookmark = () => {
@@ -105,16 +110,22 @@ export default function BookDetailPage({
       : bookmarkedIds.filter((id) => id !== book.id);
     setBookmarkedIds(nextIds);
     try {
-      localStorage.setItem('uth_mobile_bookmarks', JSON.stringify(nextIds));
+      localStorage.setItem("uth_mobile_bookmarks", JSON.stringify(nextIds));
     } catch {
       // Bỏ qua nếu trình duyệt chặn localStorage
     }
-    showToast(willBookmark ? 'Đã thêm vào danh mục sách quan tâm!' : 'Đã bỏ lưu tài liệu.');
+    showToast(
+      willBookmark
+        ? "Đã thêm vào danh mục sách quan tâm!"
+        : "Đã bỏ lưu tài liệu.",
+    );
   };
 
   const handleBorrowNow = () => {
     if (isAlreadyBorrowed) {
-      showToast('Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể mượn thêm!');
+      showToast(
+        "Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể mượn thêm!",
+      );
       return;
     }
     if (!isInCart && onAddToCart) {
@@ -131,45 +142,48 @@ export default function BookDetailPage({
     CS2: book.cs2Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
     CS3: book.cs3Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
   };
-  const shelfLabel = book.shelfLocation || book.location || 'Kệ chính';
-  const callPrefix = book.code ? book.code.substring(0, 8) : 'UTH';
+  const shelfLabel = book.shelfLocation || book.location || "Kệ chính";
+  const callPrefix = book.code ? book.code.substring(0, 8) : "UTH";
   const physicalCopies = [
     {
       id: 1,
-      barcode: `${book.code || 'UTH'}-CS1`,
-      campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
+      barcode: `${book.code || "UTH"}-CS1`,
+      campus: "Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)",
       location: `${shelfLabel} · Tầng khu CS1`,
       qty: Number(campusStock.CS1) || 0,
-      status: (Number(campusStock.CS1) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
-      statusText: (Number(campusStock.CS1) || 0) > 0
-        ? `Còn ${Number(campusStock.CS1) || 0} cuốn sẵn sàng`
-        : 'Tạm hết tại cơ sở này',
+      status: (Number(campusStock.CS1) || 0) > 0 ? "AVAILABLE" : "BORROWED",
+      statusText:
+        (Number(campusStock.CS1) || 0) > 0
+          ? `Còn ${Number(campusStock.CS1) || 0} cuốn sẵn sàng`
+          : "Tạm hết tại cơ sở này",
       callNumber: `${callPrefix} · CS1`,
       allowBorrow: (Number(campusStock.CS1) || 0) > 0,
     },
     {
       id: 2,
-      barcode: `${book.code || 'UTH'}-CS2`,
-      campus: 'Cơ sở 2 (Trương Văn Hải, Thủ Đức)',
+      barcode: `${book.code || "UTH"}-CS2`,
+      campus: "Cơ sở 2 (Trương Văn Hải, Thủ Đức)",
       location: `${shelfLabel} · Kho Cơ sở 2`,
       qty: Number(campusStock.CS2) || 0,
-      status: (Number(campusStock.CS2) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
-      statusText: (Number(campusStock.CS2) || 0) > 0
-        ? `Còn ${Number(campusStock.CS2) || 0} cuốn sẵn sàng`
-        : 'Tạm hết tại cơ sở này',
+      status: (Number(campusStock.CS2) || 0) > 0 ? "AVAILABLE" : "BORROWED",
+      statusText:
+        (Number(campusStock.CS2) || 0) > 0
+          ? `Còn ${Number(campusStock.CS2) || 0} cuốn sẵn sàng`
+          : "Tạm hết tại cơ sở này",
       callNumber: `${callPrefix} · CS2`,
       allowBorrow: (Number(campusStock.CS2) || 0) > 0,
     },
     {
       id: 3,
-      barcode: `${book.code || 'UTH'}-CS3`,
-      campus: 'Cơ sở 3 (Tô Ký, Quận 12)',
+      barcode: `${book.code || "UTH"}-CS3`,
+      campus: "Cơ sở 3 (Tô Ký, Quận 12)",
       location: `${shelfLabel} · Kho Cơ sở 3`,
       qty: Number(campusStock.CS3) || 0,
-      status: (Number(campusStock.CS3) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
-      statusText: (Number(campusStock.CS3) || 0) > 0
-        ? `Còn ${Number(campusStock.CS3) || 0} cuốn sẵn sàng`
-        : 'Tạm hết tại cơ sở này',
+      status: (Number(campusStock.CS3) || 0) > 0 ? "AVAILABLE" : "BORROWED",
+      statusText:
+        (Number(campusStock.CS3) || 0) > 0
+          ? `Còn ${Number(campusStock.CS3) || 0} cuốn sẵn sàng`
+          : "Tạm hết tại cơ sở này",
       callNumber: `${callPrefix} · CS3`,
       allowBorrow: (Number(campusStock.CS3) || 0) > 0,
     },
@@ -178,91 +192,97 @@ export default function BookDetailPage({
   // Dữ liệu mẫu mục lục bài giảng giáo trình
   const tableOfContents = [
     {
-      chapter: 'Chương 1',
-      title: 'Tổng quan và cơ sở lý thuyết nhập môn',
-      pages: 'Trang 1 - 45',
+      chapter: "Chương 1",
+      title: "Tổng quan và cơ sở lý thuyết nhập môn",
+      pages: "Trang 1 - 45",
       topics: [
-        'Giới thiệu lịch sử phát triển và chuẩn đầu ra môn học',
-        'Các định nghĩa cốt lõi và phạm vi ứng dụng trong kỹ thuật',
-        'Môi trường thiết lập và công cụ thực hành chuyên ngành UTH'
-      ]
+        "Giới thiệu lịch sử phát triển và chuẩn đầu ra môn học",
+        "Các định nghĩa cốt lõi và phạm vi ứng dụng trong kỹ thuật",
+        "Môi trường thiết lập và công cụ thực hành chuyên ngành UTH",
+      ],
     },
     {
-      chapter: 'Chương 2',
-      title: 'Cấu trúc nền tảng và phương pháp phân tích',
-      pages: 'Trang 46 - 118',
+      chapter: "Chương 2",
+      title: "Cấu trúc nền tảng và phương pháp phân tích",
+      pages: "Trang 46 - 118",
       topics: [
-        'Mô hình hóa bài toán kỹ thuật thực tế trong doanh nghiệp',
-        'Các nguyên lý thiết kế và tiêu chuẩn kỹ thuật Việt Nam / Quốc tế',
-        'Phương pháp đo lường, phân loại và đánh giá sai số'
-      ]
+        "Mô hình hóa bài toán kỹ thuật thực tế trong doanh nghiệp",
+        "Các nguyên lý thiết kế và tiêu chuẩn kỹ thuật Việt Nam / Quốc tế",
+        "Phương pháp đo lường, phân loại và đánh giá sai số",
+      ],
     },
     {
-      chapter: 'Chương 3',
-      title: 'Thuật toán xử lý và quy trình tối ưu hóa',
-      pages: 'Trang 119 - 210',
+      chapter: "Chương 3",
+      title: "Thuật toán xử lý và quy trình tối ưu hóa",
+      pages: "Trang 119 - 210",
       topics: [
-        'Quy trình triển khai từng bước có hướng dẫn chi tiết bài tập mẫu',
-        'Các thuật toán trọng tâm phục vụ kỳ thi kết thúc học phần',
-        'Tối ưu hóa tài nguyên và phân tích độ phức tạp thời gian/không gian'
-      ]
+        "Quy trình triển khai từng bước có hướng dẫn chi tiết bài tập mẫu",
+        "Các thuật toán trọng tâm phục vụ kỳ thi kết thúc học phần",
+        "Tối ưu hóa tài nguyên và phân tích độ phức tạp thời gian/không gian",
+      ],
     },
     {
-      chapter: 'Chương 4',
-      title: 'Case study ứng dụng thực tế tại doanh nghiệp & Đồ án môn học',
-      pages: 'Trang 211 - 285',
+      chapter: "Chương 4",
+      title: "Case study ứng dụng thực tế tại doanh nghiệp & Đồ án môn học",
+      pages: "Trang 211 - 285",
       topics: [
-        'Nghiên cứu dự án giao thông vận tải và công nghệ thông tin thực tế',
-        'Phân tích sự cố thường gặp và bài học kinh nghiệm',
-        'Đề bài tập lớn (Project) mẫu kèm barem hướng dẫn chấm điểm'
-      ]
+        "Nghiên cứu dự án giao thông vận tải và công nghệ thông tin thực tế",
+        "Phân tích sự cố thường gặp và bài học kinh nghiệm",
+        "Đề bài tập lớn (Project) mẫu kèm barem hướng dẫn chấm điểm",
+      ],
     },
     {
-      chapter: 'Phụ lục',
-      title: 'Tài liệu tra cứu, bảng thông số & 5 đề thi mẫu',
-      pages: 'Trang 286 - 320',
+      chapter: "Phụ lục",
+      title: "Tài liệu tra cứu, bảng thông số & 5 đề thi mẫu",
+      pages: "Trang 286 - 320",
       topics: [
-        'Bảng mã tra cứu nhanh và công thức tổng hợp',
-        'Bộ 5 đề thi kết thúc học phần các năm trước kèm lời giải gợi ý',
-        'Thuật ngữ song ngữ Anh - Việt chuyên ngành'
-      ]
-    }
+        "Bảng mã tra cứu nhanh và công thức tổng hợp",
+        "Bộ 5 đề thi kết thúc học phần các năm trước kèm lời giải gợi ý",
+        "Thuật ngữ song ngữ Anh - Việt chuyên ngành",
+      ],
+    },
   ];
 
   // Dữ liệu mẫu đánh giá sinh viên
   const studentReviews = [
     {
       id: 1,
-      studentName: 'Trần Minh Quân',
-      studentClass: 'Kỹ thuật Phần mềm K21 · UTH',
+      studentName: "Trần Minh Quân",
+      studentClass: "Kỹ thuật Phần mềm K21 · UTH",
       rating: 5,
-      date: '02/11/2026',
-      content: 'Giáo trình viết rất rõ ràng, ví dụ bám sát nội dung thi kết thúc môn của thầy cô bộ môn. Đề xuất các bạn nên mượn cuốn này ngay từ đầu kỳ!',
-      helpfulCount: 24
+      date: "02/11/2026",
+      content:
+        "Giáo trình viết rất rõ ràng, ví dụ bám sát nội dung thi kết thúc môn của thầy cô bộ môn. Đề xuất các bạn nên mượn cuốn này ngay từ đầu kỳ!",
+      helpfulCount: 24,
     },
     {
       id: 2,
-      studentName: 'Lê Thảo My',
-      studentClass: 'Kinh tế Vận tải K22 · UTH',
+      studentName: "Lê Thảo My",
+      studentClass: "Kinh tế Vận tải K22 · UTH",
       rating: 5,
-      date: '28/10/2026',
-      content: 'Sách in đẹp, giấy dày dặn, hình vẽ sơ đồ rất trực quan. Các case study ở Chương 4 giải quyết đúng bài tập lớn nhóm mình đang làm.',
-      helpfulCount: 16
+      date: "28/10/2026",
+      content:
+        "Sách in đẹp, giấy dày dặn, hình vẽ sơ đồ rất trực quan. Các case study ở Chương 4 giải quyết đúng bài tập lớn nhóm mình đang làm.",
+      helpfulCount: 16,
     },
     {
       id: 3,
-      studentName: 'Nguyễn Văn Đạt',
-      studentClass: 'Logistics & Chuỗi cung ứng K20 · UTH',
+      studentName: "Nguyễn Văn Đạt",
+      studentClass: "Logistics & Chuỗi cung ứng K20 · UTH",
       rating: 4,
-      date: '15/10/2026',
-      content: 'Kiến thức chuẩn xác. Phần bài tập có lời giải chi tiết giúp tự học hiệu quả. Thư viện có nhiều bản sao nên đặt mượn rất nhanh.',
-      helpfulCount: 9
-    }
+      date: "15/10/2026",
+      content:
+        "Kiến thức chuẩn xác. Phần bài tập có lời giải chi tiết giúp tự học hiệu quả. Thư viện có nhiều bản sao nên đặt mượn rất nhanh.",
+      helpfulCount: 9,
+    },
   ];
 
   // Lấy các sách liên quan cùng chuyên ngành
   const relatedBooks = allBooks
-    .filter((b) => b.id !== book.id && (b.category === book.category || !book.category))
+    .filter(
+      (b) =>
+        b.id !== book.id && (b.category === book.category || !book.category),
+    )
     .slice(0, 4);
 
   return (
@@ -294,7 +314,7 @@ export default function BookDetailPage({
 
             <button
               type="button"
-              onClick={() => setToastMsg('')}
+              onClick={() => setToastMsg("")}
               className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
               title="Đóng thông báo"
             >
@@ -317,10 +337,23 @@ export default function BookDetailPage({
           </button>
 
           {/* Breadcrumbs */}
-          <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <span className="hover:text-slate-800 cursor-pointer whitespace-nowrap" onClick={onBack}>Trang chủ</span>
+          <nav
+            aria-label="Breadcrumb"
+            className="hidden md:flex items-center gap-2 text-xs text-slate-500 flex-wrap"
+          >
+            <span
+              className="hover:text-slate-800 cursor-pointer whitespace-nowrap"
+              onClick={onBack}
+            >
+              Trang chủ
+            </span>
             <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="hover:text-slate-800 cursor-pointer whitespace-nowrap" onClick={onBack}>Kho giáo trình UTH</span>
+            <span
+              className="hover:text-slate-800 cursor-pointer whitespace-nowrap"
+              onClick={onBack}
+            >
+              Kho giáo trình UTH
+            </span>
             <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span className="font-bold text-[#00666B] bg-teal-50 px-2 py-0.5 rounded border border-teal-200/60 whitespace-nowrap">
               {book.category}
@@ -354,7 +387,7 @@ export default function BookDetailPage({
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="font-mono">Mã: {book.code || 'TL-UTH'}</span>
+                <span className="font-mono">Mã: {book.code || "TL-UTH"}</span>
               </>
             )}
           </button>
@@ -364,13 +397,15 @@ export default function BookDetailPage({
             onClick={handleToggleBookmark}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               isBookmarked
-                ? 'bg-amber-50 border-amber-300 text-amber-800'
-                : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-600'
+                ? "bg-amber-50 border-amber-300 text-amber-800"
+                : "bg-white border-slate-200 hover:bg-slate-50 text-slate-600"
             }`}
             title="Lưu vào danh sách quan tâm"
           >
-            <Bookmark className={`w-3.5 h-3.5 shrink-0 ${isBookmarked ? 'fill-amber-600 text-amber-600' : 'text-slate-400'}`} />
-            <span>{isBookmarked ? 'Đã lưu' : 'Quan tâm'}</span>
+            <Bookmark
+              className={`w-3.5 h-3.5 shrink-0 ${isBookmarked ? "fill-amber-600 text-amber-600" : "text-slate-400"}`}
+            />
+            <span>{isBookmarked ? "Đã lưu" : "Quan tâm"}</span>
           </button>
 
           <button
@@ -397,14 +432,17 @@ export default function BookDetailPage({
               </span>
               <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="tabular-nums">{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
+                <span className="tabular-nums">
+                  {book.statusText ||
+                    `Còn ${book.availableQuantity} cuốn sẵn sàng`}
+                </span>
               </div>
             </div>
 
             {/* Bìa sách 3D có gáy dập nổi, mép trang giấy và bóng đổ vật lý tự nhiên */}
             <div className="relative group my-2 flex flex-col items-center">
               <div
-                style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
+                style={{ backgroundColor: book.coverTheme?.bg || "#00666B" }}
                 className="w-56 h-80 sm:w-64 sm:h-92 rounded-r-2xl rounded-l-xs text-white p-6 flex flex-col justify-between shadow-2xl relative transition-transform duration-300 hover:scale-[1.02] hover:-translate-y-1.5 z-1"
               >
                 {/* Gáy sách vật lý có độ bóng tả thực */}
@@ -430,7 +468,8 @@ export default function BookDetailPage({
                 {/* Nhãn bộ sách UTH */}
                 <div className="text-center pt-2.5 border-t border-white/20 pl-3 pr-1">
                   <span className="text-[10px] font-bold tracking-wider uppercase text-white/90">
-                    {book.coverTheme?.series || 'TỦ SÁCH ĐẠI HỌC GIAO THÔNG VẬN TẢI TP.HCM'}
+                    {book.coverTheme?.series ||
+                      "TỦ SÁCH ĐẠI HỌC GIAO THÔNG VẬN TẢI TP.HCM"}
                   </span>
                 </div>
               </div>
@@ -463,12 +502,14 @@ export default function BookDetailPage({
                   Vị trí trên kệ sách
                 </h3>
                 <p className="text-sm font-bold text-[#00666B] mt-0.5">
-                  {book.location || 'Khu Công nghệ thông tin · Kệ A2 · Tầng 2'}
+                  {book.location || "Khu Công nghệ thông tin · Kệ A2 · Tầng 2"}
                 </p>
               </div>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200/60">
-              Sinh viên có thể đến trực tiếp kệ sách theo mã <strong className="text-slate-900 font-mono">{book.code}</strong> để đọc tại chỗ hoặc thêm vào Giỏ mượn để nhận tại quầy Pick & Go.
+              Sinh viên có thể đến trực tiếp kệ sách theo mã{" "}
+              <strong className="text-slate-900 font-mono">{book.code}</strong>{" "}
+              để đọc tại chỗ hoặc thêm vào Giỏ mượn để nhận tại quầy Pick & Go.
             </p>
           </div>
 
@@ -486,23 +527,35 @@ export default function BookDetailPage({
               <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span className="font-semibold text-slate-800">Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)</span>
+                  <span className="font-semibold text-slate-800">
+                    Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)
+                  </span>
                 </div>
-                <span className="font-bold text-emerald-800 tabular-nums">2 bản sao</span>
+                <span className="font-bold text-emerald-800 tabular-nums">
+                  2 bản sao
+                </span>
               </div>
               <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span className="font-semibold text-slate-800">Cơ sở 2 (Trương Văn Hải, Thủ Đức)</span>
+                  <span className="font-semibold text-slate-800">
+                    Cơ sở 2 (Trương Văn Hải, Thủ Đức)
+                  </span>
                 </div>
-                <span className="font-bold text-emerald-800 tabular-nums">1 bản sao</span>
+                <span className="font-bold text-emerald-800 tabular-nums">
+                  1 bản sao
+                </span>
               </div>
               <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-slate-400" />
-                  <span className="font-semibold text-slate-700">Cơ sở 3 (Tô Ký, Quận 12)</span>
+                  <span className="font-semibold text-slate-700">
+                    Cơ sở 3 (Tô Ký, Quận 12)
+                  </span>
                 </div>
-                <span className="font-bold text-slate-500 tabular-nums">Đang được mượn</span>
+                <span className="font-bold text-slate-500 tabular-nums">
+                  Đang được mượn
+                </span>
               </div>
             </div>
           </div>
@@ -538,7 +591,9 @@ export default function BookDetailPage({
               </h1>
               <div className="mt-3 flex items-center flex-wrap gap-2 text-sm sm:text-base text-slate-600 font-medium">
                 <span>Tác giả:</span>
-                <strong className="text-slate-900 font-bold text-base sm:text-lg">{book.author}</strong>
+                <strong className="text-slate-900 font-bold text-base sm:text-lg">
+                  {book.author}
+                </strong>
                 <span className="text-slate-300">·</span>
                 <span className="text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200/70 px-2.5 py-1 rounded-md">
                   Bộ môn chuyên ngành UTH
@@ -561,7 +616,8 @@ export default function BookDetailPage({
                     </span>
                   </div>
                   <span className="font-mono font-bold text-emerald-300 tabular-nums text-xs sm:text-sm bg-white/10 px-2.5 py-0.5 rounded-lg border border-white/10">
-                    {book.availableQuantity ?? 0} / {book.totalQuantity ?? book.quantity ?? 0} cuốn khả dụng
+                    {book.availableQuantity ?? 0} /{" "}
+                    {book.totalQuantity ?? book.quantity ?? 0} cuốn khả dụng
                   </span>
                 </div>
 
@@ -574,8 +630,10 @@ export default function BookDetailPage({
                           ? Math.min(
                               100,
                               Math.round(
-                                ((book.availableQuantity ?? 0) / (book.totalQuantity ?? book.quantity ?? 1)) * 100
-                              )
+                                ((book.availableQuantity ?? 0) /
+                                  (book.totalQuantity ?? book.quantity ?? 1)) *
+                                  100,
+                              ),
                             )
                           : 0
                       }%`,
@@ -597,10 +655,10 @@ export default function BookDetailPage({
                     }}
                     className={`flex-1 h-11 px-4.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
                       isAlreadyBorrowed
-                        ? 'bg-amber-300/20 text-amber-200 border border-amber-300/50 cursor-not-allowed'
+                        ? "bg-amber-300/20 text-amber-200 border border-amber-300/50 cursor-not-allowed"
                         : isInCart
-                        ? 'bg-white/15 text-emerald-200 border border-emerald-400/30 cursor-default'
-                        : 'bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white shadow-md hover:shadow-lg hover:shadow-emerald-950/20 cursor-pointer'
+                          ? "bg-white/15 text-emerald-200 border border-emerald-400/30 cursor-default"
+                          : "bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white shadow-md hover:shadow-lg hover:shadow-emerald-950/20 cursor-pointer"
                     }`}
                   >
                     {isAlreadyBorrowed ? (
@@ -628,18 +686,25 @@ export default function BookDetailPage({
                     onClick={handleBorrowNow}
                     className={`h-11 px-5 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
                       isAlreadyBorrowed
-                        ? 'bg-white/10 text-white/50 border-white/20 cursor-not-allowed'
-                        : 'bg-white hover:bg-teal-50 active:bg-teal-100 text-[#004e54] border-white shadow-md hover:shadow-lg cursor-pointer'
+                        ? "bg-white/10 text-white/50 border-white/20 cursor-not-allowed"
+                        : "bg-white hover:bg-teal-50 active:bg-teal-100 text-[#004e54] border-white shadow-md hover:shadow-lg cursor-pointer"
                     }`}
                   >
-                    <ShoppingBag className={`w-4 h-4 ${isAlreadyBorrowed ? 'text-white/50' : 'text-[#004e54]'}`} />
-                    <span>{isAlreadyBorrowed ? 'Đang giữ sách' : 'Mượn ngay'}</span>
+                    <ShoppingBag
+                      className={`w-4 h-4 ${isAlreadyBorrowed ? "text-white/50" : "text-[#004e54]"}`}
+                    />
+                    <span>
+                      {isAlreadyBorrowed ? "Đang giữ sách" : "Mượn ngay"}
+                    </span>
                   </button>
                 </div>
 
                 <div className="flex items-center gap-2 text-xs text-teal-100/90 font-medium pt-2 border-t border-white/10">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Miễn phí 100% cho sinh viên UTH · Nhận sách bằng mã QR tại quầy · Giữ đơn 48h (BR05)</span>
+                  <span>
+                    Miễn phí 100% cho sinh viên UTH · Nhận sách bằng mã QR tại
+                    quầy · Giữ đơn 48h (BR05)
+                  </span>
                 </div>
               </div>
             </div>
@@ -654,28 +719,52 @@ export default function BookDetailPage({
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div className="bg-slate-50/90 hover:bg-teal-50/40 p-3.5 rounded-xl border border-slate-200/80 transition-colors">
-                  <span className="text-slate-400 block text-[11px] font-medium">Nhà xuất bản</span>
-                  <strong className="text-slate-800 font-bold block mt-1">{book.publisher || 'ĐHQG TP.HCM'}</strong>
+                  <span className="text-slate-400 block text-[11px] font-medium">
+                    Nhà xuất bản
+                  </span>
+                  <strong className="text-slate-800 font-bold block mt-1">
+                    {book.publisher || "ĐHQG TP.HCM"}
+                  </strong>
                 </div>
                 <div className="bg-slate-50/90 hover:bg-teal-50/40 p-3.5 rounded-xl border border-slate-200/80 transition-colors">
-                  <span className="text-slate-400 block text-[11px] font-medium">Năm xuất bản</span>
-                  <strong className="text-slate-800 font-bold block mt-1 tabular-nums">{book.publishYear || 2024}</strong>
+                  <span className="text-slate-400 block text-[11px] font-medium">
+                    Năm xuất bản
+                  </span>
+                  <strong className="text-slate-800 font-bold block mt-1 tabular-nums">
+                    {book.publishYear || 2024}
+                  </strong>
                 </div>
                 <div className="bg-slate-50/90 hover:bg-teal-50/40 p-3.5 rounded-xl border border-slate-200/80 transition-colors">
-                  <span className="text-slate-400 block text-[11px] font-medium">Số trang</span>
-                  <strong className="text-slate-800 font-bold block mt-1 tabular-nums">{book.pages || 320} trang</strong>
+                  <span className="text-slate-400 block text-[11px] font-medium">
+                    Số trang
+                  </span>
+                  <strong className="text-slate-800 font-bold block mt-1 tabular-nums">
+                    {book.pages || 320} trang
+                  </strong>
                 </div>
                 <div className="bg-slate-50/90 hover:bg-teal-50/40 p-3.5 rounded-xl border border-slate-200/80 transition-colors">
-                  <span className="text-slate-400 block text-[11px] font-medium">Ngôn ngữ</span>
-                  <strong className="text-slate-800 font-bold block mt-1">{book.language || 'Tiếng Việt'}</strong>
+                  <span className="text-slate-400 block text-[11px] font-medium">
+                    Ngôn ngữ
+                  </span>
+                  <strong className="text-slate-800 font-bold block mt-1">
+                    {book.language || "Tiếng Việt"}
+                  </strong>
                 </div>
                 <div className="bg-slate-50/90 hover:bg-teal-50/40 p-3.5 rounded-xl border border-slate-200/80 transition-colors">
-                  <span className="text-slate-400 block text-[11px] font-medium">Hình thức tài liệu</span>
-                  <strong className="text-slate-800 font-bold block mt-1">{book.type || 'Giáo trình in'}</strong>
+                  <span className="text-slate-400 block text-[11px] font-medium">
+                    Hình thức tài liệu
+                  </span>
+                  <strong className="text-slate-800 font-bold block mt-1">
+                    {book.type || "Giáo trình in"}
+                  </strong>
                 </div>
                 <div className="bg-teal-50/90 p-3.5 rounded-xl border border-teal-200">
-                  <span className="text-[#00666B] block text-[11px] font-bold">Mã định danh UTH</span>
-                  <strong className="text-[#00666B] font-mono font-bold block mt-1">{book.code}</strong>
+                  <span className="text-[#00666B] block text-[11px] font-bold">
+                    Mã định danh UTH
+                  </span>
+                  <strong className="text-[#00666B] font-mono font-bold block mt-1">
+                    {book.code}
+                  </strong>
                 </div>
               </div>
             </div>
@@ -692,22 +781,34 @@ export default function BookDetailPage({
                 <div className="p-3.5 rounded-xl bg-sky-50/90 border border-sky-200 flex items-start gap-2.5">
                   <Clock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
                   <div>
-                    <strong className="block text-sky-950 font-bold">Thời hạn: 45 ngày (BR02)</strong>
-                    <span className="text-[11px] text-sky-700">Tính từ lúc nhận tại quầy</span>
+                    <strong className="block text-sky-950 font-bold">
+                      Thời hạn: 45 ngày (BR02)
+                    </strong>
+                    <span className="text-[11px] text-sky-700">
+                      Tính từ lúc nhận tại quầy
+                    </span>
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-teal-50/90 border border-teal-200 flex items-start gap-2.5">
                   <Calendar className="w-4 h-4 text-[#00666B] shrink-0 mt-0.5" />
                   <div>
-                    <strong className="block text-teal-950 font-bold">Gia hạn: 2 lần (+7d) (BR03)</strong>
-                    <span className="text-[11px] text-teal-700">Trực tuyến khi chưa quá hạn</span>
+                    <strong className="block text-teal-950 font-bold">
+                      Gia hạn: 1 lần (+7d) (BR03)
+                    </strong>
+                    <span className="text-[11px] text-teal-700">
+                      Trực tuyến khi chưa quá hạn
+                    </span>
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 flex items-start gap-2.5">
                   <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                   <div>
-                    <strong className="block text-amber-950 font-bold">Phạt trễ: 5.000đ/ngày (BR04)</strong>
-                    <span className="text-[11px] text-amber-700">Minh bạch công thức tính</span>
+                    <strong className="block text-amber-950 font-bold">
+                      Phạt trễ: 5.000đ/ngày (BR04)
+                    </strong>
+                    <span className="text-[11px] text-amber-700">
+                      Minh bạch công thức tính
+                    </span>
                   </div>
                 </div>
               </div>
@@ -720,11 +821,11 @@ export default function BookDetailPage({
             <div className="p-2 border-b border-slate-200 bg-slate-100/80 flex flex-wrap items-center gap-1.5 text-xs font-bold">
               <button
                 type="button"
-                onClick={() => setActiveTab('overview')}
+                onClick={() => setActiveTab("overview")}
                 className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
-                  activeTab === 'overview'
-                    ? 'bg-white text-[#00666B] shadow-2xs border border-slate-200/80'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  activeTab === "overview"
+                    ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                 }`}
               >
                 <FileText className="w-4 h-4" />
@@ -733,11 +834,11 @@ export default function BookDetailPage({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('toc')}
+                onClick={() => setActiveTab("toc")}
                 className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
-                  activeTab === 'toc'
-                    ? 'bg-white text-[#00666B] shadow-2xs border border-slate-200/80'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  activeTab === "toc"
+                    ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                 }`}
               >
                 <ListOrdered className="w-4 h-4" />
@@ -746,11 +847,11 @@ export default function BookDetailPage({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('copies')}
+                onClick={() => setActiveTab("copies")}
                 className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
-                  activeTab === 'copies'
-                    ? 'bg-white text-[#00666B] shadow-2xs border border-slate-200/80'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  activeTab === "copies"
+                    ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                 }`}
               >
                 <Building2 className="w-4 h-4" />
@@ -759,11 +860,11 @@ export default function BookDetailPage({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('reviews')}
+                onClick={() => setActiveTab("reviews")}
                 className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
-                  activeTab === 'reviews'
-                    ? 'bg-white text-[#00666B] shadow-2xs border border-slate-200/80'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  activeTab === "reviews"
+                    ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                 }`}
               >
                 <MessageSquare className="w-4 h-4" />
@@ -774,7 +875,7 @@ export default function BookDetailPage({
             {/* Nội dung tương ứng theo Tab */}
             <div className="p-6">
               {/* TAB 1: TỔNG QUAN NỘI DUNG HỌC PHẦN & CHUẨN ĐẦU RA (CLO) */}
-              {activeTab === 'overview' && (
+              {activeTab === "overview" && (
                 <div className="space-y-4">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 mb-2">
@@ -782,7 +883,7 @@ export default function BookDetailPage({
                     </h3>
                     <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
                       {book.description ||
-                        'Tài liệu học tập tiêu chuẩn phục vụ chương trình đào tạo chính quy tại Trường Đại học Giao thông Vận tải TP.HCM. Cung cấp hệ thống kiến thức lý thuyết nền tảng, các case study chuyên ngành thực tế và bộ câu hỏi ôn tập, bài tập ứng dụng bám sát chuẩn đầu ra học phần.'}
+                        "Tài liệu học tập tiêu chuẩn phục vụ chương trình đào tạo chính quy tại Trường Đại học Giao thông Vận tải TP.HCM. Cung cấp hệ thống kiến thức lý thuyết nền tảng, các case study chuyên ngành thực tế và bộ câu hỏi ôn tập, bài tập ứng dụng bám sát chuẩn đầu ra học phần."}
                     </p>
                   </div>
 
@@ -793,21 +894,30 @@ export default function BookDetailPage({
                     </h4>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                       <div className="p-3.5 rounded-xl border border-teal-200 bg-gradient-to-br from-teal-50 via-teal-50/40 to-white space-y-1 shadow-2xs">
-                        <strong className="text-[#00666B] font-bold block">CLO 1: Kiến thức nền tảng</strong>
+                        <strong className="text-[#00666B] font-bold block">
+                          CLO 1: Kiến thức nền tảng
+                        </strong>
                         <p className="text-slate-600">
-                          Nắm vững các nguyên lý cốt lõi, phương pháp luận và các công cụ thực hành chuyên ngành.
+                          Nắm vững các nguyên lý cốt lõi, phương pháp luận và
+                          các công cụ thực hành chuyên ngành.
                         </p>
                       </div>
                       <div className="p-3.5 rounded-xl border border-sky-200 bg-gradient-to-br from-sky-50 via-sky-50/40 to-white space-y-1 shadow-2xs">
-                        <strong className="text-sky-800 font-bold block">CLO 2: Kỹ năng ứng dụng</strong>
+                        <strong className="text-sky-800 font-bold block">
+                          CLO 2: Kỹ năng ứng dụng
+                        </strong>
                         <p className="text-slate-600">
-                          Giải quyết các bài toán kỹ thuật, mô hình hóa dữ liệu và tối ưu hóa quy trình thực tế.
+                          Giải quyết các bài toán kỹ thuật, mô hình hóa dữ liệu
+                          và tối ưu hóa quy trình thực tế.
                         </p>
                       </div>
                       <div className="p-3.5 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-emerald-50/40 to-white space-y-1 shadow-2xs">
-                        <strong className="text-emerald-800 font-bold block">CLO 3: Năng lực đồ án</strong>
+                        <strong className="text-emerald-800 font-bold block">
+                          CLO 3: Năng lực đồ án
+                        </strong>
                         <p className="text-slate-600">
-                          Thực hiện bài tập lớn, làm việc nhóm và bảo vệ giải pháp trước hội đồng bộ môn UTH.
+                          Thực hiện bài tập lớn, làm việc nhóm và bảo vệ giải
+                          pháp trước hội đồng bộ môn UTH.
                         </p>
                       </div>
                     </div>
@@ -815,15 +925,21 @@ export default function BookDetailPage({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-2">
                     <div className="p-3.5 rounded-xl border border-slate-100 bg-slate-50 space-y-1">
-                      <strong className="text-slate-900 font-bold block">Khối ngành đào tạo áp dụng:</strong>
+                      <strong className="text-slate-900 font-bold block">
+                        Khối ngành đào tạo áp dụng:
+                      </strong>
                       <p className="text-slate-600">
-                        Sinh viên thuộc Khoa {book.category}, ngành Kỹ thuật và Quản lý Logistics / Công trình UTH.
+                        Sinh viên thuộc Khoa {book.category}, ngành Kỹ thuật và
+                        Quản lý Logistics / Công trình UTH.
                       </p>
                     </div>
                     <div className="p-3.5 rounded-xl border border-slate-100 bg-slate-50 space-y-1">
-                      <strong className="text-slate-900 font-bold block">Yêu cầu môn tiên quyết:</strong>
+                      <strong className="text-slate-900 font-bold block">
+                        Yêu cầu môn tiên quyết:
+                      </strong>
                       <p className="text-slate-600">
-                        Hoàn thành các học phần cơ sở ngành và tích lũy đủ tín chỉ theo quy chế trường.
+                        Hoàn thành các học phần cơ sở ngành và tích lũy đủ tín
+                        chỉ theo quy chế trường.
                       </p>
                     </div>
                   </div>
@@ -831,11 +947,12 @@ export default function BookDetailPage({
               )}
 
               {/* TAB 2: MỤC LỤC GIÁO TRÌNH */}
-              {activeTab === 'toc' && (
+              {activeTab === "toc" && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between text-xs pb-1">
                     <p className="text-slate-500">
-                      Mục lục bám sát cấu trúc đề cương học phần chính quy năm học 2026 - 2027:
+                      Mục lục bám sát cấu trúc đề cương học phần chính quy năm
+                      học 2026 - 2027:
                     </p>
                     <button
                       type="button"
@@ -858,9 +975,13 @@ export default function BookDetailPage({
                             <span className="font-bold text-[#00666B] bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded">
                               {chap.chapter}
                             </span>
-                            <strong className="text-slate-800 font-bold">{chap.title}</strong>
+                            <strong className="text-slate-800 font-bold">
+                              {chap.title}
+                            </strong>
                           </div>
-                          <span className="text-slate-400 font-mono text-[11px] tabular-nums">{chap.pages}</span>
+                          <span className="text-slate-400 font-mono text-[11px] tabular-nums">
+                            {chap.pages}
+                          </span>
                         </div>
                         <ul className="pl-6 list-disc text-xs text-slate-600 space-y-1">
                           {chap.topics.map((t, tidx) => (
@@ -874,12 +995,16 @@ export default function BookDetailPage({
               )}
 
               {/* TAB 3: DANH SÁCH BẢN SAO VẬT LÝ TRÊN KỆ */}
-              {activeTab === 'copies' && (
+              {activeTab === "copies" && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between text-xs text-slate-500 pb-1">
-                    <span>Trạng thái từng cuốn sách vật lý hiện có tại các kho phòng UTH:</span>
+                    <span>
+                      Trạng thái từng cuốn sách vật lý hiện có tại các kho phòng
+                      UTH:
+                    </span>
                     <span className="font-bold text-[#00666B]">
-                      Có {physicalCopies.filter((c) => c.allowBorrow).length} bản sao có thể mượn về
+                      Có {physicalCopies.filter((c) => c.allowBorrow).length}{" "}
+                      bản sao có thể mượn về
                     </span>
                   </div>
 
@@ -899,7 +1024,9 @@ export default function BookDetailPage({
                           <tr
                             key={copy.id}
                             className={`transition-colors ${
-                              copy.status === 'AVAILABLE' ? 'hover:bg-emerald-50/40' : 'hover:bg-slate-50'
+                              copy.status === "AVAILABLE"
+                                ? "hover:bg-emerald-50/40"
+                                : "hover:bg-slate-50"
                             }`}
                           >
                             <td className="p-3 font-mono font-bold text-slate-800">
@@ -915,12 +1042,12 @@ export default function BookDetailPage({
                               {copy.callNumber}
                             </td>
                             <td className="p-3 text-right">
-                              {copy.status === 'AVAILABLE' ? (
+                              {copy.status === "AVAILABLE" ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                                   <span>{copy.statusText}</span>
                                 </span>
-                              ) : copy.status === 'REFERENCE_ONLY' ? (
+                              ) : copy.status === "REFERENCE_ONLY" ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                   <span>Đọc tại chỗ</span>
                                 </span>
@@ -939,7 +1066,7 @@ export default function BookDetailPage({
               )}
 
               {/* TAB 4: ĐÁNH GIÁ CỦA SINH VIÊN */}
-              {activeTab === 'reviews' && (
+              {activeTab === "reviews" && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                     <div className="flex items-center gap-3">
@@ -965,15 +1092,26 @@ export default function BookDetailPage({
                       >
                         <div className="flex items-center justify-between">
                           <div>
-                            <strong className="text-slate-900 block font-bold">{rev.studentName}</strong>
-                            <span className="text-[11px] text-slate-500">{rev.studentClass}</span>
+                            <strong className="text-slate-900 block font-bold">
+                              {rev.studentName}
+                            </strong>
+                            <span className="text-[11px] text-slate-500">
+                              {rev.studentClass}
+                            </span>
                           </div>
-                          <span className="text-slate-400 font-mono text-[11px]">{rev.date}</span>
+                          <span className="text-slate-400 font-mono text-[11px]">
+                            {rev.date}
+                          </span>
                         </div>
-                        <p className="text-slate-700 leading-relaxed">{rev.content}</p>
+                        <p className="text-slate-700 leading-relaxed">
+                          {rev.content}
+                        </p>
                         <div className="text-[11px] text-slate-500 flex items-center gap-1 pt-1">
                           <span>Hữu ích:</span>
-                          <strong className="text-slate-700">{rev.helpfulCount}</strong> sinh viên đồng tình
+                          <strong className="text-slate-700">
+                            {rev.helpfulCount}
+                          </strong>{" "}
+                          sinh viên đồng tình
                         </div>
                       </div>
                     ))}
@@ -994,7 +1132,8 @@ export default function BookDetailPage({
                 Tài liệu cùng chuyên ngành bạn có thể quan tâm
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Các giáo trình được sinh viên khối ngành {book.category} mượn nhiều nhất tại thư viện UTH.
+                Các giáo trình được sinh viên khối ngành {book.category} mượn
+                nhiều nhất tại thư viện UTH.
               </p>
             </div>
           </div>
@@ -1007,7 +1146,7 @@ export default function BookDetailPage({
                 onAddToCart={onAddToCart}
                 onViewDetail={onSelectBook}
                 isAlreadyBorrowed={borrowedBookIds.some(
-                  (id) => String(id) === String(relBook.id)
+                  (id) => String(id) === String(relBook.id),
                 )}
               />
             ))}
@@ -1046,7 +1185,7 @@ export default function BookDetailPage({
                 <button
                   type="button"
                   onClick={() => {
-                    showToast('Đang tải tệp đề cương môn học PDF...');
+                    showToast("Đang tải tệp đề cương môn học PDF...");
                     setIsPreviewModalOpen(false);
                   }}
                   className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
@@ -1075,25 +1214,40 @@ export default function BookDetailPage({
                   <h4 className="text-lg font-bold text-slate-900 mt-1 uppercase">
                     {book.title}
                   </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">Tác giả: {book.author}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Tác giả: {book.author}
+                  </p>
                 </div>
 
                 <div className="space-y-3 font-sans">
-                  <h5 className="font-bold text-slate-900 text-sm">Lời nói đầu</h5>
+                  <h5 className="font-bold text-slate-900 text-sm">
+                    Lời nói đầu
+                  </h5>
                   <p className="text-xs leading-relaxed text-slate-600">
-                    Cuốn giáo trình này được biên soạn nhằm đáp ứng nhu cầu học tập, nghiên cứu của sinh viên Trường Đại học Giao thông Vận tải TP.HCM. Nội dung sách được xây dựng dựa trên khung chương trình đào tạo tín chỉ, cập nhật các kiến thức kỹ thuật tiên tiến và thực tiễn sản xuất tại Việt Nam.
+                    Cuốn giáo trình này được biên soạn nhằm đáp ứng nhu cầu học
+                    tập, nghiên cứu của sinh viên Trường Đại học Giao thông Vận
+                    tải TP.HCM. Nội dung sách được xây dựng dựa trên khung
+                    chương trình đào tạo tín chỉ, cập nhật các kiến thức kỹ
+                    thuật tiên tiến và thực tiễn sản xuất tại Việt Nam.
                   </p>
                 </div>
 
                 <div className="space-y-3 font-sans pt-3 border-t border-slate-100">
-                  <h5 className="font-bold text-slate-900 text-sm">Mục lục tóm tắt</h5>
+                  <h5 className="font-bold text-slate-900 text-sm">
+                    Mục lục tóm tắt
+                  </h5>
                   <div className="space-y-2 text-xs">
                     {tableOfContents.map((item, i) => (
-                      <div key={i} className="flex items-baseline justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
+                      <div
+                        key={i}
+                        className="flex items-baseline justify-between p-2 rounded-lg bg-slate-50 border border-slate-100"
+                      >
                         <span className="font-bold text-slate-800">
                           {item.chapter}: {item.title}
                         </span>
-                        <span className="font-mono text-slate-500 text-[11px]">{item.pages}</span>
+                        <span className="font-mono text-slate-500 text-[11px]">
+                          {item.pages}
+                        </span>
                       </div>
                     ))}
                   </div>

@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useCallback,
+} from "react";
 import {
   X,
   Trash2,
@@ -18,10 +24,10 @@ import {
   ChevronDown,
   Loader2,
   Compass,
-} from 'lucide-react';
-import borrowApi, { MAX_BOOKS_PER_STUDENT } from '../../services/borrowApi';
-import bookApi from '../../services/bookApi';
-import OverdueFineQrModal from '../common/OverdueFineQrModal';
+} from "lucide-react";
+import borrowApi, { MAX_BOOKS_PER_STUDENT } from "../../services/borrowApi";
+import bookApi from "../../services/bookApi";
+import OverdueFineQrModal from "../common/OverdueFineQrModal";
 import {
   UTH_CAMPUSES,
   PICKUP_TIME_SLOTS,
@@ -31,22 +37,22 @@ import {
   getBookCampusQty,
   getAvailableCampusesForBook,
   evaluateCartForCampus,
-} from '../../utils/campusStock';
+} from "../../utils/campusStock";
 
 const CAMPUSES = UTH_CAMPUSES;
 
 const TIME_SLOTS = PICKUP_TIME_SLOTS;
 
 const COVER_BG_CLASSES = [
-  'bg-[#00595e]',
-  'bg-[#0f4c81]',
-  'bg-[#065f46]',
-  'bg-[#1e3a8a]',
-  'bg-[#4c1d95]',
-  'bg-[#7c2d12]',
+  "bg-[#00595e]",
+  "bg-[#0f4c81]",
+  "bg-[#065f46]",
+  "bg-[#1e3a8a]",
+  "bg-[#4c1d95]",
+  "bg-[#7c2d12]",
 ];
 
-const WEEKDAY_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const WEEKDAY_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
 function buildQuickDates() {
   const list = [];
@@ -55,11 +61,11 @@ function buildQuickDates() {
     const d = new Date(base);
     d.setDate(base.getDate() + offset);
     const iso = getLocalIsoDate(offset, base);
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
     let dayLabel = WEEKDAY_SHORT[d.getDay()];
-    if (offset === 0) dayLabel = 'Hôm nay';
-    if (offset === 1) dayLabel = 'Ngày mai';
+    if (offset === 0) dayLabel = "Hôm nay";
+    if (offset === 1) dayLabel = "Ngày mai";
     list.push({
       iso,
       dayLabel,
@@ -70,20 +76,20 @@ function buildQuickDates() {
 }
 
 function formatShortViDate(isoStr) {
-  if (!isoStr) return '';
-  const parts = String(isoStr).split('-');
+  if (!isoStr) return "";
+  const parts = String(isoStr).split("-");
   if (parts.length !== 3) return isoStr;
   return `${parts[2]}/${parts[1]}`;
 }
 
-const PREFERRED_CAMPUS_KEY = 'uth_mobile_preferred_campus';
+const PREFERRED_CAMPUS_KEY = "uth_mobile_preferred_campus";
 
 function readPreferredCampus() {
   try {
     const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
-    return ['CS1', 'CS2', 'CS3'].includes(raw) ? raw : 'CS1';
+    return ["CS1", "CS2", "CS3"].includes(raw) ? raw : "CS1";
   } catch {
-    return 'CS1';
+    return "CS1";
   }
 }
 /**
@@ -107,8 +113,10 @@ export default function CartDrawerMobile({
   onShowToast,
   allBooks = [],
 }) {
-  const [activeStep, setActiveStep] = useState('books'); // 'books' | 'schedule'
-  const [selectedCampus, setSelectedCampus] = useState(() => readPreferredCampus());
+  const [activeStep, setActiveStep] = useState("books"); // 'books' | 'schedule'
+  const [selectedCampus, setSelectedCampus] = useState(() =>
+    readPreferredCampus(),
+  );
   const [liveStockMap, setLiveStockMap] = useState({});
   const [fetchedBorrowCount, setFetchedBorrowCount] = useState(null);
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
@@ -117,14 +125,20 @@ export default function CartDrawerMobile({
   const [pickupDate, setPickupDate] = useState(() =>
     getFirstAvailableSlot(TIME_SLOTS, getLocalIsoDate(0), readPreferredCampus())
       ? getLocalIsoDate(0)
-      : getLocalIsoDate(1)
+      : getLocalIsoDate(1),
   );
   const [pickupTimeChoice, setPickupTimeChoice] = useState(() => {
     const campus = readPreferredCampus();
-    const initialDate = getFirstAvailableSlot(TIME_SLOTS, getLocalIsoDate(0), campus)
+    const initialDate = getFirstAvailableSlot(
+      TIME_SLOTS,
+      getLocalIsoDate(0),
+      campus,
+    )
       ? getLocalIsoDate(0)
       : getLocalIsoDate(1);
-    return getFirstAvailableSlot(PICKUP_TIME_SLOTS, initialDate, campus)?.time || '';
+    return (
+      getFirstAvailableSlot(PICKUP_TIME_SLOTS, initialDate, campus)?.time || ""
+    );
   });
   const activeBorrowCount =
     fetchedBorrowCount !== null
@@ -132,19 +146,21 @@ export default function CartDrawerMobile({
       : Math.max(0, Number(initialActiveBorrowCount) || 0);
   const matchedCartSlot = TIME_SLOTS.find((s) => s.time === pickupTimeChoice);
   const pickupTime =
-    !matchedCartSlot || getTimeSlotStatus(matchedCartSlot, pickupDate, selectedCampus).disabled
-      ? getFirstAvailableSlot(TIME_SLOTS, pickupDate, selectedCampus)?.time || ''
+    !matchedCartSlot ||
+    getTimeSlotStatus(matchedCartSlot, pickupDate, selectedCampus).disabled
+      ? getFirstAvailableSlot(TIME_SLOTS, pickupDate, selectedCampus)?.time ||
+        ""
       : pickupTimeChoice;
   const setPickupTime = setPickupTimeChoice;
   const [showRules, setShowRules] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [lastRemovedBook, setLastRemovedBook] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState("");
   const [swipeOffset, setSwipeOffset] = useState({ id: null, x: 0 });
   const [overdueBlock, setOverdueBlock] = useState({
     blocked: false,
-    reason: '',
+    reason: "",
     overdueDetailIds: [],
     totalFine: 0,
   });
@@ -158,9 +174,9 @@ export default function CartDrawerMobile({
   const [maxDate] = useState(() => getLocalIsoDate(7));
 
   const handleSafeClose = useCallback(() => {
-    setErrorMsg('');
+    setErrorMsg("");
     setConfirmClear(false);
-    setActiveStep('books');
+    setActiveStep("books");
     if (onClose) onClose();
   }, [onClose]);
 
@@ -168,18 +184,18 @@ export default function CartDrawerMobile({
   useEffect(() => {
     if (!isOpen) return undefined;
     const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    document.body.style.overflow = "hidden";
 
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === "Escape") {
         handleSafeClose();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
 
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen, handleSafeClose]);
 
@@ -198,15 +214,15 @@ export default function CartDrawerMobile({
   }, []);
 
   const cartIdsKey = useMemo(
-    () => (cartItems || []).map((b) => String(b.id ?? b.bookId)).join(','),
-    [cartItems]
+    () => (cartItems || []).map((b) => String(b.id ?? b.bookId)).join(","),
+    [cartItems],
   );
 
   const applyCampusValidation = (
     campusId,
     stockMap = liveStockMap,
     notifyUser = true,
-    options = {}
+    options = {},
   ) => {
     const { recheckAllAvailable = false } = options;
     const evaluation = evaluateCartForCampus(cartItems, campusId, stockMap);
@@ -216,7 +232,9 @@ export default function CartDrawerMobile({
     }
 
     if (evaluation.unavailableBooks.length > 0 && notifyUser) {
-      const names = evaluation.unavailableBooks.map((b) => `"${b.title}"`).join(', ');
+      const names = evaluation.unavailableBooks
+        .map((b) => `"${b.title}"`)
+        .join(", ");
       setCampusNotice({
         campusCode: campusId,
         campusName: campusObj.displayName || campusObj.name,
@@ -225,7 +243,7 @@ export default function CartDrawerMobile({
       });
       if (onShowToast) {
         onShowToast(
-          `${campusObj.name} hết tồn kho ${evaluation.unavailableBooks.length} cuốn — đã tự động bỏ tích!`
+          `${campusObj.name} hết tồn kho ${evaluation.unavailableBooks.length} cuốn — đã tự động bỏ tích!`,
         );
       }
     } else if (evaluation.unavailableBooks.length === 0) {
@@ -237,7 +255,9 @@ export default function CartDrawerMobile({
   useEffect(() => {
     if (!isOpen || !cartItems || cartItems.length === 0) return undefined;
     let cancelled = false;
-    const ids = cartItems.map((b) => Number(b.id ?? b.bookId)).filter((n) => Number.isFinite(n) && n > 0);
+    const ids = cartItems
+      .map((b) => Number(b.id ?? b.bookId))
+      .filter((n) => Number.isFinite(n) && n > 0);
     if (ids.length === 0) return undefined;
 
     bookApi
@@ -257,8 +277,8 @@ export default function CartDrawerMobile({
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
-    setActiveStep('books');
-    setErrorMsg('');
+    setActiveStep("books");
+    setErrorMsg("");
     setConfirmClear(false);
     if (isOpen) {
       setSelectedCampus(readPreferredCampus());
@@ -275,18 +295,27 @@ export default function CartDrawerMobile({
           }
         })
         .catch(() => {});
-      Promise.resolve(borrowApi.checkStudentBorrowEligibility?.({ addingCount: 0 }))
+      Promise.resolve(
+        borrowApi.checkStudentBorrowEligibility?.({ addingCount: 0 }),
+      )
         .then((elig) => {
           if (cancelled || !elig) return;
           if (elig.blockedByOverdue) {
             setOverdueBlock({
               blocked: true,
-              reason: elig.reason || '',
-              overdueDetailIds: (elig.overdueLoans || []).map((l) => l.borrowDetailId || l.id).filter(Boolean),
+              reason: elig.reason || "",
+              overdueDetailIds: (elig.overdueLoans || [])
+                .map((l) => l.borrowDetailId || l.id)
+                .filter(Boolean),
               totalFine: Number(elig.totalOverdueFine || 0),
             });
           } else {
-            setOverdueBlock({ blocked: false, reason: '', overdueDetailIds: [], totalFine: 0 });
+            setOverdueBlock({
+              blocked: false,
+              reason: "",
+              overdueDetailIds: [],
+              totalFine: 0,
+            });
           }
         })
         .catch(() => {});
@@ -294,10 +323,13 @@ export default function CartDrawerMobile({
     if (isOpen) {
       refreshActiveBorrowCount();
     }
-    window.addEventListener('uth-orders-changed', refreshActiveBorrowCount);
+    window.addEventListener("uth-orders-changed", refreshActiveBorrowCount);
     return () => {
       cancelled = true;
-      window.removeEventListener('uth-orders-changed', refreshActiveBorrowCount);
+      window.removeEventListener(
+        "uth-orders-changed",
+        refreshActiveBorrowCount,
+      );
     };
   }, [isOpen]);
 
@@ -307,12 +339,14 @@ export default function CartDrawerMobile({
   const selectedBooks = cartItems.filter(
     (b) =>
       !uncheckedIdSet.has(String(b.id ?? b.bookId)) &&
-      getBookCampusQty(b, selectedCampus, liveStockMap) > 0
+      getBookCampusQty(b, selectedCampus, liveStockMap) > 0,
   );
-  const selectedIdSet = new Set(selectedBooks.map((b) => String(b.id ?? b.bookId)));
+  const selectedIdSet = new Set(
+    selectedBooks.map((b) => String(b.id ?? b.bookId)),
+  );
   const selectedCount = selectedBooks.length;
   const eligibleCountAtCampus = cartItems.filter(
-    (b) => getBookCampusQty(b, selectedCampus, liveStockMap) > 0
+    (b) => getBookCampusQty(b, selectedCampus, liveStockMap) > 0,
   ).length;
   const projectedTotal = activeBorrowCount + selectedCount;
   const remainingQuota = Math.max(0, maxSlots - activeBorrowCount);
@@ -327,7 +361,7 @@ export default function CartDrawerMobile({
       onShowToast(
         remainingQuota > 0
           ? `Vượt hạn mức ${maxSlots} cuốn (đang mượn ${activeBorrowCount} + chọn ${selectedCount}). Vui lòng bỏ tích bớt ${exceededBy} cuốn!`
-          : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn. Không thể mượn thêm khi chưa trả sách.`
+          : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn. Không thể mượn thêm khi chưa trả sách.`,
       );
     }
     prevExceededRef.current = isOpen && isQuotaExceeded;
@@ -345,9 +379,10 @@ export default function CartDrawerMobile({
   if (!isOpen) return null;
 
   // Khi giỏ trống luôn hiển thị khung Bước 1 (trạng thái giỏ rỗng + gợi ý sách)
-  const effectiveStep = currentCount === 0 ? 'books' : activeStep;
+  const effectiveStep = currentCount === 0 ? "books" : activeStep;
 
-  const selectedCampusObj = CAMPUSES.find((c) => c.id === selectedCampus) || CAMPUSES[0];
+  const selectedCampusObj =
+    CAMPUSES.find((c) => c.id === selectedCampus) || CAMPUSES[0];
 
   const campusAvailability = CAMPUSES.map((c) => {
     const evalRes = evaluateCartForCampus(cartItems, c.id, liveStockMap);
@@ -359,10 +394,11 @@ export default function CartDrawerMobile({
   });
   const bestCampus = campusAvailability.reduce(
     (best, cur) => (cur.count > best.count ? cur : best),
-    campusAvailability[0]
+    campusAvailability[0],
   );
   const selectedCampusAvail =
-    campusAvailability.find((c) => c.id === selectedCampus) || campusAvailability[0];
+    campusAvailability.find((c) => c.id === selectedCampus) ||
+    campusAvailability[0];
 
   const handleCardTouchStart = (bookId, e) => {
     const touch = e.touches?.[0];
@@ -401,26 +437,39 @@ export default function CartDrawerMobile({
             b &&
             Number(b.availableQuantity ?? 0) > 0 &&
             !borrowedBookIds.some((id) => String(id) === String(b.id)) &&
-            !cartItems.some((item) => String(item.id) === String(b.id))
+            !cartItems.some((item) => String(item.id) === String(b.id)),
         )
         .slice(0, 3)
     : [];
 
-  const activeTimeSlotObj = TIME_SLOTS.find((s) => s.time === pickupTime) || TIME_SLOTS[0];
-  const activeTimeSlotStatus = getTimeSlotStatus(activeTimeSlotObj, pickupDate, selectedCampus);
-  const firstAvailableSlotToday = getFirstAvailableSlot(TIME_SLOTS, pickupDate, selectedCampus);
+  const activeTimeSlotObj =
+    TIME_SLOTS.find((s) => s.time === pickupTime) || TIME_SLOTS[0];
+  const activeTimeSlotStatus = getTimeSlotStatus(
+    activeTimeSlotObj,
+    pickupDate,
+    selectedCampus,
+  );
+  const firstAvailableSlotToday = getFirstAvailableSlot(
+    TIME_SLOTS,
+    pickupDate,
+    selectedCampus,
+  );
   const noSlotAvailableForDate = !firstAvailableSlotToday;
   const hasPassedSlotOnDate = TIME_SLOTS.some(
-    (slot) => getTimeSlotStatus(slot, pickupDate, selectedCampus).reason === 'PASSED'
+    (slot) =>
+      getTimeSlotStatus(slot, pickupDate, selectedCampus).reason === "PASSED",
   );
 
   const handleSelectCampus = (campusId, options = {}) => {
     setSelectedCampus(campusId);
-    setErrorMsg('');
+    setErrorMsg("");
     const matchedSlot = TIME_SLOTS.find((s) => s.time === pickupTime);
-    if (!matchedSlot || getTimeSlotStatus(matchedSlot, pickupDate, campusId).disabled) {
+    if (
+      !matchedSlot ||
+      getTimeSlotStatus(matchedSlot, pickupDate, campusId).disabled
+    ) {
       const nextSlot = getFirstAvailableSlot(TIME_SLOTS, pickupDate, campusId);
-      setPickupTime(nextSlot ? nextSlot.time : '');
+      setPickupTime(nextSlot ? nextSlot.time : "");
     }
     applyCampusValidation(campusId, liveStockMap, true, options);
   };
@@ -432,8 +481,8 @@ export default function CartDrawerMobile({
       const alts = getAvailableCampusesForBook(book, liveStockMap);
       const altText =
         alts.length > 0
-          ? `Hiện còn tại: ${alts.map((a) => `${a.name} (${a.qty})`).join(', ')}`
-          : 'Hiện hết sách ở cả 3 cơ sở';
+          ? `Hiện còn tại: ${alts.map((a) => `${a.name} (${a.qty})`).join(", ")}`
+          : "Hiện hết sách ở cả 3 cơ sở";
       setCampusNotice({
         campusCode: selectedCampus,
         campusName: selectedCampusObj.displayName || selectedCampusObj.name,
@@ -441,16 +490,22 @@ export default function CartDrawerMobile({
         message: `Cuốn "${book.title}" không có tồn kho tại ${selectedCampusObj.name} (${altText}).`,
       });
       if (onShowToast) {
-        onShowToast(`${selectedCampusObj.name} không có tồn kho cho "${book.title}".`);
+        onShowToast(
+          `${selectedCampusObj.name} không có tồn kho cho "${book.title}".`,
+        );
       }
       return;
     }
 
     const wasSelected = selectedIdSet.has(idKey);
     if (wasSelected) {
-      setManuallyUncheckedIds((prev) => (prev.includes(idKey) ? prev : [...prev, idKey]));
+      setManuallyUncheckedIds((prev) =>
+        prev.includes(idKey) ? prev : [...prev, idKey],
+      );
     } else {
-      setManuallyUncheckedIds((prev) => prev.filter((id) => String(id) !== idKey));
+      setManuallyUncheckedIds((prev) =>
+        prev.filter((id) => String(id) !== idKey),
+      );
     }
   };
 
@@ -459,12 +514,18 @@ export default function CartDrawerMobile({
       .filter((b) => getBookCampusQty(b, selectedCampus, liveStockMap) > 0)
       .map((b) => String(b.id ?? b.bookId));
     if (eligibleIds.length === 0) return;
-    const allEligibleSelected = eligibleIds.every((id) => selectedIdSet.has(id));
+    const allEligibleSelected = eligibleIds.every((id) =>
+      selectedIdSet.has(id),
+    );
     if (allEligibleSelected) {
-      setManuallyUncheckedIds((prev) => Array.from(new Set([...prev.map(String), ...eligibleIds])));
+      setManuallyUncheckedIds((prev) =>
+        Array.from(new Set([...prev.map(String), ...eligibleIds])),
+      );
     } else {
       const eligibleSet = new Set(eligibleIds);
-      setManuallyUncheckedIds((prev) => prev.filter((id) => !eligibleSet.has(String(id))));
+      setManuallyUncheckedIds((prev) =>
+        prev.filter((id) => !eligibleSet.has(String(id))),
+      );
     }
   };
 
@@ -503,7 +564,7 @@ export default function CartDrawerMobile({
     }
     setConfirmClear(false);
     setLastRemovedBook(null);
-    setActiveStep('books');
+    setActiveStep("books");
   };
 
   const handleCheckout = async (e) => {
@@ -512,39 +573,45 @@ export default function CartDrawerMobile({
     if (overdueBlock.blocked) {
       setErrorMsg(
         overdueBlock.reason ||
-          'Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng quét QR đóng phạt trước khi tạo đơn mượn mới!'
+          "Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng quét QR đóng phạt trước khi tạo đơn mượn mới!",
       );
       return;
     }
     if (selectedBooks.length === 0) {
-      setErrorMsg('Vui lòng tích chọn ít nhất 1 cuốn sách có tồn kho tại cơ sở đã chọn!');
+      setErrorMsg(
+        "Vui lòng tích chọn ít nhất 1 cuốn sách có tồn kho tại cơ sở đã chọn!",
+      );
       return;
     }
     if (isQuotaExceeded) {
       setErrorMsg(
         remainingQuota > 0
           ? `Vượt hạn mức tối đa ${maxSlots} cuốn (BR01): đang mượn ${activeBorrowCount} + chuẩn bị mượn ${selectedCount} = ${projectedTotal}/${maxSlots}. Vui lòng bỏ tích bớt ${exceededBy} cuốn!`
-          : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Không thể tạo thêm đơn mượn.`
+          : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Không thể tạo thêm đơn mượn.`,
       );
       return;
     }
     if (!pickupDate || pickupDate < minDate || pickupDate > maxDate) {
-      setErrorMsg(`Vui lòng chọn ngày hẹn trong khoảng từ ${minDate} đến ${maxDate}!`);
+      setErrorMsg(
+        `Vui lòng chọn ngày hẹn trong khoảng từ ${minDate} đến ${maxDate}!`,
+      );
       return;
     }
     if (noSlotAvailableForDate) {
       setErrorMsg(
-        `Đã hết ca tiếp nhận trong ngày tại ${selectedCampusObj.name}, vui lòng chọn ngày khác.`
+        `Đã hết ca tiếp nhận trong ngày tại ${selectedCampusObj.name}, vui lòng chọn ngày khác.`,
       );
       return;
     }
     if (activeTimeSlotStatus.disabled) {
-      setErrorMsg('Khung giờ tiếp nhận đã qua giờ hoặc không khả dụng. Vui lòng chọn ca tiếp theo hoặc ngày khác!');
+      setErrorMsg(
+        "Khung giờ tiếp nhận đã qua giờ hoặc không khả dụng. Vui lòng chọn ca tiếp theo hoặc ngày khác!",
+      );
       return;
     }
 
     setIsSubmitting(true);
-    setErrorMsg('');
+    setErrorMsg("");
 
     try {
       const eligibility = await borrowApi.checkStudentBorrowEligibility({
@@ -567,8 +634,8 @@ export default function CartDrawerMobile({
       orderSeqRef.current += 1;
       const orderCode = res?.orderCode || `DH-UTH-2026-${orderSeqRef.current}`;
       const formattedDueDate = res?.expectedDueDate
-        ? `${String(res.expectedDueDate).slice(0, 10).split('-').reverse().join('/')} (45 ngày - BR02)`
-        : '45 ngày kể từ khi nhận sách tại quầy (BR02)';
+        ? `${String(res.expectedDueDate).slice(0, 10).split("-").reverse().join("/")} (45 ngày - BR02)`
+        : "45 ngày kể từ khi nhận sách tại quầy (BR02)";
       const newOrder = {
         code: orderCode,
         orderCode,
@@ -578,15 +645,15 @@ export default function CartDrawerMobile({
         campus: `${selectedCampusObj.name} - ${selectedCampusObj.address}`,
         pickupCampus: selectedCampus,
         books: selectedBooks,
-        status: res?.status || 'NEW',
+        status: res?.status || "NEW",
         qrCodeBase64: res?.qrCodeBase64 || null,
-        createdAt: new Date().toLocaleDateString('vi-VN'),
+        createdAt: new Date().toLocaleDateString("vi-VN"),
       };
 
       setIsSubmitting(false);
-      setActiveStep('books');
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('uth-orders-changed'));
+      setActiveStep("books");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("uth-orders-changed"));
       }
       if (onCheckoutSuccess) {
         onCheckoutSuccess(newOrder);
@@ -594,7 +661,9 @@ export default function CartDrawerMobile({
       handleSafeClose();
     } catch (err) {
       setIsSubmitting(false);
-      setErrorMsg(err?.message || 'Không thể tạo đơn mượn sách. Vui lòng thử lại!');
+      setErrorMsg(
+        err?.message || "Không thể tạo đơn mượn sách. Vui lòng thử lại!",
+      );
     }
   };
 
@@ -636,8 +705,8 @@ export default function CartDrawerMobile({
                   <span
                     className={`px-2 py-0.5 rounded-full border text-[11px] font-extrabold tabular-nums shrink-0 ${
                       isQuotaExceeded
-                        ? 'bg-rose-500/30 border-rose-300/60 text-rose-200'
-                        : 'bg-white/15 border-white/20 text-amber-300'
+                        ? "bg-rose-500/30 border-rose-300/60 text-rose-200"
+                        : "bg-white/15 border-white/20 text-amber-300"
                     }`}
                   >
                     {projectedTotal}/{maxSlots}
@@ -645,18 +714,20 @@ export default function CartDrawerMobile({
                 </div>
                 <p
                   className={`text-[11px] truncate ${
-                    isQuotaExceeded ? 'text-rose-200 font-semibold' : 'text-teal-100/90'
+                    isQuotaExceeded
+                      ? "text-rose-200 font-semibold"
+                      : "text-teal-100/90"
                   }`}
                 >
                   {isQuotaExceeded
                     ? `Vượt ${exceededBy} cuốn! Đang mượn ${activeBorrowCount} + chọn ${selectedCount} = ${projectedTotal}/${maxSlots}`
                     : currentCount === 0
-                    ? activeBorrowCount > 0
-                      ? `Đang mượn ${activeBorrowCount}/${maxSlots} cuốn · Còn thêm được ${remainingSlots} cuốn`
-                      : `Tối đa ${maxSlots} cuốn/đợt · Miễn phí cho sinh viên UTH`
-                    : remainingSlots > 0
-                    ? `Đang mượn ${activeBorrowCount} + chọn ${selectedCount} · Còn ${remainingSlots} cuốn`
-                    : `Đã đạt hạn mức tối đa ${maxSlots} cuốn (Quy định BR01)`}
+                      ? activeBorrowCount > 0
+                        ? `Đang mượn ${activeBorrowCount}/${maxSlots} cuốn · Còn thêm được ${remainingSlots} cuốn`
+                        : `Tối đa ${maxSlots} cuốn/đợt · Miễn phí cho sinh viên UTH`
+                      : remainingSlots > 0
+                        ? `Đang mượn ${activeBorrowCount} + chọn ${selectedCount} · Còn ${remainingSlots} cuốn`
+                        : `Đã đạt hạn mức tối đa ${maxSlots} cuốn (Quy định BR01)`}
                 </p>
               </div>
             </div>
@@ -668,11 +739,11 @@ export default function CartDrawerMobile({
                   onClick={handleClearAll}
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
                     confirmClear
-                      ? 'bg-rose-500 text-white border-rose-400 shadow-sm'
-                      : 'bg-white/10 hover:bg-white/20 text-teal-100 border-white/15'
+                      ? "bg-rose-500 text-white border-rose-400 shadow-sm"
+                      : "bg-white/10 hover:bg-white/20 text-teal-100 border-white/15"
                   }`}
                 >
-                  {confirmClear ? 'Xác nhận xóa?' : 'Xóa hết'}
+                  {confirmClear ? "Xác nhận xóa?" : "Xóa hết"}
                 </button>
               )}
 
@@ -692,20 +763,25 @@ export default function CartDrawerMobile({
             {activeBorrowCount > 0 && (
               <div
                 className={`h-full transition-all duration-300 ${
-                  isQuotaExceeded ? 'bg-rose-400' : 'bg-teal-300'
+                  isQuotaExceeded ? "bg-rose-400" : "bg-teal-300"
                 }`}
-                style={{ width: `${Math.min(100, (activeBorrowCount / maxSlots) * 100)}%` }}
+                style={{
+                  width: `${Math.min(100, (activeBorrowCount / maxSlots) * 100)}%`,
+                }}
               />
             )}
             {selectedCount > 0 && (
               <div
                 className={`h-full transition-all duration-300 ${
-                  isQuotaExceeded ? 'bg-rose-500' : 'bg-amber-400'
+                  isQuotaExceeded ? "bg-rose-500" : "bg-amber-400"
                 }`}
                 style={{
                   width: `${Math.min(
-                    Math.max(0, 100 - Math.min(100, (activeBorrowCount / maxSlots) * 100)),
-                    (selectedCount / maxSlots) * 100
+                    Math.max(
+                      0,
+                      100 - Math.min(100, (activeBorrowCount / maxSlots) * 100),
+                    ),
+                    (selectedCount / maxSlots) * 100,
                   )}%`,
                 }}
               />
@@ -720,45 +796,47 @@ export default function CartDrawerMobile({
               <button
                 type="button"
                 onClick={() => {
-                  setActiveStep('books');
-                  setErrorMsg('');
+                  setActiveStep("books");
+                  setErrorMsg("");
                 }}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  effectiveStep === 'books'
-                    ? 'bg-[#00666b] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                  effectiveStep === "books"
+                    ? "bg-[#00666b] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 <span
                   className={`w-4 h-4 rounded-full text-[10px] font-extrabold flex items-center justify-center tabular-nums ${
-                    effectiveStep === 'books'
-                      ? 'bg-white text-[#00666b]'
-                      : 'bg-slate-200 text-slate-700'
+                    effectiveStep === "books"
+                      ? "bg-white text-[#00666b]"
+                      : "bg-slate-200 text-slate-700"
                   }`}
                 >
                   1
                 </span>
-                <span>Chọn sách ({selectedCount}/{currentCount})</span>
+                <span>
+                  Chọn sách ({selectedCount}/{currentCount})
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  setActiveStep('schedule');
+                  setActiveStep("schedule");
                   setConfirmClear(false);
-                  setErrorMsg('');
+                  setErrorMsg("");
                 }}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  effectiveStep === 'schedule'
-                    ? 'bg-[#00666b] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                  effectiveStep === "schedule"
+                    ? "bg-[#00666b] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 <span
                   className={`w-4 h-4 rounded-full text-[10px] font-extrabold flex items-center justify-center tabular-nums ${
-                    effectiveStep === 'schedule'
-                      ? 'bg-white text-[#00666b]'
-                      : 'bg-slate-200 text-slate-700'
+                    effectiveStep === "schedule"
+                      ? "bg-white text-[#00666b]"
+                      : "bg-slate-200 text-slate-700"
                   }`}
                 >
                   2
@@ -775,7 +853,8 @@ export default function CartDrawerMobile({
           {lastRemovedBook && (
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs shadow-md">
               <span className="truncate text-slate-200">
-                Đã xóa <strong className="text-white">{lastRemovedBook.title}</strong>
+                Đã xóa{" "}
+                <strong className="text-white">{lastRemovedBook.title}</strong>
               </span>
               {currentCount < maxSlots && onAddItem && (
                 <button
@@ -798,9 +877,12 @@ export default function CartDrawerMobile({
                   <ShoppingBag className="w-7 h-7" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-sm font-bold text-slate-900">Giỏ mượn đang trống</h3>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Giỏ mượn đang trống
+                  </h3>
                   <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                    Chọn tối đa 20 cuốn giáo trình để đặt lịch nhận nhanh Pick &amp; Go tại quầy thư viện UTH.
+                    Chọn tối đa 20 cuốn giáo trình để đặt lịch nhận nhanh Pick
+                    &amp; Go tại quầy thư viện UTH.
                   </p>
                 </div>
                 {onBrowseCatalog && (
@@ -831,9 +913,12 @@ export default function CartDrawerMobile({
                         className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-white border border-slate-200/90 shadow-sm"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-slate-900 truncate">{book.title}</p>
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {book.title}
+                          </p>
                           <p className="text-[11px] text-slate-500 truncate">
-                            {book.author} · Còn {book.availableQuantity ?? 4} bản
+                            {book.author} · Còn {book.availableQuantity ?? 4}{" "}
+                            bản
                           </p>
                         </div>
                         <button
@@ -850,7 +935,7 @@ export default function CartDrawerMobile({
                 </div>
               )}
             </div>
-          ) : effectiveStep === 'books' ? (
+          ) : effectiveStep === "books" ? (
             /* ================= BƯỚC 1: DANH SÁCH SÁCH TRONG GIỎ (CÓ TÍCH CHỌN) ================= */
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 px-0.5">
@@ -863,8 +948,9 @@ export default function CartDrawerMobile({
                   disabled={eligibleCountAtCampus === 0}
                   className="text-[11px] font-bold text-[#00666b] hover:underline disabled:opacity-40 cursor-pointer"
                 >
-                  {eligibleCountAtCampus > 0 && selectedCount === eligibleCountAtCampus
-                    ? 'Bỏ tích hết'
+                  {eligibleCountAtCampus > 0 &&
+                  selectedCount === eligibleCountAtCampus
+                    ? "Bỏ tích hết"
                     : `Chọn hết (${selectedCampus})`}
                 </button>
               </div>
@@ -900,9 +986,12 @@ export default function CartDrawerMobile({
                       <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <div>
                         <strong className="block text-amber-900">
-                          Đã tự động bỏ tích sách hết kho tại {campusNotice.campusName}
+                          Đã tự động bỏ tích sách hết kho tại{" "}
+                          {campusNotice.campusName}
                         </strong>
-                        <p className="text-amber-800 leading-snug mt-0.5">{campusNotice.message}</p>
+                        <p className="text-amber-800 leading-snug mt-0.5">
+                          {campusNotice.message}
+                        </p>
                       </div>
                     </div>
                     <button
@@ -919,18 +1008,29 @@ export default function CartDrawerMobile({
               <div className="space-y-2.5">
                 {cartItems.map((book, index) => {
                   const coverClass =
-                    COVER_BG_CLASSES[Number(book.id || index) % COVER_BG_CLASSES.length];
-                  const activeX = swipeOffset.id === book.id ? swipeOffset.x : 0;
+                    COVER_BG_CLASSES[
+                      Number(book.id || index) % COVER_BG_CLASSES.length
+                    ];
+                  const activeX =
+                    swipeOffset.id === book.id ? swipeOffset.x : 0;
                   const idKey = String(book.id ?? book.bookId ?? index);
-                  const campusQty = getBookCampusQty(book, selectedCampus, liveStockMap);
+                  const campusQty = getBookCampusQty(
+                    book,
+                    selectedCampus,
+                    liveStockMap,
+                  );
                   const isAvailableAtCampus = campusQty > 0;
-                  const isChecked = isAvailableAtCampus && selectedIdSet.has(idKey);
+                  const isChecked =
+                    isAvailableAtCampus && selectedIdSet.has(idKey);
                   const altCampuses = !isAvailableAtCampus
                     ? getAvailableCampusesForBook(book, liveStockMap)
                     : [];
 
                   return (
-                    <div key={book.id || index} className="relative overflow-hidden rounded-2xl">
+                    <div
+                      key={book.id || index}
+                      className="relative overflow-hidden rounded-2xl"
+                    >
                       {/* Nền cảnh báo hiện ra khi vuốt trái bỏ sách */}
                       <div className="absolute inset-0 bg-rose-600 text-white flex items-center justify-end px-4 text-xs font-bold gap-1.5">
                         <Trash2 className="w-4 h-4" />
@@ -946,16 +1046,23 @@ export default function CartDrawerMobile({
                           setSwipeOffset({ id: null, x: 0 });
                           touchStartRef.current = { id: null, x: 0, y: 0 };
                         }}
-                        style={activeX < 0 ? { transform: `translateX(${activeX}px)` } : undefined}
+                        style={
+                          activeX < 0
+                            ? { transform: `translateX(${activeX}px)` }
+                            : undefined
+                        }
                         className={`relative p-3 rounded-2xl border shadow-sm flex items-center gap-2.5 transition-transform duration-150 cursor-pointer ${
                           !isAvailableAtCampus
-                            ? 'bg-rose-50/70 border-rose-200 opacity-85'
+                            ? "bg-rose-50/70 border-rose-200 opacity-85"
                             : isChecked
-                            ? 'bg-white border-[#00666b]/60 ring-1 ring-[#00666b]/15'
-                            : 'bg-slate-50 border-slate-200/90'
+                              ? "bg-white border-[#00666b]/60 ring-1 ring-[#00666b]/15"
+                              : "bg-slate-50 border-slate-200/90"
                         }`}
                       >
-                        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <div
+                          className="shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <input
                             type="checkbox"
                             checked={isChecked}
@@ -992,7 +1099,7 @@ export default function CartDrawerMobile({
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 mb-0.5">
                             <span className="text-[9px] font-extrabold text-[#00666b] bg-teal-50 border border-teal-100 px-1.5 py-0.5 rounded uppercase truncate max-w-[120px]">
-                              {book.category || 'Giáo trình'}
+                              {book.category || "Giáo trình"}
                             </span>
                             <span className="text-[10px] font-mono text-slate-400 truncate">
                               {book.code || `UTH-${book.id}`}
@@ -1004,12 +1111,16 @@ export default function CartDrawerMobile({
                           </h4>
 
                           <div className="flex items-center gap-1.5 mt-1 text-[11px] flex-wrap">
-                            <span className="truncate max-w-[110px] text-slate-500">{book.author}</span>
+                            <span className="truncate max-w-[110px] text-slate-500">
+                              {book.author}
+                            </span>
                             <span className="text-slate-300">·</span>
                             {isAvailableAtCampus ? (
                               <span className="text-emerald-700 font-semibold shrink-0 inline-flex items-center gap-0.5">
                                 <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>Còn {campusQty} tại {selectedCampus}</span>
+                                <span>
+                                  Còn {campusQty} tại {selectedCampus}
+                                </span>
                               </span>
                             ) : (
                               <span className="text-rose-700 font-bold inline-flex items-center gap-0.5">
@@ -1017,8 +1128,8 @@ export default function CartDrawerMobile({
                                 <span>
                                   Hết tại {selectedCampus}
                                   {altCampuses.length > 0
-                                    ? ` (Còn ${altCampuses.map((a) => a.code).join(', ')})`
-                                    : ''}
+                                    ? ` (Còn ${altCampuses.map((a) => a.code).join(", ")})`
+                                    : ""}
                                 </span>
                               </span>
                             )}
@@ -1057,7 +1168,9 @@ export default function CartDrawerMobile({
                   className="w-full py-2.5 px-3 rounded-xl border border-dashed border-teal-300 bg-teal-50/40 hover:bg-teal-50 text-[#00666b] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Chọn thêm sách khác (còn {remainingSlots} suất mượn)</span>
+                  <span>
+                    Chọn thêm sách khác (còn {remainingSlots} suất mượn)
+                  </span>
                 </button>
               )}
 
@@ -1068,7 +1181,9 @@ export default function CartDrawerMobile({
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                       Gợi ý mượn kèm nhanh
                     </span>
-                    <span className="text-[10px] text-slate-400">Vuốt ngang</span>
+                    <span className="text-[10px] text-slate-400">
+                      Vuốt ngang
+                    </span>
                   </div>
                   <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
                     {suggestedBooks.map((book) => (
@@ -1115,7 +1230,8 @@ export default function CartDrawerMobile({
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                     <div>
                       <strong className="block text-rose-900">
-                        Vượt hạn mức {maxSlots} cuốn ({activeBorrowCount} + {selectedCount} = {projectedTotal}/{maxSlots})
+                        Vượt hạn mức {maxSlots} cuốn ({activeBorrowCount} +{" "}
+                        {selectedCount} = {projectedTotal}/{maxSlots})
                       </strong>
                       <p className="text-rose-800 leading-snug mt-0.5">
                         {remainingQuota > 0
@@ -1126,7 +1242,7 @@ export default function CartDrawerMobile({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setActiveStep('books')}
+                    onClick={() => setActiveStep("books")}
                     className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] shrink-0 cursor-pointer"
                   >
                     Chỉnh sửa sách
@@ -1150,7 +1266,9 @@ export default function CartDrawerMobile({
                   {campusAvailability.map((c) => {
                     const isSelected = selectedCampus === c.id;
                     const isRecommended =
-                      c.id === bestCampus.id && currentCount > 0 && bestCampus.count > 0;
+                      c.id === bestCampus.id &&
+                      currentCount > 0 &&
+                      bestCampus.count > 0;
                     return (
                       <button
                         key={c.id}
@@ -1158,8 +1276,8 @@ export default function CartDrawerMobile({
                         onClick={() => handleSelectCampus(c.id)}
                         className={`relative py-2 px-2 rounded-xl border text-center transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-sm'
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                            ? "bg-[#00666b] text-white border-[#00666b] shadow-sm"
+                            : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
                         }`}
                       >
                         {isRecommended && (
@@ -1167,10 +1285,14 @@ export default function CartDrawerMobile({
                             Khuyên dùng
                           </span>
                         )}
-                        <span className="block text-xs font-black font-mono">{c.code}</span>
+                        <span className="block text-xs font-black font-mono">
+                          {c.code}
+                        </span>
                         <span
                           className={`block text-[10px] truncate mt-0.5 ${
-                            isSelected ? 'text-teal-100 font-medium' : 'text-slate-500'
+                            isSelected
+                              ? "text-teal-100 font-medium"
+                              : "text-slate-500"
                           }`}
                         >
                           {c.shortName}
@@ -1178,10 +1300,10 @@ export default function CartDrawerMobile({
                         <span
                           className={`block text-[10px] font-mono font-bold mt-0.5 ${
                             isSelected
-                              ? 'text-emerald-200'
+                              ? "text-emerald-200"
                               : c.missingCount === 0
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
+                                ? "text-emerald-700"
+                                : "text-amber-700"
                           }`}
                         >
                           Đủ {c.count}/{currentCount}
@@ -1198,7 +1320,9 @@ export default function CartDrawerMobile({
                         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                         <div>
                           <strong className="block text-amber-900">
-                            {selectedCampusObj.code} không đủ tồn kho ({selectedCampusAvail.missingCount} cuốn đã tự động bỏ tích):
+                            {selectedCampusObj.code} không đủ tồn kho (
+                            {selectedCampusAvail.missingCount} cuốn đã tự động
+                            bỏ tích):
                           </strong>
                           <p className="text-amber-800 leading-snug mt-0.5">
                             {campusNotice?.message ||
@@ -1210,10 +1334,15 @@ export default function CartDrawerMobile({
                     {bestCampus.count > selectedCampusAvail.count && (
                       <button
                         type="button"
-                        onClick={() => handleSelectCampus(bestCampus.id, { recheckAllAvailable: true })}
+                        onClick={() =>
+                          handleSelectCampus(bestCampus.id, {
+                            recheckAllAvailable: true,
+                          })
+                        }
                         className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-bold text-[10px] cursor-pointer"
                       >
-                        Đổi sang {bestCampus.code} ({bestCampus.count}/{currentCount})
+                        Đổi sang {bestCampus.code} ({bestCampus.count}/
+                        {currentCount})
                       </button>
                     )}
                   </div>
@@ -1223,11 +1352,12 @@ export default function CartDrawerMobile({
                 <div className="pt-1 space-y-1.5 border-t border-slate-100">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-bold text-slate-700">
-                      Sách sẽ mượn tại {selectedCampusObj.code} ({selectedCount}/{currentCount})
+                      Sách sẽ mượn tại {selectedCampusObj.code} ({selectedCount}
+                      /{currentCount})
                     </span>
                     <button
                       type="button"
-                      onClick={() => setActiveStep('books')}
+                      onClick={() => setActiveStep("books")}
                       className="font-bold text-[#00666b] hover:underline cursor-pointer"
                     >
                       Chỉnh tích chọn
@@ -1236,7 +1366,11 @@ export default function CartDrawerMobile({
                   <div className="max-h-28 overflow-y-auto space-y-1">
                     {cartItems.map((book, i) => {
                       const idKey = String(book.id ?? book.bookId ?? i);
-                      const qty = getBookCampusQty(book, selectedCampus, liveStockMap);
+                      const qty = getBookCampusQty(
+                        book,
+                        selectedCampus,
+                        liveStockMap,
+                      );
                       const ok = qty > 0;
                       const checked = ok && selectedIdSet.has(idKey);
                       return (
@@ -1244,10 +1378,10 @@ export default function CartDrawerMobile({
                           key={book.id || i}
                           className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${
                             !ok
-                              ? 'bg-rose-50/70 border-rose-200 text-rose-700 opacity-80'
+                              ? "bg-rose-50/70 border-rose-200 text-rose-700 opacity-80"
                               : checked
-                              ? 'bg-teal-50/60 border-teal-200 text-slate-800'
-                              : 'bg-slate-50 border-slate-200 text-slate-500'
+                                ? "bg-teal-50/60 border-teal-200 text-slate-800"
+                                : "bg-slate-50 border-slate-200 text-slate-500"
                           }`}
                         >
                           <span className="flex items-center gap-1.5 min-w-0">
@@ -1258,10 +1392,12 @@ export default function CartDrawerMobile({
                               onChange={() => handleToggleBook(book)}
                               className="rounded text-[#00666b] shrink-0"
                             />
-                            <span className="truncate font-semibold">{book.title}</span>
+                            <span className="truncate font-semibold">
+                              {book.title}
+                            </span>
                           </span>
                           <span className="text-[10px] font-mono shrink-0">
-                            {ok ? `Còn ${qty}` : 'Hết'}
+                            {ok ? `Còn ${qty}` : "Hết"}
                           </span>
                         </label>
                       );
@@ -1302,13 +1438,13 @@ export default function CartDrawerMobile({
                         onClick={() => setPickupDate(d.iso)}
                         className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-sm'
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                            ? "bg-[#00666b] text-white border-[#00666b] shadow-sm"
+                            : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
                         }`}
                       >
                         <span
                           className={`block text-[10px] font-bold truncate ${
-                            isSelected ? 'text-teal-100' : 'text-slate-500'
+                            isSelected ? "text-teal-100" : "text-slate-500"
                           }`}
                         >
                           {d.dayLabel}
@@ -1323,7 +1459,10 @@ export default function CartDrawerMobile({
 
                 {/* Ô chọn ngày cụ thể nếu muốn đổi ngoài 5 chip */}
                 <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <label htmlFor="mobileCartPickupDate" className="text-[11px] font-semibold text-slate-500">
+                  <label
+                    htmlFor="mobileCartPickupDate"
+                    className="text-[11px] font-semibold text-slate-500"
+                  >
                     Hoặc chọn ngày khác:
                   </label>
                   <input
@@ -1348,7 +1487,11 @@ export default function CartDrawerMobile({
                 <div className="grid grid-cols-3 gap-2">
                   {TIME_SLOTS.map((slot) => {
                     const isSelected = pickupTime === slot.time;
-                    const slotStatus = getTimeSlotStatus(slot, pickupDate, selectedCampus);
+                    const slotStatus = getTimeSlotStatus(
+                      slot,
+                      pickupDate,
+                      selectedCampus,
+                    );
                     const isDisabled = slotStatus.disabled;
                     return (
                       <button
@@ -1358,20 +1501,22 @@ export default function CartDrawerMobile({
                         onClick={() => !isDisabled && setPickupTime(slot.time)}
                         className={`py-2 px-2 rounded-xl border text-center transition-all ${
                           isDisabled
-                            ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-75'
+                            ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-75"
                             : isSelected
-                            ? 'bg-[#00666b] text-white border-[#00666b] shadow-sm cursor-pointer'
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 cursor-pointer'
+                              ? "bg-[#00666b] text-white border-[#00666b] shadow-sm cursor-pointer"
+                              : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 cursor-pointer"
                         }`}
                       >
-                        <span className="block text-[11px] font-bold">{slot.short}</span>
+                        <span className="block text-[11px] font-bold">
+                          {slot.short}
+                        </span>
                         <span
                           className={`block text-[10px] font-mono mt-0.5 tabular-nums ${
                             isDisabled
-                              ? 'text-slate-400 line-through'
+                              ? "text-slate-400 line-through"
                               : isSelected
-                              ? 'text-teal-100'
-                              : 'text-slate-500'
+                                ? "text-teal-100"
+                                : "text-slate-500"
                           }`}
                         >
                           {slot.time}
@@ -1390,7 +1535,8 @@ export default function CartDrawerMobile({
                     <div className="flex items-start gap-1.5 min-w-0">
                       <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <span className="font-semibold leading-snug">
-                        Đã hết ca tiếp nhận trong ngày tại {selectedCampusObj.name}, vui lòng chọn ngày khác.
+                        Đã hết ca tiếp nhận trong ngày tại{" "}
+                        {selectedCampusObj.name}, vui lòng chọn ngày khác.
                       </span>
                     </div>
                     <button
@@ -1403,7 +1549,8 @@ export default function CartDrawerMobile({
                   </div>
                 ) : hasPassedSlotOnDate ? (
                   <p className="text-[10px] text-amber-700 font-medium">
-                    Các ca đã qua giờ bắt đầu hôm nay đã bị khóa; chỉ mở các ca kế tiếp.
+                    Các ca đã qua giờ bắt đầu hôm nay đã bị khóa; chỉ mở các ca
+                    kế tiếp.
                   </p>
                 ) : null}
               </div>
@@ -1417,19 +1564,29 @@ export default function CartDrawerMobile({
                 >
                   <span className="flex items-center gap-1.5">
                     <Zap className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                    <span>Quyền lợi Pick &amp; Go: Mượn 45 ngày · Gia hạn 2 lần</span>
+                    <span>
+                      Quyền lợi Pick &amp; Go: Mượn 45 ngày · Gia hạn 1 lần
+                    </span>
                   </span>
                   <ChevronDown
                     className={`w-4 h-4 shrink-0 transition-transform ${
-                      showRules ? 'rotate-180' : ''
+                      showRules ? "rotate-180" : ""
                     }`}
                   />
                 </button>
                 {showRules && (
                   <div className="px-3.5 pb-3 pt-1 text-[11px] text-teal-950/90 space-y-1 border-t border-teal-200/50">
-                    <p>• Thủ thư soạn sẵn sách vào khay chờ trước khung giờ hẹn.</p>
-                    <p>• Thời hạn mượn tiêu chuẩn 45 ngày, gia hạn tối đa 2 lần (+45 ngày/lần).</p>
-                    <p>• Đơn tự động hủy để hoàn kho nếu quá 48h không đến nhận (BR05).</p>
+                    <p>
+                      • Thủ thư soạn sẵn sách vào khay chờ trước khung giờ hẹn.
+                    </p>
+                    <p>
+                      • Thời hạn mượn tiêu chuẩn 45 ngày, gia hạn tối đa 1 lần
+                      (+45 ngày/lần).
+                    </p>
+                    <p>
+                      • Đơn tự động hủy để hoàn kho nếu quá 48h không đến nhận
+                      (BR05).
+                    </p>
                   </div>
                 )}
               </div>
@@ -1439,7 +1596,8 @@ export default function CartDrawerMobile({
                 <button
                   type="button"
                   onClick={() => {
-                    const targetItems = selectedBooks.length > 0 ? selectedBooks : cartItems;
+                    const targetItems =
+                      selectedBooks.length > 0 ? selectedBooks : cartItems;
                     handleSafeClose();
                     onOpenSchedulePage(targetItems);
                   }}
@@ -1458,13 +1616,17 @@ export default function CartDrawerMobile({
         {currentCount > 0 && (
           <div
             className="px-4 pt-3 bg-white border-t border-slate-200 shadow-lg shrink-0 space-y-2.5"
-            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
+            style={{
+              paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
+            }}
           >
             {overdueBlock.blocked && (
               <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 space-y-1.5">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <p className="text-[11px] font-semibold leading-snug">{overdueBlock.reason}</p>
+                  <p className="text-[11px] font-semibold leading-snug">
+                    {overdueBlock.reason}
+                  </p>
                 </div>
                 {overdueBlock.overdueDetailIds.length > 0 && (
                   <button
@@ -1472,7 +1634,8 @@ export default function CartDrawerMobile({
                     onClick={() => setIsFineQrOpen(true)}
                     className="w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] cursor-pointer"
                   >
-                    Quét QR đóng phạt ({overdueBlock.totalFine.toLocaleString('vi-VN')}đ)
+                    Quét QR đóng phạt (
+                    {overdueBlock.totalFine.toLocaleString("vi-VN")}đ)
                   </button>
                 )}
               </div>
@@ -1484,10 +1647,12 @@ export default function CartDrawerMobile({
                 className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2"
               >
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span className="flex-1 font-medium leading-snug">{errorMsg}</span>
+                <span className="flex-1 font-medium leading-snug">
+                  {errorMsg}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setErrorMsg('')}
+                  onClick={() => setErrorMsg("")}
                   aria-label="Đóng lỗi"
                   className="text-rose-400 hover:text-rose-700 cursor-pointer"
                 >
@@ -1496,12 +1661,14 @@ export default function CartDrawerMobile({
               </div>
             )}
 
-            {effectiveStep === 'books' ? (
+            {effectiveStep === "books" ? (
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <span
                     className={`block text-[11px] font-medium ${
-                      isQuotaExceeded ? 'text-rose-600 font-bold' : 'text-slate-500'
+                      isQuotaExceeded
+                        ? "text-rose-600 font-bold"
+                        : "text-slate-500"
                     }`}
                   >
                     {isQuotaExceeded
@@ -1510,10 +1677,13 @@ export default function CartDrawerMobile({
                   </span>
                   <span className="block text-xs font-extrabold text-slate-900 truncate">
                     {isQuotaExceeded ? (
-                      <span className="text-rose-600">Bỏ tích bớt {exceededBy} cuốn để tiếp tục</span>
+                      <span className="text-rose-600">
+                        Bỏ tích bớt {exceededBy} cuốn để tiếp tục
+                      </span>
                     ) : (
                       <>
-                        Mượn 45 ngày · <span className="text-emerald-600">Miễn phí</span>
+                        Mượn 45 ngày ·{" "}
+                        <span className="text-emerald-600">Miễn phí</span>
                       </>
                     )}
                   </span>
@@ -1522,7 +1692,7 @@ export default function CartDrawerMobile({
                 <button
                   type="button"
                   disabled={selectedCount === 0 || isQuotaExceeded}
-                  onClick={() => setActiveStep('schedule')}
+                  onClick={() => setActiveStep("schedule")}
                   className="px-5 h-11 rounded-xl bg-[#00666b] hover:bg-[#005458] disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer shrink-0"
                 >
                   <span>Chọn điểm &amp; giờ nhận</span>
@@ -1534,8 +1704,9 @@ export default function CartDrawerMobile({
                 {/* Tóm tắt 1 dòng cực gọn trước khi chốt */}
                 <div className="flex items-center justify-between text-[11px] text-slate-600 px-0.5">
                   <span className="font-semibold text-slate-800 truncate">
-                    {selectedCampusObj.displayName || selectedCampusObj.name} · {formatShortViDate(pickupDate)}{' '}
-                    {pickupTime ? `(${pickupTime})` : '(Hết ca trong ngày)'}
+                    {selectedCampusObj.displayName || selectedCampusObj.name} ·{" "}
+                    {formatShortViDate(pickupDate)}{" "}
+                    {pickupTime ? `(${pickupTime})` : "(Hết ca trong ngày)"}
                   </span>
                   <strong className="text-[#00666b] font-extrabold shrink-0 tabular-nums">
                     {selectedCount} cuốn
@@ -1545,7 +1716,7 @@ export default function CartDrawerMobile({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setActiveStep('books')}
+                    onClick={() => setActiveStep("books")}
                     className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-all"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />

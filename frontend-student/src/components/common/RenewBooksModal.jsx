@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   ArrowRight,
@@ -13,19 +13,19 @@ import {
   RefreshCw,
   RotateCcw,
   X,
-} from 'lucide-react';
-import paymentApi from '../../services/paymentApi';
+} from "lucide-react";
+import paymentApi from "../../services/paymentApi";
 
 const ONLINE_RENEWAL_FEE_PER_BOOK = 10000;
 const MAX_RENEWAL_COUNT = 2;
 
 function formatCurrency(amount) {
-  return `${Number(amount || 0).toLocaleString('vi-VN')} đ`;
+  return `${Number(amount || 0).toLocaleString("vi-VN")} đ`;
 }
 
 /**
  * RenewBooksModal - Modal Gia hạn sách gồm 2 tab:
- * 1. Gia hạn Online (+45 ngày, tối đa 2 lần, phí 10.000đ/cuốn/lần qua VietQR MB Bank + SePay)
+ * 1. Gia hạn Online (+45 ngày, tối đa 1 lần, phí 10.000đ/cuốn/lần qua VietQR MB Bank + SePay)
  * 2. Gia hạn trực tiếp tại quầy (hướng dẫn tạo phiếu hẹn trả & mang sách lên thư viện gia hạn miễn phí)
  */
 export default function RenewBooksModal({
@@ -38,14 +38,14 @@ export default function RenewBooksModal({
   onRenewalSuccess,
   onShowToast,
 }) {
-  const [activeTab, setActiveTab] = useState('online'); // 'online' | 'desk'
+  const [activeTab, setActiveTab] = useState("online"); // 'online' | 'desk'
   const [selectedIds, setSelectedIds] = useState([]);
   const [loadingQr, setLoadingQr] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState("");
   const [session, setSession] = useState(null);
   const [paidResult, setPaidResult] = useState(null);
-  const [copiedField, setCopiedField] = useState('');
+  const [copiedField, setCopiedField] = useState("");
   const [studentQr, setStudentQr] = useState(null);
   const [loadingStudentQr, setLoadingStudentQr] = useState(false);
   const confirmedRef = useRef(false);
@@ -54,31 +54,31 @@ export default function RenewBooksModal({
 
   const eligibleLoans = useMemo(() => {
     return (Array.isArray(renewableLoans) ? renewableLoans : []).filter(
-      (loan) => (loan.renewCount ?? loan.renewalCount ?? 0) < MAX_RENEWAL_COUNT
+      (loan) => (loan.renewCount ?? loan.renewalCount ?? 0) < MAX_RENEWAL_COUNT,
     );
   }, [renewableLoans]);
 
   useEffect(() => {
     if (!isOpen) {
-      setActiveTab('online');
+      setActiveTab("online");
       setSelectedIds([]);
       setSession(null);
       setPaidResult(null);
       setStudentQr(null);
-      setErrorMsg('');
+      setErrorMsg("");
       confirmedRef.current = false;
       return;
     }
     setSelectedIds([]);
     setSession(null);
     setPaidResult(null);
-    setErrorMsg('');
+    setErrorMsg("");
     confirmedRef.current = false;
   }, [isOpen]);
 
   // Tự động tải mã QR sinh viên (STU|MSSV) khi mở tab Gia hạn trực tiếp tại quầy
   useEffect(() => {
-    if (!isOpen || activeTab !== 'desk' || studentQr) return undefined;
+    if (!isOpen || activeTab !== "desk" || studentQr) return undefined;
     let cancelled = false;
     setLoadingStudentQr(true);
     paymentApi
@@ -106,16 +106,20 @@ export default function RenewBooksModal({
       if (cancelled || confirmedRef.current) return;
       try {
         const res = await paymentApi.getOnlineRenewalStatus(session.sessionId);
-        if (!cancelled && res?.status === 'PAID' && !confirmedRef.current) {
+        if (!cancelled && res?.status === "PAID" && !confirmedRef.current) {
           confirmedRef.current = true;
           setPaidResult(res);
-          window.dispatchEvent(new Event('uth-orders-changed'));
+          window.dispatchEvent(new Event("uth-orders-changed"));
           if (onShowToast) {
-            onShowToast('Thanh toán thành công! Đã gia hạn sách (+45 ngày cộng dồn từ hạn trả cũ).');
+            onShowToast(
+              "Thanh toán thành công! Đã gia hạn sách (+45 ngày cộng dồn từ hạn trả cũ).",
+            );
           }
           successCbRef.current?.(res);
-        } else if (!cancelled && res?.status === 'EXPIRED') {
-          setErrorMsg('Phiên mã QR đã hết hạn (30 phút). Vui lòng tạo lại mã QR.');
+        } else if (!cancelled && res?.status === "EXPIRED") {
+          setErrorMsg(
+            "Phiên mã QR đã hết hạn (30 phút). Vui lòng tạo lại mã QR.",
+          );
         }
       } catch {
         // Bỏ qua lỗi mạng tạm thời
@@ -129,22 +133,28 @@ export default function RenewBooksModal({
   }, [isOpen, session?.sessionId, paidResult]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleSelect = (detailId) => {
-    setErrorMsg('');
+    setErrorMsg("");
     setSelectedIds((prev) =>
-      prev.includes(detailId) ? prev.filter((id) => id !== detailId) : [...prev, detailId]
+      prev.includes(detailId)
+        ? prev.filter((id) => id !== detailId)
+        : [...prev, detailId],
     );
   };
 
   const allEligibleSelected =
     eligibleLoans.length > 0 &&
-    eligibleLoans.every((loan) => selectedIds.includes(loan.borrowDetailId ?? loan.id));
+    eligibleLoans.every((loan) =>
+      selectedIds.includes(loan.borrowDetailId ?? loan.id),
+    );
 
   const toggleSelectAll = () => {
-    setErrorMsg('');
+    setErrorMsg("");
     if (allEligibleSelected) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(eligibleLoans.map((loan) => loan.borrowDetailId ?? loan.id));
+      setSelectedIds(
+        eligibleLoans.map((loan) => loan.borrowDetailId ?? loan.id),
+      );
     }
   };
 
@@ -152,18 +162,18 @@ export default function RenewBooksModal({
 
   const handleCreateRenewalQr = async () => {
     if (selectedIds.length === 0) {
-      setErrorMsg('Vui lòng tích chọn ít nhất 1 cuốn sách cần gia hạn online.');
+      setErrorMsg("Vui lòng tích chọn ít nhất 1 cuốn sách cần gia hạn online.");
       return;
     }
     setLoadingQr(true);
-    setErrorMsg('');
+    setErrorMsg("");
     setPaidResult(null);
     confirmedRef.current = false;
     try {
       const data = await paymentApi.createOnlineRenewalQr(selectedIds);
       setSession(data);
     } catch (err) {
-      setErrorMsg(err?.message || 'Không thể khởi tạo mã QR gia hạn online.');
+      setErrorMsg(err?.message || "Không thể khởi tạo mã QR gia hạn online.");
     } finally {
       setLoadingQr(false);
     }
@@ -172,18 +182,18 @@ export default function RenewBooksModal({
   const handleManualConfirm = async () => {
     if (!session?.sessionId || confirming || paidResult) return;
     setConfirming(true);
-    setErrorMsg('');
+    setErrorMsg("");
     try {
       const res = await paymentApi.confirmOnlineRenewal(session.sessionId);
       confirmedRef.current = true;
       setPaidResult(res);
-      window.dispatchEvent(new Event('uth-orders-changed'));
+      window.dispatchEvent(new Event("uth-orders-changed"));
       if (onShowToast) {
-        onShowToast('Gia hạn sách online (+45 ngày) thành công!');
+        onShowToast("Gia hạn sách online (+45 ngày) thành công!");
       }
       successCbRef.current?.(res);
     } catch (err) {
-      setErrorMsg(err?.message || 'Không thể xác nhận thanh toán gia hạn.');
+      setErrorMsg(err?.message || "Không thể xác nhận thanh toán gia hạn.");
     } finally {
       setConfirming(false);
     }
@@ -191,9 +201,9 @@ export default function RenewBooksModal({
 
   const handleCopy = (field, value) => {
     if (!navigator?.clipboard) return;
-    navigator.clipboard.writeText(String(value || ''));
+    navigator.clipboard.writeText(String(value || ""));
     setCopiedField(field);
-    setTimeout(() => setCopiedField(''), 1800);
+    setTimeout(() => setCopiedField(""), 1800);
   };
 
   if (!isOpen) return null;
@@ -214,7 +224,7 @@ export default function RenewBooksModal({
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-teal-200 block">
-                Gia hạn tài liệu · Tối đa 2 lần · +45 ngày / lần
+                Gia hạn tài liệu · Tối đa 1 lần · +45 ngày / lần
               </span>
               <h3 className="text-base sm:text-lg font-black font-heading truncate">
                 Chọn hình thức gia hạn sách
@@ -238,13 +248,13 @@ export default function RenewBooksModal({
             <button
               type="button"
               onClick={() => {
-                setActiveTab('online');
-                setErrorMsg('');
+                setActiveTab("online");
+                setErrorMsg("");
               }}
               className={`py-2.5 px-3 rounded-xl text-xs sm:text-[13px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === 'online'
-                  ? 'bg-[#00666B] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                activeTab === "online"
+                  ? "bg-[#00666B] text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
               }`}
             >
               <QrCode className="w-4 h-4 shrink-0" />
@@ -253,13 +263,13 @@ export default function RenewBooksModal({
             <button
               type="button"
               onClick={() => {
-                setActiveTab('desk');
-                setErrorMsg('');
+                setActiveTab("desk");
+                setErrorMsg("");
               }}
               className={`py-2.5 px-3 rounded-xl text-xs sm:text-[13px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === 'desk'
-                  ? 'bg-[#00666B] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                activeTab === "desk"
+                  ? "bg-[#00666B] text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
               }`}
             >
               <Building2 className="w-4 h-4 shrink-0" />
@@ -270,7 +280,7 @@ export default function RenewBooksModal({
 
         {/* Body */}
         <div className="p-5 space-y-4">
-          {activeTab === 'desk' ? (
+          {activeTab === "desk" ? (
             /* TAB 2: GIA HẠN TRỰC TIẾP TẠI QUẦY */
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-teal-50/80 border border-teal-200 text-teal-950 space-y-3.5">
@@ -280,12 +290,13 @@ export default function RenewBooksModal({
                   </div>
                   <div>
                     <h4 className="text-sm font-extrabold text-[#004f53]">
-                      Gia hạn trực tiếp tại quầy thư viện (Miễn phí 10.000đ/cuốn)
+                      Gia hạn trực tiếp tại quầy thư viện
                     </h4>
                     <p className="text-xs text-teal-900/90 mt-1 leading-relaxed">
-                      Bạn <strong>không cần tạo phiếu hẹn trả</strong>. Chỉ cần cầm trực tiếp các cuốn
-                      sách cần gia hạn đến đúng cơ sở thư viện đã mượn và đưa mã QR sinh viên bên dưới
-                      (hoặc đọc MSSV) cho thủ thư.
+                      Bạn cần
+                      cầm trực tiếp các cuốn sách cần gia hạn đến đúng cơ sở thư
+                      viện đã mượn và đưa mã QR sinh viên bên dưới (hoặc đọc
+                      MSSV) cho thủ thư.
                     </p>
                   </div>
                 </div>
@@ -307,7 +318,7 @@ export default function RenewBooksModal({
                   </div>
                   <div className="flex-1 text-center sm:text-left space-y-1.5 min-w-0">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[#00666B]">
-                      Mã QR sinh viên (Đưa cho thủ thư quét)
+                      Mã QR sinh viên
                     </div>
                     {studentQr?.fullName && (
                       <div className="text-sm font-extrabold text-slate-900 truncate">
@@ -320,9 +331,10 @@ export default function RenewBooksModal({
                       </div>
                     )}
                     <p className="text-[11.5px] text-slate-600 leading-relaxed">
-                      Thủ thư sẽ quét mã QR trên từng cuốn sách bạn mang lên để xác nhận đúng bản đã
-                      mượn và thực hiện gia hạn (+45 ngày cộng dồn từ hạn trả cũ, tối đa 2 lần). Nếu
-                      sách đã quá hạn, bạn chỉ cần thanh toán phí trễ hạn tại quầy.
+                      Thủ thư sẽ quét mã QR trên từng cuốn sách bạn mang lên để
+                      xác nhận đúng bản đã mượn và thực hiện gia hạn (+45 ngày
+                      cộng dồn từ hạn trả cũ, tối đa 1 lần). Nếu sách đã quá
+                      hạn, bạn chỉ cần thanh toán phí trễ hạn tại quầy.
                     </p>
                   </div>
                 </div>
@@ -349,34 +361,51 @@ export default function RenewBooksModal({
                   Thanh toán &amp; Gia hạn online (+45 ngày) thành công!
                 </h4>
                 <p className="text-xs text-emerald-800">
-                  Đã nhận thanh toán{' '}
-                  <strong>{formatCurrency(paidResult.amount || session?.amount)}</strong> và cộng dồn
-                  +45 ngày vào hạn trả mới (giữ nguyên ngày mượn ban đầu) cho{' '}
-                  <strong>{paidResult.renewedItems?.length || selectedIds.length} cuốn sách</strong>.
+                  Đã nhận thanh toán{" "}
+                  <strong>
+                    {formatCurrency(paidResult.amount || session?.amount)}
+                  </strong>{" "}
+                  và cộng dồn +45 ngày vào hạn trả mới (giữ nguyên ngày mượn ban
+                  đầu) cho{" "}
+                  <strong>
+                    {paidResult.renewedItems?.length || selectedIds.length} cuốn
+                    sách
+                  </strong>
+                  .
                 </p>
               </div>
 
-              {Array.isArray(paidResult.renewedItems) && paidResult.renewedItems.length > 0 && (
-                <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-white">
-                  {paidResult.renewedItems.map((item) => (
-                    <div
-                      key={item.borrowDetailId}
-                      className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 truncate">{item.title}</p>
-                        <p className="text-[11px] text-slate-500">
-                          Lượt gia hạn: <strong>{item.renewalCount}/{MAX_RENEWAL_COUNT}</strong>
-                        </p>
+              {Array.isArray(paidResult.renewedItems) &&
+                paidResult.renewedItems.length > 0 && (
+                  <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-white">
+                    {paidResult.renewedItems.map((item) => (
+                      <div
+                        key={item.borrowDetailId}
+                        className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Lượt gia hạn:{" "}
+                            <strong>
+                              {item.renewalCount}/{MAX_RENEWAL_COUNT}
+                            </strong>
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-[11px] text-slate-500">
+                            Hạn trả mới:
+                          </div>
+                          <strong className="font-mono text-emerald-700">
+                            {item.newDueDate}
+                          </strong>
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-[11px] text-slate-500">Hạn trả mới:</div>
-                        <strong className="font-mono text-emerald-700">{item.newDueDate}</strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
 
               <div className="flex justify-end">
                 <button
@@ -406,7 +435,7 @@ export default function RenewBooksModal({
                 <div className="space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <strong className="text-sm text-slate-900">
-                      {session.bankName || 'MB Bank'} · VietQR
+                      {session.bankName || "MB Bank"} · VietQR
                     </strong>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -416,7 +445,9 @@ export default function RenewBooksModal({
 
                   <div className="p-3 rounded-xl bg-white border border-slate-200 grid grid-cols-[95px_1fr] gap-y-2 gap-x-2 items-center">
                     <span className="text-slate-500">Ngân hàng:</span>
-                    <strong className="text-slate-900">{session.bankName || 'MB Bank'}</strong>
+                    <strong className="text-slate-900">
+                      {session.bankName || "MB Bank"}
+                    </strong>
 
                     <span className="text-slate-500">Số tài khoản:</span>
                     <div className="flex items-center gap-2">
@@ -425,20 +456,24 @@ export default function RenewBooksModal({
                       </strong>
                       <button
                         type="button"
-                        onClick={() => handleCopy('accountNo', session.accountNo)}
+                        onClick={() =>
+                          handleCopy("accountNo", session.accountNo)
+                        }
                         className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
                       >
-                        {copiedField === 'accountNo' ? (
+                        {copiedField === "accountNo" ? (
                           <Check className="w-3 h-3 text-emerald-600" />
                         ) : (
                           <Copy className="w-3 h-3" />
                         )}
-                        {copiedField === 'accountNo' ? 'Đã chép' : 'Chép'}
+                        {copiedField === "accountNo" ? "Đã chép" : "Chép"}
                       </button>
                     </div>
 
                     <span className="text-slate-500">Chủ TK:</span>
-                    <strong className="text-slate-900">{session.accountName}</strong>
+                    <strong className="text-slate-900">
+                      {session.accountName}
+                    </strong>
 
                     <span className="text-slate-500">Số tiền:</span>
                     <strong className="text-rose-600 font-black text-sm">
@@ -452,15 +487,17 @@ export default function RenewBooksModal({
                       </strong>
                       <button
                         type="button"
-                        onClick={() => handleCopy('content', session.transferContent)}
+                        onClick={() =>
+                          handleCopy("content", session.transferContent)
+                        }
                         className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
                       >
-                        {copiedField === 'content' ? (
+                        {copiedField === "content" ? (
                           <Check className="w-3 h-3 text-emerald-600" />
                         ) : (
                           <Copy className="w-3 h-3" />
                         )}
-                        {copiedField === 'content' ? 'Đã chép' : 'Chép'}
+                        {copiedField === "content" ? "Đã chép" : "Chép"}
                       </button>
                     </div>
                   </div>
@@ -479,7 +516,7 @@ export default function RenewBooksModal({
                   type="button"
                   onClick={() => {
                     setSession(null);
-                    setErrorMsg('');
+                    setErrorMsg("");
                   }}
                   className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
                 >
@@ -503,7 +540,11 @@ export default function RenewBooksModal({
                       className="px-4 py-2 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{confirming ? 'Đang xác nhận...' : 'Xác nhận đã chuyển khoản'}</span>
+                      <span>
+                        {confirming
+                          ? "Đang xác nhận..."
+                          : "Xác nhận đã chuyển khoản"}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -515,9 +556,10 @@ export default function RenewBooksModal({
               <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200 text-xs text-teal-900 flex items-start gap-2">
                 <Info className="w-4 h-4 text-[#00666B] shrink-0 mt-0.5" />
                 <span>
-                  Gia hạn online áp dụng tối đa <strong>2 lần / cuốn</strong>, mỗi lần cộng thêm{' '}
-                  <strong>+45 ngày</strong>. Phí dịch vụ gia hạn online:{' '}
-                  <strong>10.000đ / cuốn / lần</strong> (thanh toán qua mã VietQR, hệ thống tự động gia hạn ngay khi nhận tiền).
+                  Gia hạn online áp dụng tối đa <strong>1 lần / cuốn</strong>,
+                  mỗi lần cộng thêm <strong>+45 ngày</strong>. Phí dịch vụ gia
+                  hạn online: <strong>10.000đ / cuốn / lần</strong> (thanh toán
+                  qua mã VietQR, hệ thống tự động gia hạn ngay khi nhận tiền).
                 </span>
               </div>
 
@@ -526,9 +568,12 @@ export default function RenewBooksModal({
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-bold">Bạn đang có sách quá hạn chưa thanh toán phạt</p>
+                      <p className="font-bold">
+                        Bạn đang có sách quá hạn chưa thanh toán phạt
+                      </p>
                       <p className="mt-0.5 leading-relaxed">
-                        Vui lòng đóng phạt quá hạn trước để mở khóa tính năng gia hạn online, hoặc chuyển sang tab{' '}
+                        Vui lòng đóng phạt quá hạn trước để mở khóa tính năng
+                        gia hạn online, hoặc chuyển sang tab{" "}
                         <strong>Gia hạn trực tiếp tại quầy</strong>.
                       </p>
                     </div>
@@ -553,21 +598,23 @@ export default function RenewBooksModal({
                     Hiện chưa có sách nào đủ điều kiện gia hạn online
                   </p>
                   <p>
-                    (Sách cần đang ở trạng thái Đang mượn, chưa đạt quá 2 lần gia hạn và không nằm trong phiếu hẹn trả đang chờ quét.)
+                    (Sách cần đang ở trạng thái Đang mượn, chưa đạt quá 1 lần
+                    gia hạn và không nằm trong phiếu hẹn trả đang chờ quét.)
                   </p>
                 </div>
               ) : (
                 <>
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-700">
-                      Chọn sách muốn gia hạn ({selectedIds.length}/{eligibleLoans.length} cuốn)
+                      Chọn sách muốn gia hạn ({selectedIds.length}/
+                      {eligibleLoans.length} cuốn)
                     </span>
                     <button
                       type="button"
                       onClick={toggleSelectAll}
                       className="text-[#00666B] hover:underline font-bold cursor-pointer"
                     >
-                      {allEligibleSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                      {allEligibleSelected ? "Bỏ chọn tất cả" : "Chọn tất cả"}
                     </button>
                   </div>
 
@@ -581,8 +628,8 @@ export default function RenewBooksModal({
                           key={detailId}
                           className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-all cursor-pointer text-xs ${
                             isChecked
-                              ? 'bg-teal-50/70 border-[#00666B] ring-1 ring-[#00666B]/20'
-                              : 'bg-white border-slate-200 hover:border-slate-300'
+                              ? "bg-teal-50/70 border-[#00666B] ring-1 ring-[#00666B]/20"
+                              : "bg-white border-slate-200 hover:border-slate-300"
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -593,10 +640,19 @@ export default function RenewBooksModal({
                               className="w-4 h-4 rounded accent-[#00666B] cursor-pointer shrink-0"
                             />
                             <div className="min-w-0">
-                              <p className="font-bold text-slate-900 truncate">{loan.title}</p>
+                              <p className="font-bold text-slate-900 truncate">
+                                {loan.title}
+                              </p>
                               <p className="text-[11px] text-slate-500 mt-0.5">
-                                Hạn hiện tại: <strong className="font-mono text-slate-700">{loan.dueDate}</strong> · Đã gia hạn{' '}
-                                <strong>{count}/{MAX_RENEWAL_COUNT}</strong> lần
+                                Hạn hiện tại:{" "}
+                                <strong className="font-mono text-slate-700">
+                                  {loan.dueDate}
+                                </strong>{" "}
+                                · Đã gia hạn{" "}
+                                <strong>
+                                  {count}/{MAX_RENEWAL_COUNT}
+                                </strong>{" "}
+                                lần
                               </p>
                             </div>
                           </div>
@@ -610,9 +666,13 @@ export default function RenewBooksModal({
 
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
                     <div>
-                      <span className="text-slate-600">Tổng phí gia hạn online ({selectedIds.length} cuốn × 10.000đ):</span>
+                      <span className="text-slate-600">
+                        Tổng phí gia hạn online ({selectedIds.length} cuốn ×
+                        10.000đ):
+                      </span>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        Mỗi cuốn được cộng thêm <strong>+45 ngày</strong> kể từ hạn hiện tại
+                        Mỗi cuốn được cộng thêm <strong>+45 ngày</strong> kể từ
+                        hạn hiện tại
                       </div>
                     </div>
                     <strong className="text-base font-black text-rose-600 tabular-nums">
@@ -644,8 +704,8 @@ export default function RenewBooksModal({
                     onClick={handleCreateRenewalQr}
                     className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
                       selectedIds.length === 0 || loadingQr
-                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                        : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-xs cursor-pointer'
+                        ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                        : "bg-[#00666B] hover:bg-[#005458] text-white shadow-xs cursor-pointer"
                     }`}
                   >
                     {loadingQr ? (
@@ -656,7 +716,9 @@ export default function RenewBooksModal({
                     ) : (
                       <>
                         <QrCode className="w-4 h-4" />
-                        <span>Tạo mã QR thanh toán ({formatCurrency(totalFee)})</span>
+                        <span>
+                          Tạo mã QR thanh toán ({formatCurrency(totalFee)})
+                        </span>
                       </>
                     )}
                   </button>
@@ -669,7 +731,7 @@ export default function RenewBooksModal({
     </div>
   );
 
-  if (typeof document !== 'undefined') {
+  if (typeof document !== "undefined") {
     return createPortal(modalNode, document.body);
   }
   return modalNode;

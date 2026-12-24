@@ -459,11 +459,7 @@ export default function ReturnScheduleModal({
                   <strong>{(finePreview.extraDaysFromToday * 5000).toLocaleString('vi-VN')} đ</strong>/cuốn quá hạn.
                 </div>
               )}
-              {finePreview.ticketLateFee === 0 && finePreview.accountFineAmount > 0 && (
-                <p className="text-[11px] text-amber-900 leading-snug">
-                  Các sách trong phiếu trả đều đúng hạn. Tài khoản hiện còn sách quá hạn khác (thủ thư có thể tích chọn đóng gộp tại quầy):
-                </p>
-              )}
+              
               <div className="space-y-1 text-[11px]">
                 <div className="flex items-center justify-between text-slate-700">
                   <span>Phí trễ hạn sách trong phiếu:</span>

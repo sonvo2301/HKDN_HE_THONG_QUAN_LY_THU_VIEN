@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   MapPin,
   CheckCircle2,
@@ -10,10 +10,10 @@ import {
   QrCode,
   AlertTriangle,
   X,
-} from 'lucide-react';
-import borrowApi, { MAX_BOOKS_PER_STUDENT } from '../services/borrowApi';
-import bookApi from '../services/bookApi';
-import OverdueFineQrModal from '../components/common/OverdueFineQrModal';
+} from "lucide-react";
+import borrowApi, { MAX_BOOKS_PER_STUDENT } from "../services/borrowApi";
+import bookApi from "../services/bookApi";
+import OverdueFineQrModal from "../components/common/OverdueFineQrModal";
 import {
   UTH_CAMPUSES,
   PICKUP_TIME_SLOTS,
@@ -23,14 +23,14 @@ import {
   getBookCampusQty,
   getAvailableCampusesForBook,
   evaluateCartForCampus,
-} from '../utils/campusStock';
+} from "../utils/campusStock";
 
 /**
  * CheckoutSchedulePage - Màn hình Xác nhận Đơn mượn & Đặt lịch hẹn Pick & Go (TV3 - Desktop)
  * Tuân thủ đầy đủ các quy tắc nghiệp vụ BR01 - BR08 của Thư viện UTH:
  * - BR01: Quản lý hạn mức tối đa 20 cuốn / sinh viên. Chặn nếu có nợ phạt.
  * - BR02: Thời hạn mượn mặc định 45 ngày kể từ khi nhận sách tại quầy.
- * - BR03: Quy định gia hạn online tối đa 2 lần (+7 ngày/lần).
+ * - BR03: Quy định gia hạn online tối đa 1 lần (+45 ngày/lần).
  * - BR04: Minh bạch tiền phạt 5.000 VNĐ / ngày / cuốn nếu trễ hạn.
  * - BR05: Cảnh báo thời gian giữ sách tối đa 48 giờ tại quầy trước khi tự động hủy.
  * - Bảng tóm tắt tài liệu, chọn 3 cơ sở đào tạo UTH, chọn ngày & khung giờ hẹn nhận, và xuất mã QR.
@@ -46,13 +46,13 @@ export default function CheckoutSchedulePagePC({
   onShowToast,
 }) {
   // 1. Chọn cơ sở nhận sách
-  const [selectedCampus, setSelectedCampus] = useState('CS1');
+  const [selectedCampus, setSelectedCampus] = useState("CS1");
   const [liveStockMap, setLiveStockMap] = useState({});
-  const [activeBorrowCount, setActiveBorrowCount] = useState(
-    () => Math.max(0, Number(initialActiveBorrowCount) || 0)
+  const [activeBorrowCount, setActiveBorrowCount] = useState(() =>
+    Math.max(0, Number(initialActiveBorrowCount) || 0),
   );
   const [selectedBookIds, setSelectedBookIds] = useState(() =>
-    (cartItems || []).map((b) => String(b.id ?? b.bookId))
+    (cartItems || []).map((b) => String(b.id ?? b.bookId)),
   );
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
   const [campusNotice, setCampusNotice] = useState(null);
@@ -62,14 +62,16 @@ export default function CheckoutSchedulePagePC({
 
   // 3. Chọn khung giờ nhận sách
   const [pickupTimeSlot, setPickupTimeSlot] = useState(
-    () => getFirstAvailableSlot(PICKUP_TIME_SLOTS, getLocalIsoDate(0), 'CS1')?.id || ''
+    () =>
+      getFirstAvailableSlot(PICKUP_TIME_SLOTS, getLocalIsoDate(0), "CS1")?.id ||
+      "",
   );
-  const [studentNote, setStudentNote] = useState('');
+  const [studentNote, setStudentNote] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState("");
   const [overdueBlock, setOverdueBlock] = useState({
     blocked: false,
-    reason: '',
+    reason: "",
     overdueDetailIds: [],
     totalFine: 0,
   });
@@ -81,8 +83,8 @@ export default function CheckoutSchedulePagePC({
   const timeSlots = PICKUP_TIME_SLOTS;
 
   const cartIdsKey = useMemo(
-    () => (cartItems || []).map((b) => String(b.id ?? b.bookId)).join(','),
-    [cartItems]
+    () => (cartItems || []).map((b) => String(b.id ?? b.bookId)).join(","),
+    [cartItems],
   );
 
   useEffect(() => {
@@ -103,12 +105,14 @@ export default function CheckoutSchedulePagePC({
     campusId,
     stockMap = liveStockMap,
     notifyUser = true,
-    options = {}
+    options = {},
   ) => {
     const { recheckAllAvailable = false } = options;
     const evaluation = evaluateCartForCampus(cartItems, campusId, stockMap);
     const campusObj = campuses.find((c) => c.id === campusId) || campuses[0];
-    const manualSet = recheckAllAvailable ? new Set() : new Set(manuallyUncheckedIds.map(String));
+    const manualSet = recheckAllAvailable
+      ? new Set()
+      : new Set(manuallyUncheckedIds.map(String));
     if (recheckAllAvailable) {
       setManuallyUncheckedIds([]);
     }
@@ -119,7 +123,9 @@ export default function CheckoutSchedulePagePC({
     setSelectedBookIds(nextSelectedIds);
 
     if (evaluation.unavailableBooks.length > 0 && notifyUser) {
-      const names = evaluation.unavailableBooks.map((b) => `"${b.title}"`).join(', ');
+      const names = evaluation.unavailableBooks
+        .map((b) => `"${b.title}"`)
+        .join(", ");
       setCampusNotice({
         campusCode: campusId,
         campusName: campusObj.name,
@@ -128,7 +134,7 @@ export default function CheckoutSchedulePagePC({
       });
       if (onShowToast) {
         onShowToast(
-          `${campusObj.name} không còn tồn kho ${evaluation.unavailableBooks.length} cuốn — đã tự động bỏ tích!`
+          `${campusObj.name} không còn tồn kho ${evaluation.unavailableBooks.length} cuốn — đã tự động bỏ tích!`,
         );
       }
     } else if (evaluation.unavailableBooks.length === 0) {
@@ -140,10 +146,15 @@ export default function CheckoutSchedulePagePC({
   useEffect(() => {
     const matchedSlot = timeSlots.find((s) => s.id === pickupTimeSlot);
     const isCurrentInvalid =
-      !matchedSlot || getTimeSlotStatus(matchedSlot, pickupDate, selectedCampus).disabled;
+      !matchedSlot ||
+      getTimeSlotStatus(matchedSlot, pickupDate, selectedCampus).disabled;
     if (isCurrentInvalid) {
-      const nextSlot = getFirstAvailableSlot(timeSlots, pickupDate, selectedCampus);
-      const nextId = nextSlot ? nextSlot.id : '';
+      const nextSlot = getFirstAvailableSlot(
+        timeSlots,
+        pickupDate,
+        selectedCampus,
+      );
+      const nextId = nextSlot ? nextSlot.id : "";
       if (pickupTimeSlot !== nextId) {
         setPickupTimeSlot(nextId);
       }
@@ -153,7 +164,9 @@ export default function CheckoutSchedulePagePC({
   useEffect(() => {
     if (!cartItems || cartItems.length === 0) return undefined;
     let cancelled = false;
-    const ids = cartItems.map((b) => Number(b.id ?? b.bookId)).filter((n) => Number.isFinite(n) && n > 0);
+    const ids = cartItems
+      .map((b) => Number(b.id ?? b.bookId))
+      .filter((n) => Number.isFinite(n) && n > 0);
     if (ids.length === 0) return undefined;
 
     bookApi
@@ -180,17 +193,17 @@ export default function CheckoutSchedulePagePC({
   });
   const bestCampus = campusAvailability.reduce(
     (best, cur) => (cur.count > best.count ? cur : best),
-    campusAvailability[0]
+    campusAvailability[0],
   );
 
   const selectedIdSet = new Set(selectedBookIds.map(String));
   const selectedBooks = cartItems.filter(
     (b) =>
       selectedIdSet.has(String(b.id ?? b.bookId)) &&
-      getBookCampusQty(b, selectedCampus, liveStockMap) > 0
+      getBookCampusQty(b, selectedCampus, liveStockMap) > 0,
   );
   const eligibleCountAtCampus = cartItems.filter(
-    (b) => getBookCampusQty(b, selectedCampus, liveStockMap) > 0
+    (b) => getBookCampusQty(b, selectedCampus, liveStockMap) > 0,
   ).length;
   const maxSlots = MAX_BOOKS_PER_STUDENT;
   const projectedTotal = activeBorrowCount + selectedBooks.length;
@@ -220,21 +233,28 @@ export default function CheckoutSchedulePagePC({
           if (elig.blockedByOverdue) {
             setOverdueBlock({
               blocked: true,
-              reason: elig.reason || '',
-              overdueDetailIds: (elig.overdueLoans || []).map((l) => l.borrowDetailId || l.id).filter(Boolean),
+              reason: elig.reason || "",
+              overdueDetailIds: (elig.overdueLoans || [])
+                .map((l) => l.borrowDetailId || l.id)
+                .filter(Boolean),
               totalFine: Number(elig.totalOverdueFine || 0),
             });
           } else {
-            setOverdueBlock({ blocked: false, reason: '', overdueDetailIds: [], totalFine: 0 });
+            setOverdueBlock({
+              blocked: false,
+              reason: "",
+              overdueDetailIds: [],
+              totalFine: 0,
+            });
           }
         })
         .catch(() => {});
     };
     refreshActiveCount();
-    window.addEventListener('uth-orders-changed', refreshActiveCount);
+    window.addEventListener("uth-orders-changed", refreshActiveCount);
     return () => {
       cancelled = true;
-      window.removeEventListener('uth-orders-changed', refreshActiveCount);
+      window.removeEventListener("uth-orders-changed", refreshActiveCount);
     };
   }, []);
 
@@ -244,28 +264,49 @@ export default function CheckoutSchedulePagePC({
       onShowToast(
         remainingQuota > 0
           ? `Vượt hạn mức ${maxSlots} cuốn (đang mượn ${activeBorrowCount} + chuẩn bị mượn ${selectedBooks.length}). Vui lòng bỏ tích bớt ${exceededBy} cuốn!`
-          : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn. Không thể mượn thêm khi chưa trả sách.`
+          : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn. Không thể mượn thêm khi chưa trả sách.`,
       );
     }
     prevExceededRef.current = isQuotaExceeded;
-  }, [isQuotaExceeded, activeBorrowCount, selectedBooks.length, exceededBy, remainingQuota, maxSlots]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    isQuotaExceeded,
+    activeBorrowCount,
+    selectedBooks.length,
+    exceededBy,
+    remainingQuota,
+    maxSlots,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selectedCampusObj = campuses.find((c) => c.id === selectedCampus) || campuses[0];
-  const selectedTimeSlotObj = timeSlots.find((t) => t.id === pickupTimeSlot) || timeSlots[0];
-  const selectedTimeSlotStatus = getTimeSlotStatus(selectedTimeSlotObj, pickupDate, selectedCampus);
-  const firstAvailableSlotForDate = getFirstAvailableSlot(timeSlots, pickupDate, selectedCampus);
+  const selectedCampusObj =
+    campuses.find((c) => c.id === selectedCampus) || campuses[0];
+  const selectedTimeSlotObj =
+    timeSlots.find((t) => t.id === pickupTimeSlot) || timeSlots[0];
+  const selectedTimeSlotStatus = getTimeSlotStatus(
+    selectedTimeSlotObj,
+    pickupDate,
+    selectedCampus,
+  );
+  const firstAvailableSlotForDate = getFirstAvailableSlot(
+    timeSlots,
+    pickupDate,
+    selectedCampus,
+  );
   const noSlotAvailableForDate = !firstAvailableSlotForDate;
   const hasPassedSlotOnDate = timeSlots.some(
-    (slot) => getTimeSlotStatus(slot, pickupDate, selectedCampus).reason === 'PASSED'
+    (slot) =>
+      getTimeSlotStatus(slot, pickupDate, selectedCampus).reason === "PASSED",
   );
 
   const handleSelectCampus = (campusId, options = {}) => {
     setSelectedCampus(campusId);
-    setErrorMessage('');
+    setErrorMessage("");
     const matchedSlot = timeSlots.find((s) => s.id === pickupTimeSlot);
-    if (!matchedSlot || getTimeSlotStatus(matchedSlot, pickupDate, campusId).disabled) {
+    if (
+      !matchedSlot ||
+      getTimeSlotStatus(matchedSlot, pickupDate, campusId).disabled
+    ) {
       const nextSlot = getFirstAvailableSlot(timeSlots, pickupDate, campusId);
-      setPickupTimeSlot(nextSlot ? nextSlot.id : '');
+      setPickupTimeSlot(nextSlot ? nextSlot.id : "");
     }
     applyCampusValidation(campusId, liveStockMap, true, options);
   };
@@ -277,25 +318,34 @@ export default function CheckoutSchedulePagePC({
       const alts = getAvailableCampusesForBook(book, liveStockMap);
       const altText =
         alts.length > 0
-          ? `Hiện còn tại: ${alts.map((a) => `${a.name} (${a.qty})`).join(', ')}`
-          : 'Hiện hết hàng trên cả 3 cơ sở';
+          ? `Hiện còn tại: ${alts.map((a) => `${a.name} (${a.qty})`).join(", ")}`
+          : "Hiện hết hàng trên cả 3 cơ sở";
       setCampusNotice({
         campusCode: selectedCampus,
         campusName: selectedCampusObj.name,
         unavailableBooks: [{ ...book, _alternativeCampuses: alts }],
         message: `Cuốn "${book.title}" không có tồn kho tại ${selectedCampusObj.name} (${altText}).`,
       });
-      if (onShowToast) onShowToast(`${selectedCampusObj.name} không có tồn kho cho "${book.title}".`);
+      if (onShowToast)
+        onShowToast(
+          `${selectedCampusObj.name} không có tồn kho cho "${book.title}".`,
+        );
       return;
     }
 
     const wasSelected = selectedIdSet.has(idKey);
     if (wasSelected) {
-      setManuallyUncheckedIds((prev) => (prev.includes(idKey) ? prev : [...prev, idKey]));
+      setManuallyUncheckedIds((prev) =>
+        prev.includes(idKey) ? prev : [...prev, idKey],
+      );
       setSelectedBookIds((prev) => prev.filter((id) => String(id) !== idKey));
     } else {
-      setManuallyUncheckedIds((prev) => prev.filter((id) => String(id) !== idKey));
-      setSelectedBookIds((prev) => (prev.some((id) => String(id) === idKey) ? prev : [...prev, idKey]));
+      setManuallyUncheckedIds((prev) =>
+        prev.filter((id) => String(id) !== idKey),
+      );
+      setSelectedBookIds((prev) =>
+        prev.some((id) => String(id) === idKey) ? prev : [...prev, idKey],
+      );
     }
   };
 
@@ -306,16 +356,20 @@ export default function CheckoutSchedulePagePC({
     if (eligibleIds.length === 0) return;
     const allSelected = eligibleIds.every((id) => selectedIdSet.has(id));
     if (allSelected) {
-      setManuallyUncheckedIds((prev) => Array.from(new Set([...prev.map(String), ...eligibleIds])));
+      setManuallyUncheckedIds((prev) =>
+        Array.from(new Set([...prev.map(String), ...eligibleIds])),
+      );
       setSelectedBookIds([]);
     } else {
       const eligibleSet = new Set(eligibleIds);
-      setManuallyUncheckedIds((prev) => prev.filter((id) => !eligibleSet.has(String(id))));
+      setManuallyUncheckedIds((prev) =>
+        prev.filter((id) => !eligibleSet.has(String(id))),
+      );
       setSelectedBookIds(eligibleIds);
     }
   };
 
-  // Tính toán ngày mượn hợp lệ (từ hôm nay đến 7 ngày tới)
+  // Tính toán ngày mượn hợp lệ (từ hôm nay đến 45 ngày tới)
   const [minDate] = useState(() => getLocalIsoDate(0));
   const [maxDate] = useState(() => getLocalIsoDate(7));
 
@@ -326,35 +380,39 @@ export default function CheckoutSchedulePagePC({
     if (overdueBlock.blocked) {
       setErrorMessage(
         overdueBlock.reason ||
-          'Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng thanh toán phạt qua mã QR trước khi tạo đơn mượn mới!'
+          "Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng thanh toán phạt qua mã QR trước khi tạo đơn mượn mới!",
       );
       return;
     }
     if (selectedBooks.length === 0) {
-      setErrorMessage('Vui lòng tích chọn ít nhất 1 cuốn sách có tồn kho tại cơ sở đã chọn để tạo đơn mượn!');
+      setErrorMessage(
+        "Vui lòng tích chọn ít nhất 1 cuốn sách có tồn kho tại cơ sở đã chọn để tạo đơn mượn!",
+      );
       return;
     }
     if (isQuotaExceeded) {
       setErrorMessage(
         remainingQuota > 0
           ? `Vượt hạn mức mượn tối đa ${maxSlots} cuốn (BR01). Hiện bạn đang mượn/đặt ${activeBorrowCount} cuốn và chọn ${selectedBooks.length} cuốn (tổng ${projectedTotal}/${maxSlots}). Vui lòng bỏ tích hoặc xóa bớt ít nhất ${exceededBy} cuốn!`
-          : `Bạn đã đạt hạn mức tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Vui lòng hoàn trả bớt sách trước khi tạo đơn mượn mới.`
+          : `Bạn đã đạt hạn mức tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Vui lòng hoàn trả bớt sách trước khi tạo đơn mượn mới.`,
       );
       return;
     }
     if (noSlotAvailableForDate) {
       setErrorMessage(
-        `Đã hết ca tiếp nhận trong ngày tại ${selectedCampusObj.name}, vui lòng chọn ngày khác.`
+        `Đã hết ca tiếp nhận trong ngày tại ${selectedCampusObj.name}, vui lòng chọn ngày khác.`,
       );
       return;
     }
     if (selectedTimeSlotStatus.disabled) {
-      setErrorMessage('Khung giờ tiếp nhận đã qua giờ hoặc không khả dụng. Vui lòng chọn ca tiếp theo hoặc ngày khác!');
+      setErrorMessage(
+        "Khung giờ tiếp nhận đã qua giờ hoặc không khả dụng. Vui lòng chọn ca tiếp theo hoặc ngày khác!",
+      );
       return;
     }
 
     setIsSubmitting(true);
-    setErrorMessage('');
+    setErrorMessage("");
 
     try {
       // 1. Kiểm tra quy định BR01 (Chặn nếu có nợ phạt hoặc vượt hạn mức 20 cuốn)
@@ -374,10 +432,12 @@ export default function CheckoutSchedulePagePC({
         pickupDate,
         pickupCampus: selectedCampus,
         pickupTimeSlot: selectedTimeSlotObj.id,
-        note: `Cơ sở ${selectedCampusObj.code} - ${selectedTimeSlotObj.time}${studentNote ? ' - ' + studentNote : ''}`,
+        note: `Cơ sở ${selectedCampusObj.code} - ${selectedTimeSlotObj.time}${studentNote ? " - " + studentNote : ""}`,
       });
 
-      const orderCode = result.orderCode || `OD-UTH-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+      const orderCode =
+        result.orderCode ||
+        `OD-UTH-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const newOrder = {
         code: orderCode,
         orderCode,
@@ -388,14 +448,14 @@ export default function CheckoutSchedulePagePC({
         pickupAddress: selectedCampusObj.address,
         pickupCounter: selectedCampusObj.counter,
         dueDate: result.expectedDueDate
-          ? `${String(result.expectedDueDate).split('-').reverse().join('/')} (45 ngày - BR02)`
-          : '45 ngày kể từ khi ký nhận tại quầy (BR02)',
+          ? `${String(result.expectedDueDate).split("-").reverse().join("/")} (45 ngày - BR02)`
+          : "45 ngày kể từ khi ký nhận tại quầy (BR02)",
         books: [...selectedBooks],
         totalBooks: selectedBooks.length,
-        status: result.status || 'NEW',
+        status: result.status || "NEW",
         studentNote: studentNote.trim(),
-        createdAt: new Date().toLocaleDateString('vi-VN'),
-        expireTime48h: '48 giờ sau khi đơn được soạn sẵn (BR05)',
+        createdAt: new Date().toLocaleDateString("vi-VN"),
+        expireTime48h: "48 giờ sau khi đơn được soạn sẵn (BR05)",
         qrCodeBase64: result.qrCodeBase64,
       };
 
@@ -412,7 +472,10 @@ export default function CheckoutSchedulePagePC({
       }
     } catch (error) {
       setIsSubmitting(false);
-      setErrorMessage(error?.message || 'Không thể tạo đơn đặt mượn sách. Vui lòng kiểm tra lại!');
+      setErrorMessage(
+        error?.message ||
+          "Không thể tạo đơn đặt mượn sách. Vui lòng kiểm tra lại!",
+      );
     }
   };
 
@@ -428,7 +491,8 @@ export default function CheckoutSchedulePagePC({
             Giỏ Mượn Của Bạn Đang Trống
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
-            Bạn chưa chọn cuốn sách nào vào giỏ mượn Pick &amp; Go. Hãy khám phá kho giáo trình UTH để chọn tối đa 20 đầu sách mượn về nhà.
+            Bạn chưa chọn cuốn sách nào vào giỏ mượn Pick &amp; Go. Hãy khám phá
+            kho giáo trình UTH để chọn tối đa 20 đầu sách mượn về nhà.
           </p>
         </div>
         <button
@@ -471,14 +535,17 @@ export default function CheckoutSchedulePagePC({
             </h1>
 
             <p className="text-xs sm:text-sm text-teal-100/90 max-w-2xl leading-relaxed">
-              Thủ thư sẽ gom sẵn tài liệu ra khay tiếp nhận riêng tại cơ sở đào tạo bạn chọn. Nhận sách bằng mã QR tại quầy trong dưới 30 giây.
+              Thủ thư sẽ gom sẵn tài liệu ra khay tiếp nhận riêng tại cơ sở đào
+              tạo bạn chọn. Nhận sách bằng mã QR tại quầy trong dưới 30 giây.
             </p>
           </div>
 
           <div className="grid grid-cols-2 items-stretch gap-3 shrink-0">
             <div
               className={`px-4 py-2.5 backdrop-blur-md rounded-2xl border text-center flex flex-col items-center justify-center ${
-                isQuotaExceeded ? 'bg-rose-500/20 border-rose-300/60' : 'bg-white/10 border-white/15'
+                isQuotaExceeded
+                  ? "bg-rose-500/20 border-rose-300/60"
+                  : "bg-white/10 border-white/15"
               }`}
             >
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-200/80 block">
@@ -486,7 +553,7 @@ export default function CheckoutSchedulePagePC({
               </span>
               <strong
                 className={`text-sm font-black font-mono ${
-                  isQuotaExceeded ? 'text-rose-200' : 'text-amber-300'
+                  isQuotaExceeded ? "text-rose-200" : "text-amber-300"
                 }`}
               >
                 {projectedTotal} / {maxSlots} cuốn
@@ -499,14 +566,19 @@ export default function CheckoutSchedulePagePC({
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-200/80 block">
                 Thời Hạn BR02
               </span>
-              <strong className="text-sm font-black text-amber-300 font-mono">45 ngày</strong>
+              <strong className="text-sm font-black text-amber-300 font-mono">
+                45 ngày
+              </strong>
             </div>
           </div>
         </div>
       </div>
 
       {/* 2. BỐ CỤC 2 CỘT: CỘT BẢNG TÀI LIỆU (TRÁI) + CỘT CHỌN LỊCH HẸN & CƠ SỞ (PHẢI) */}
-      <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+      <form
+        onSubmit={handleConfirmOrder}
+        className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start"
+      >
         {/* ================= CỘT TRÁI (7 CỘT): BẢNG TÓM TẮT TÀI LIỆU ================= */}
         <div className="xl:col-span-7 space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
@@ -517,10 +589,12 @@ export default function CheckoutSchedulePagePC({
                 </div>
                 <div>
                   <h2 className="text-base font-black text-slate-900 font-heading">
-                    Danh Sách Giáo Trình Mượn (Đã tích {selectedBooks.length}/{cartItems.length})
+                    Danh Sách Giáo Trình Mượn (Đã tích {selectedBooks.length}/
+                    {cartItems.length})
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Tích chọn các cuốn muốn mượn và kiểm tra tồn kho tại {selectedCampusObj.name}
+                    Tích chọn các cuốn muốn mượn và kiểm tra tồn kho tại{" "}
+                    {selectedCampusObj.name}
                   </p>
                 </div>
               </div>
@@ -546,7 +620,8 @@ export default function CheckoutSchedulePagePC({
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <strong className="text-rose-900 block">
-                      Vượt hạn mức mượn tối đa {maxSlots} cuốn (BR01) — Đã tạm chặn mượn sách!
+                      Vượt hạn mức mượn tối đa {maxSlots} cuốn (BR01) — Đã tạm
+                      chặn mượn sách!
                     </strong>
                     <p className="text-[11px] text-rose-800 leading-relaxed">
                       {remainingQuota > 0
@@ -569,7 +644,8 @@ export default function CheckoutSchedulePagePC({
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <strong className="text-amber-900 block">
-                        Sách không có tồn kho tại {campusNotice.campusName} — Đã tự động bỏ tích!
+                        Sách không có tồn kho tại {campusNotice.campusName} — Đã
+                        tự động bỏ tích!
                       </strong>
                       <p className="text-[11px] text-amber-800 leading-relaxed">
                         {campusNotice.message}
@@ -578,10 +654,10 @@ export default function CheckoutSchedulePagePC({
                         <ul className="space-y-0.5 text-[11px]">
                           {campusNotice.unavailableBooks.map((ub, i) => (
                             <li key={ub.id || i}>
-                              • <strong>{ub.title}</strong>:{' '}
+                              • <strong>{ub.title}</strong>:{" "}
                               {ub._alternativeCampuses?.length > 0
-                                ? `Hiện còn tại ${ub._alternativeCampuses.map((a) => `${a.name} (${a.qty})`).join(', ')}`
-                                : 'Hết hàng trên cả 3 cơ sở'}
+                                ? `Hiện còn tại ${ub._alternativeCampuses.map((a) => `${a.name} (${a.qty})`).join(", ")}`
+                                : "Hết hàng trên cả 3 cơ sở"}
                             </li>
                           ))}
                         </ul>
@@ -597,15 +673,22 @@ export default function CheckoutSchedulePagePC({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                {bestCampus && bestCampus.id !== selectedCampus && bestCampus.count > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCampus(bestCampus.id, { recheckAllAvailable: true })}
-                    className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] cursor-pointer"
-                  >
-                    Chuyển sang {bestCampus.name} (Đủ {bestCampus.count}/{cartItems.length} cuốn)
-                  </button>
-                )}
+                {bestCampus &&
+                  bestCampus.id !== selectedCampus &&
+                  bestCampus.count > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSelectCampus(bestCampus.id, {
+                          recheckAllAvailable: true,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] cursor-pointer"
+                    >
+                      Chuyển sang {bestCampus.name} (Đủ {bestCampus.count}/
+                      {cartItems.length} cuốn)
+                    </button>
+                  )}
               </div>
             )}
 
@@ -617,7 +700,10 @@ export default function CheckoutSchedulePagePC({
                     <th className="py-3 px-2.5 pl-4 text-center">
                       <input
                         type="checkbox"
-                        checked={eligibleCountAtCampus > 0 && selectedBooks.length === eligibleCountAtCampus}
+                        checked={
+                          eligibleCountAtCampus > 0 &&
+                          selectedBooks.length === eligibleCountAtCampus
+                        }
                         disabled={eligibleCountAtCampus === 0}
                         onChange={handleToggleAllEligible}
                         aria-label="Chọn tất cả sách khả dụng tại cơ sở"
@@ -628,113 +714,139 @@ export default function CheckoutSchedulePagePC({
                     <th className="py-3 px-2.5">Tài liệu / Giáo trình</th>
                     <th className="py-3 px-2.5">Chuyên ngành</th>
                     <th className="py-3 px-2.5">Vị trí kệ</th>
-                    <th className="py-3 px-2.5 text-center">Kho tại {selectedCampus}</th>
+                    <th className="py-3 px-2.5 text-center">
+                      Kho tại {selectedCampus}
+                    </th>
                     <th className="py-3 px-2.5 pr-4 text-center">Xóa</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {cartItems.map((book, idx) => {
                     const idKey = String(book.id ?? book.bookId ?? idx);
-                    const campusQty = getBookCampusQty(book, selectedCampus, liveStockMap);
+                    const campusQty = getBookCampusQty(
+                      book,
+                      selectedCampus,
+                      liveStockMap,
+                    );
                     const isAvailableAtCampus = campusQty > 0;
-                    const isChecked = isAvailableAtCampus && selectedIdSet.has(idKey);
+                    const isChecked =
+                      isAvailableAtCampus && selectedIdSet.has(idKey);
                     const altCampuses = !isAvailableAtCampus
                       ? getAvailableCampusesForBook(book, liveStockMap)
                       : [];
                     return (
-                    <tr
-                      key={book.id || idx}
-                      onClick={() => handleToggleBook(book)}
-                      className={`transition-colors cursor-pointer ${
-                        !isAvailableAtCampus
-                          ? 'bg-rose-50/60 opacity-85'
-                          : isChecked
-                          ? 'bg-teal-50/30 hover:bg-teal-50/50'
-                          : 'hover:bg-slate-50/70'
-                      }`}
-                    >
-                      <td className="py-3.5 px-2.5 pl-4 text-center" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          disabled={!isAvailableAtCampus}
-                          onChange={() => handleToggleBook(book)}
-                          aria-label={`Chọn mượn ${book.title}`}
-                          className="w-4 h-4 rounded border-slate-300 text-[#00666B] focus:ring-[#00666B] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                        />
-                      </td>
-                      <td className="py-3.5 px-2.5 font-mono text-slate-400 font-bold">
-                        {String(idx + 1).padStart(2, '0')}
-                      </td>
-                      <td className="py-3.5 px-2.5 min-w-[160px]">
-                        <div className="flex items-start gap-2.5">
-                          <div
-                            style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
-                            className="w-9 h-12 rounded-md text-white p-1 flex flex-col justify-between shrink-0 shadow-xs"
-                          >
-                            <span className="text-[6px] font-bold text-center block">UTH</span>
-                            <span className="text-[5px] font-black uppercase text-center line-clamp-1">
-                              {book.title}
-                            </span>
-                            <span className="text-[5px] text-center opacity-80 block">{book.publishYear || '2024'}</span>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <h4 className="font-bold text-slate-900 line-clamp-2 leading-snug">
-                              {book.title}
-                            </h4>
-                            <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                              Tác giả: <span className="font-semibold text-slate-700">{book.author}</span>
-                            </p>
-                            <span className="text-[10px] font-mono text-slate-400 block mt-0.5">
-                              Mã: {book.code}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-2.5">
-                        <span className="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200/60">
-                          {book.category}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-2.5">
-                        <div className="flex items-start gap-1 text-[11px] text-slate-600 font-medium">
-                          <MapPin className="w-3 h-3 text-[#00666B] shrink-0 mt-0.5" />
-                          <span>{book.location || 'Khu CNTT · Kệ A2'}</span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-2.5 text-center">
-                        {isAvailableAtCampus ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 whitespace-nowrap">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            <span>Còn {campusQty} cuốn</span>
-                          </span>
-                        ) : (
-                          <div className="space-y-0.5">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200 whitespace-nowrap">
-                              Hết tại {selectedCampus}
-                            </span>
-                            {altCampuses.length > 0 && (
-                              <span className="block text-[10px] text-slate-500">
-                                Còn: {altCampuses.map((a) => `${a.code} (${a.qty})`).join(', ')}
+                      <tr
+                        key={book.id || idx}
+                        onClick={() => handleToggleBook(book)}
+                        className={`transition-colors cursor-pointer ${
+                          !isAvailableAtCampus
+                            ? "bg-rose-50/60 opacity-85"
+                            : isChecked
+                              ? "bg-teal-50/30 hover:bg-teal-50/50"
+                              : "hover:bg-slate-50/70"
+                        }`}
+                      >
+                        <td
+                          className="py-3.5 px-2.5 pl-4 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={!isAvailableAtCampus}
+                            onChange={() => handleToggleBook(book)}
+                            aria-label={`Chọn mượn ${book.title}`}
+                            className="w-4 h-4 rounded border-slate-300 text-[#00666B] focus:ring-[#00666B] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                          />
+                        </td>
+                        <td className="py-3.5 px-2.5 font-mono text-slate-400 font-bold">
+                          {String(idx + 1).padStart(2, "0")}
+                        </td>
+                        <td className="py-3.5 px-2.5 min-w-[160px]">
+                          <div className="flex items-start gap-2.5">
+                            <div
+                              style={{
+                                backgroundColor:
+                                  book.coverTheme?.bg || "#00666B",
+                              }}
+                              className="w-9 h-12 rounded-md text-white p-1 flex flex-col justify-between shrink-0 shadow-xs"
+                            >
+                              <span className="text-[6px] font-bold text-center block">
+                                UTH
                               </span>
-                            )}
+                              <span className="text-[5px] font-black uppercase text-center line-clamp-1">
+                                {book.title}
+                              </span>
+                              <span className="text-[5px] text-center opacity-80 block">
+                                {book.publishYear || "2024"}
+                              </span>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <h4 className="font-bold text-slate-900 line-clamp-2 leading-snug">
+                                {book.title}
+                              </h4>
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                Tác giả:{" "}
+                                <span className="font-semibold text-slate-700">
+                                  {book.author}
+                                </span>
+                              </p>
+                              <span className="text-[10px] font-mono text-slate-400 block mt-0.5">
+                                Mã: {book.code}
+                              </span>
+                            </div>
                           </div>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-2.5 pr-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {onRemoveItem && (
-                          <button
-                            type="button"
-                            onClick={() => onRemoveItem(book.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            title="Xóa tài liệu khỏi đơn"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
+                        </td>
+                        <td className="py-3.5 px-2.5">
+                          <span className="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200/60">
+                            {book.category}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-2.5">
+                          <div className="flex items-start gap-1 text-[11px] text-slate-600 font-medium">
+                            <MapPin className="w-3 h-3 text-[#00666B] shrink-0 mt-0.5" />
+                            <span>{book.location || "Khu CNTT · Kệ A2"}</span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-2.5 text-center">
+                          {isAvailableAtCampus ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              <span>Còn {campusQty} cuốn</span>
+                            </span>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200 whitespace-nowrap">
+                                Hết tại {selectedCampus}
+                              </span>
+                              {altCampuses.length > 0 && (
+                                <span className="block text-[10px] text-slate-500">
+                                  Còn:{" "}
+                                  {altCampuses
+                                    .map((a) => `${a.code} (${a.qty})`)
+                                    .join(", ")}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td
+                          className="py-3.5 px-2.5 pr-4 text-center whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {onRemoveItem && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveItem(book.id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              title="Xóa tài liệu khỏi đơn"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
                   })}
                 </tbody>
               </table>
@@ -744,22 +856,31 @@ export default function CheckoutSchedulePagePC({
             <div className="p-4 bg-slate-50/70 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Thời hạn mượn: <strong>45 ngày</strong> (BR02)</span>
+                <span>
+                  Thời hạn mượn: <strong>45 ngày</strong> (BR02)
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#00666B] shrink-0" />
-                <span>Gia hạn trực tuyến: <strong>+7 ngày</strong> (BR03)</span>
+                <span>
+                  Gia hạn trực tuyến: <strong>+45 ngày</strong> (BR03)
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Phạt quá hạn: <strong>5.000đ/ngày</strong> (BR04)</span>
+                <span>
+                  Phạt quá hạn: <strong>5.000đ/ngày</strong> (BR04)
+                </span>
               </div>
             </div>
           </div>
 
           {/* Khối Ghi chú của sinh viên */}
           <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-3">
-            <label htmlFor="student-note" className="block text-xs font-bold text-slate-900 uppercase tracking-wider">
+            <label
+              htmlFor="student-note"
+              className="block text-xs font-bold text-slate-900 uppercase tracking-wider"
+            >
               Ghi chú cho thủ thư soạn sách (Tùy chọn)
             </label>
             <textarea
@@ -792,7 +913,9 @@ export default function CheckoutSchedulePagePC({
             <div className="space-y-3">
               <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center justify-between">
                 <span>1. Chọn Cơ sở thư viện UTH</span>
-                <span className="text-[10px] text-teal-700 font-mono font-bold">3 Cơ sở</span>
+                <span className="text-[10px] text-teal-700 font-mono font-bold">
+                  3 Cơ sở
+                </span>
               </label>
 
               <div className="space-y-2.5">
@@ -804,8 +927,8 @@ export default function CheckoutSchedulePagePC({
                       onClick={() => handleSelectCampus(campus.id)}
                       className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
                         isSelected
-                          ? 'border-[#00666B] bg-teal-50/50 shadow-xs ring-2 ring-[#00666B]/20'
-                          : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60'
+                          ? "border-[#00666B] bg-teal-50/50 shadow-xs ring-2 ring-[#00666B]/20"
+                          : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60"
                       }`}
                     >
                       <input
@@ -817,20 +940,24 @@ export default function CheckoutSchedulePagePC({
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
-                          <strong className="text-xs font-bold text-slate-900">{campus.name}</strong>
+                          <strong className="text-xs font-bold text-slate-900">
+                            {campus.name}
+                          </strong>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                               campus.count === cartItems.length
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                 : campus.count > 0
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                                  : "bg-rose-50 text-rose-700 border-rose-200"
                             }`}
                           >
                             Đủ {campus.count}/{cartItems.length} cuốn
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{campus.address}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                          {campus.address}
+                        </p>
                         <span className="text-[10px] font-mono text-[#00666B] block mt-1 font-semibold">
                           Giờ phục vụ: {campus.scheduleHours || campus.hours}
                         </span>
@@ -843,9 +970,14 @@ export default function CheckoutSchedulePagePC({
 
             {/* 2. Chọn Ngày nhận sách */}
             <div className="space-y-3 pt-2 border-t border-slate-100">
-              <label htmlFor="pickup-date-input" className="block text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center justify-between">
+              <label
+                htmlFor="pickup-date-input"
+                className="block text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center justify-between"
+              >
                 <span>2. Ngày hẹn lấy sách</span>
-                <span className="text-[10px] text-slate-400 font-medium">Tối đa trong 7 ngày</span>
+                <span className="text-[10px] text-slate-400 font-medium">
+                  Tối đa trong 45 ngày
+                </span>
               </label>
 
               <div className="relative">
@@ -871,7 +1003,11 @@ export default function CheckoutSchedulePagePC({
               <div className="space-y-2">
                 {timeSlots.map((slot) => {
                   const isSelected = pickupTimeSlot === slot.id;
-                  const slotStatus = getTimeSlotStatus(slot, pickupDate, selectedCampus);
+                  const slotStatus = getTimeSlotStatus(
+                    slot,
+                    pickupDate,
+                    selectedCampus,
+                  );
                   const isSlotDisabled = slotStatus.disabled;
 
                   return (
@@ -882,10 +1018,10 @@ export default function CheckoutSchedulePagePC({
                       }}
                       className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
                         isSlotDisabled
-                          ? 'opacity-55 cursor-not-allowed bg-slate-100 border-slate-200'
+                          ? "opacity-55 cursor-not-allowed bg-slate-100 border-slate-200"
                           : isSelected
-                          ? 'border-[#00666B] bg-teal-50/60 shadow-xs cursor-pointer'
-                          : 'border-slate-200 hover:bg-slate-50 cursor-pointer'
+                            ? "border-[#00666B] bg-teal-50/60 shadow-xs cursor-pointer"
+                            : "border-slate-200 hover:bg-slate-50 cursor-pointer"
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
@@ -898,20 +1034,26 @@ export default function CheckoutSchedulePagePC({
                           className="text-[#00666B] focus:ring-[#00666B] cursor-pointer disabled:cursor-not-allowed"
                         />
                         <div>
-                          <strong className={`text-xs font-bold block ${isSlotDisabled ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
+                          <strong
+                            className={`text-xs font-bold block ${isSlotDisabled ? "text-slate-500 line-through" : "text-slate-900"}`}
+                          >
                             {slot.label} ({slot.time})
                           </strong>
-                          <span className="text-[11px] text-slate-500 block">{slot.desc}</span>
+                          <span className="text-[11px] text-slate-500 block">
+                            {slot.desc}
+                          </span>
                         </div>
                       </div>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${
-                          isSlotDisabled && slotStatus.reason === 'PASSED'
-                            ? 'text-rose-700 bg-rose-50 border-rose-200'
-                            : 'text-slate-600 bg-white border-slate-200'
+                          isSlotDisabled && slotStatus.reason === "PASSED"
+                            ? "text-rose-700 bg-rose-50 border-rose-200"
+                            : "text-slate-600 bg-white border-slate-200"
                         }`}
                       >
-                        {isSlotDisabled && slotStatus.label ? slotStatus.label : slot.badge}
+                        {isSlotDisabled && slotStatus.label
+                          ? slotStatus.label
+                          : slot.badge}
                       </span>
                     </div>
                   );
@@ -923,7 +1065,8 @@ export default function CheckoutSchedulePagePC({
                   <div className="flex items-start gap-2 min-w-0">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span className="text-[11px] font-semibold leading-snug">
-                      Đã hết ca tiếp nhận trong ngày tại {selectedCampusObj.name}, vui lòng chọn ngày khác.
+                      Đã hết ca tiếp nhận trong ngày tại{" "}
+                      {selectedCampusObj.name}, vui lòng chọn ngày khác.
                     </span>
                   </div>
                   <button
@@ -936,7 +1079,8 @@ export default function CheckoutSchedulePagePC({
                 </div>
               ) : hasPassedSlotOnDate ? (
                 <p className="text-[11px] text-amber-700 font-medium">
-                  • Các ca đã qua giờ bắt đầu hôm nay đã bị khóa; chỉ cho phép đặt các ca kế tiếp.
+                  • Các ca đã qua giờ bắt đầu hôm nay đã bị khóa; chỉ cho phép
+                  đặt các ca kế tiếp.
                 </p>
               ) : null}
             </div>
@@ -948,7 +1092,9 @@ export default function CheckoutSchedulePagePC({
                 <span>Lưu ý quan trọng về đơn mượn (BR05)</span>
               </div>
               <p className="text-[11px] text-amber-800 leading-relaxed">
-                Đơn hàng sẽ được tự động hủy và sách chuyển lại về kho chung nếu bạn không đến quét QR nhận sách trong vòng <strong>48 giờ</strong> kể từ thời điểm hẹn.
+                Đơn hàng sẽ được tự động hủy và sách chuyển lại về kho chung nếu
+                bạn không đến quét QR nhận sách trong vòng{" "}
+                <strong>48 giờ</strong> kể từ thời điểm hẹn.
               </p>
             </div>
 
@@ -958,8 +1104,12 @@ export default function CheckoutSchedulePagePC({
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
-                    <p className="font-bold text-rose-950">Chức năng đặt mượn mới đang bị khóa</p>
-                    <p className="text-[11px] leading-relaxed">{overdueBlock.reason}</p>
+                    <p className="font-bold text-rose-950">
+                      Chức năng đặt mượn mới đang bị khóa
+                    </p>
+                    <p className="text-[11px] leading-relaxed">
+                      {overdueBlock.reason}
+                    </p>
                   </div>
                 </div>
                 {overdueBlock.overdueDetailIds.length > 0 && (
@@ -970,7 +1120,8 @@ export default function CheckoutSchedulePagePC({
                   >
                     <QrCode className="w-4 h-4" />
                     <span>
-                      Quét QR đóng phạt ngay ({overdueBlock.totalFine.toLocaleString('vi-VN')}đ)
+                      Quét QR đóng phạt ngay (
+                      {overdueBlock.totalFine.toLocaleString("vi-VN")}đ)
                     </span>
                   </button>
                 )}
@@ -1004,8 +1155,8 @@ export default function CheckoutSchedulePagePC({
                 }
                 className={`w-full py-3.5 px-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
                   isSubmitting
-                    ? 'bg-slate-400 text-white cursor-wait'
-                    : 'bg-[#00666B] hover:bg-[#005458] text-white hover:shadow-lg'
+                    ? "bg-slate-400 text-white cursor-wait"
+                    : "bg-[#00666B] hover:bg-[#005458] text-white hover:shadow-lg"
                 }`}
               >
                 {isSubmitting ? (
