@@ -785,18 +785,7 @@ public class BorrowService {
                 : null;
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), Sort.by("createdAt").descending());
         Page<BorrowOrder> orders = borrowOrderRepository.searchBorrowOrders(keyword, status, normalizedCampus, pageable);
-        orders.getContent().forEach(order -> {
-            if (order.getUser() != null) {
-                order.getUser().getFullName();
-            }
-            if (order.getBorrowDetails() != null) {
-                order.getBorrowDetails().forEach(detail -> {
-                    if (detail.getBook() != null) {
-                        detail.getBook().getTitle();
-                    }
-                });
-            }
-        });
+        orders.getContent().forEach(this::initializeOrderAssociations);
         return orders;
     }
 
@@ -1014,6 +1003,9 @@ public class BorrowService {
             order.getBorrowDetails().forEach(detail -> {
                 if (detail.getBook() != null) {
                     detail.getBook().getTitle();
+                }
+                if (detail.getBookCopy() != null) {
+                    detail.getBookCopy().getCopyCode();
                 }
             });
         }

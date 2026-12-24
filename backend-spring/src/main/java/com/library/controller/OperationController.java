@@ -7,6 +7,9 @@ import com.library.entity.*;
 import com.library.enums.*;
 import com.library.repository.*;
 import com.library.service.BorrowService;
+import com.library.service.EmailService;
+import com.library.service.QrService;
+import com.library.service.ReminderScheduler;
 import com.library.service.ReturnService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -59,6 +62,9 @@ public class OperationController {
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final ReturnService returnService;
+    private final QrService qrService;
+    private final EmailService emailService;
+    private final ReminderScheduler reminderScheduler;
 
     /**
      * Thủ thư quét QR đơn mượn để bàn giao sách tại quầy:

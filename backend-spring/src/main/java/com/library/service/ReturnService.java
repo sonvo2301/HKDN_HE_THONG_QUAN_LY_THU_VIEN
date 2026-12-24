@@ -1173,6 +1173,9 @@ public class ReturnService {
                     if (rd.getBorrowDetail().getBook() != null) {
                         rd.getBorrowDetail().getBook().getTitle();
                     }
+                    if (rd.getBorrowDetail().getBookCopy() != null) {
+                        rd.getBorrowDetail().getBookCopy().getCopyCode();
+                    }
                     if (rd.getBorrowDetail().getBorrowOrder() != null) {
                         String origin = CampusCode.resolveOrDefault(
                                 rd.getBorrowDetail().getBorrowOrder().getPickupCampus(),
