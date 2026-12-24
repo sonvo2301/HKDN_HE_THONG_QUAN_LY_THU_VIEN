@@ -312,39 +312,29 @@ export default function DeskRenewalPage() {
         </div>
       )}
 
-      {/* Header */}
-      <div className="card" style={{ padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h2 style={{ margin: '0 0 4px', fontSize: '18px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <CalendarClock size={20} color="#0f766e" /> Gia hạn sách trực tiếp tại quầy
-          </h2>
-          <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
-            Quét QR sinh viên (hoặc nhập MSSV) → Quét mã QR từng cuốn sách sinh viên mang lên để đối chiếu đúng bản và gia hạn miễn phí (+45 ngày cộng dồn, tối đa 2 lần).
-          </p>
-        </div>
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '6px 12px',
-            borderRadius: '8px',
-            background: '#f0fdfa',
-            border: '1px solid #99f6e4',
-            color: '#0f766e',
-            fontSize: '12px',
-            fontWeight: 700,
-          }}
-        >
-          <MapPin size={14} />
-          {isAdmin ? 'Admin · Toàn hệ thống' : `Quầy trực: ${getCampusDisplayName(lockedCampus)}`}
-        </span>
-      </div>
-
       {/* Buoc 1: Tra cuu Sinh vien */}
       <div className="card" style={{ padding: '16px 20px' }}>
-        <div style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <User size={15} color="#2563eb" /> Bước 1: Quét mã QR sinh viên hoặc nhập MSSV
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+          <div style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <User size={15} color="#2563eb" /> Bước 1: Quét mã QR sinh viên hoặc nhập MSSV
+          </div>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 10px',
+              borderRadius: '8px',
+              background: '#f0fdfa',
+              border: '1px solid #99f6e4',
+              color: '#0f766e',
+              fontSize: '11.5px',
+              fontWeight: 700,
+            }}
+          >
+            <MapPin size={13} />
+            {isAdmin ? 'Admin · Toàn hệ thống' : `Quầy trực: ${getCampusDisplayName(lockedCampus)}`}
+          </span>
         </div>
         <form
           onSubmit={(e) => {

@@ -129,11 +129,13 @@ describe('FineTrackingPage', () => {
       fireEvent.click(printReceiptButtons[0])
     })
 
-    /* Kiem tra giao dien modal bien lai hien thi day du thong tin */
+    /* Kiem tra giao dien modal bien lai hien thi day du thong tin va ma tai lieu thay vi ten dai */
     expect(screen.getByText(/Biên nhận thu phạt/i)).toBeInTheDocument()
     expect(screen.getByText('Thư viện ĐH Giao thông Vận tải TP.HCM (UTH)')).toBeInTheDocument()
     expect(screen.getByText('Người nộp phạt:')).toBeInTheDocument()
     expect(screen.getByText('Mã số sinh viên (MSSV):')).toBeInTheDocument()
+    expect(screen.getByText('Tài liệu liên quan:')).toBeInTheDocument()
+    expect(screen.getByText('UTH-TOAN-0501')).toBeInTheDocument()
     expect(screen.getByText('Tổng số tiền đã thu:')).toBeInTheDocument()
 
     /* Nhan nut In bien lai trong modal */

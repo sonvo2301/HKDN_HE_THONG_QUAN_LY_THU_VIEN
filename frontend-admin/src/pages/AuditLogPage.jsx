@@ -335,16 +335,16 @@ export default function AuditLogPage() {
                 Không tìm thấy bản ghi nhật ký nào phù hợp.
               </div>
             ) : (
-              <table>
+              <table className="fit-table">
                 <thead>
                   <tr>
-                    <th>THỜI GIAN</th>
-                    <th>NHÂN VIÊN THỰC HIỆN</th>
-                    <th>LOẠI HÀNH ĐỘNG</th>
-                    <th>ĐỐI TƯỢNG TÁC ĐỘNG</th>
-                    <th>KÊNH / THIẾT BỊ</th>
-                    <th>CHI TIẾT THAO TÁC</th>
-                    <th style={{ textAlign: 'right' }}>XEM</th>
+                    <th style={{ width: '10%' }}>THỜI GIAN</th>
+                    <th style={{ width: '14%' }}>NHÂN VIÊN THỰC HIỆN</th>
+                    <th style={{ width: '14%' }}>LOẠI HÀNH ĐỘNG</th>
+                    <th style={{ width: '16%' }}>ĐỐI TƯỢNG TÁC ĐỘNG</th>
+                    <th style={{ width: '13%' }}>KÊNH / THIẾT BỊ</th>
+                    <th style={{ width: '27%' }}>CHI TIẾT THAO TÁC</th>
+                    <th style={{ width: '6%', textAlign: 'right' }}>XEM</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -387,10 +387,6 @@ export default function AuditLogPage() {
                       <td>
                         <div
                           style={{
-                            maxWidth: '280px',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
                             fontSize: '12px',
                             color: '#334155'
                           }}

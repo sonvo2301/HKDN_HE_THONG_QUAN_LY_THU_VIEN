@@ -306,16 +306,16 @@ export default function UserManagementPage() {
               Không tìm thấy tài khoản người dùng nào phù hợp.
             </div>
           ) : (
-            <table>
+            <table className="fit-table">
               <thead>
                 <tr>
-                  <th>TÊN ĐĂNG NHẬP / MSSV</th>
-                  <th>HỌ VÀ TÊN</th>
-                  <th>LIÊN HỆ</th>
-                  <th>VAI TRÒ</th>
-                  <th>TRẠNG THÁI</th>
-                  <th>NGÀY TẠO</th>
-                  <th style={{ textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '13%' }}>TÊN ĐĂNG NHẬP / MSSV</th>
+                  <th style={{ width: '15%' }}>HỌ VÀ TÊN</th>
+                  <th style={{ width: '23%' }}>LIÊN HỆ</th>
+                  <th style={{ width: '13%' }}>VAI TRÒ</th>
+                  <th style={{ width: '12%' }}>TRẠNG THÁI</th>
+                  <th style={{ width: '10%' }}>NGÀY TẠO</th>
+                  <th style={{ width: '14%', textAlign: 'right' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
@@ -334,12 +334,13 @@ export default function UserManagementPage() {
                         <strong>{user.fullName}</strong>
                       </td>
                       <td>
-                        <div style={{ fontSize: '12px', color: '#334155', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Mail size={12} color="#94a3b8" /> {user.email || '—'}
+                        <div style={{ fontSize: '12px', color: '#334155', display: 'flex', alignItems: 'flex-start', gap: '4px', minWidth: 0 }}>
+                          <Mail size={12} color="#94a3b8" style={{ flexShrink: 0, marginTop: '3px' }} />
+                          <span style={{ minWidth: 0 }}>{user.email || '—'}</span>
                         </div>
                         {user.phone && (
                           <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-                            <Phone size={11} color="#94a3b8" /> {user.phone}
+                            <Phone size={11} color="#94a3b8" style={{ flexShrink: 0 }} /> {user.phone}
                           </div>
                         )}
                       </td>
@@ -385,7 +386,7 @@ export default function UserManagementPage() {
                         {formatDate(user.createdAt)}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                        <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             className="icon-button"
@@ -400,8 +401,9 @@ export default function UserManagementPage() {
                             disabled={updatingUserId === user.id}
                             onClick={() => handleToggleStatus(user)}
                             style={{
-                              padding: '4px 10px',
+                              padding: '4px 8px',
                               fontSize: '11px',
+                              whiteSpace: 'nowrap',
                               color: isLocked ? '#15803d' : '#dc2626',
                               borderColor: isLocked ? '#bbf7d0' : '#fecaca',
                               background: isLocked ? '#f0fdf4' : '#fef2f2'

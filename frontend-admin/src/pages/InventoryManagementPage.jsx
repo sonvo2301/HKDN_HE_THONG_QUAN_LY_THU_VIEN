@@ -511,17 +511,17 @@ export default function InventoryManagementPage() {
               Không tìm thấy đầu sách nào phù hợp với điều kiện tìm kiếm.
             </div>
           ) : (
-            <table>
+            <table className="fit-table">
               <thead>
                 <tr>
-                  <th>MÃ TÀI LIỆU</th>
-                  <th>TÊN ĐẦU SÁCH & TÁC GIẢ</th>
-                  <th>THỂ LOẠI</th>
-                  <th>VỊ TRÍ KỆ</th>
-                  <th style={{ textAlign: 'center' }}>TỔNG SỐ LƯỢNG</th>
-                  <th style={{ textAlign: 'center' }}>KHẢ DỤNG</th>
-                  <th>TRẠNG THÁI</th>
-                  <th style={{ textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '11%' }}>MÃ TÀI LIỆU</th>
+                  <th style={{ width: '27%' }}>TÊN ĐẦU SÁCH & TÁC GIẢ</th>
+                  <th style={{ width: '14%' }}>THỂ LOẠI</th>
+                  <th style={{ width: '8%' }}>VỊ TRÍ KỆ</th>
+                  <th style={{ width: '8%', textAlign: 'center' }}>TỔNG SỐ LƯỢNG</th>
+                  <th style={{ width: '8%', textAlign: 'center' }}>KHẢ DỤNG</th>
+                  <th style={{ width: '9%' }}>TRẠNG THÁI</th>
+                  <th style={{ width: '15%', textAlign: 'right' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
@@ -533,7 +533,7 @@ export default function InventoryManagementPage() {
                         <strong>{book.code}</strong>
                       </td>
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                           {book.coverImage ? (
                             <img
                               src={book.coverImage}
@@ -546,7 +546,7 @@ export default function InventoryManagementPage() {
                               <BookOpen size={16} />
                             </div>
                           )}
-                          <div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
                             <strong>{book.title}</strong>
                             <div style={{ color: '#667085', fontSize: '11px' }}>{book.author}</div>
                           </div>
@@ -555,7 +555,7 @@ export default function InventoryManagementPage() {
                       <td>{book.category}</td>
                       <td>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#1d4ed8' }}>
-                          <MapPin size={13} /> {book.shelfLocation}
+                          <MapPin size={13} style={{ flexShrink: 0 }} /> {book.shelfLocation}
                         </span>
                       </td>
                       <td style={{ textAlign: 'center', fontWeight: '600' }}>{book.totalCopies}</td>
@@ -569,49 +569,51 @@ export default function InventoryManagementPage() {
                           {isAvailable ? 'Còn sách' : 'Hết sách'}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {/* Nut xem ban sao & in tem QR */}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title="Quản lý bản sao & In tem QR dán sách"
-                          style={{ color: '#2563eb', marginRight: '4px' }}
-                          onClick={() => setCopiesModalBook(book)}
-                        >
-                          <QrCode size={16} />
-                        </button>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '2px', flexWrap: 'wrap' }}>
+                          {/* Nut xem ban sao & in tem QR */}
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Quản lý bản sao & In tem QR dán sách"
+                            style={{ color: '#2563eb' }}
+                            onClick={() => setCopiesModalBook(book)}
+                          >
+                            <QrCode size={16} />
+                          </button>
 
-                        {/* Nut nhap kho nhanh */}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title="Cập nhật số lượng nhập kho"
-                          style={{ color: '#16a34a', marginRight: '4px' }}
-                          onClick={() => handleOpenStockInModal(book)}
-                        >
-                          <PackagePlus size={16} />
-                        </button>
+                          {/* Nut nhap kho nhanh */}
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Cập nhật số lượng nhập kho"
+                            style={{ color: '#16a34a' }}
+                            onClick={() => handleOpenStockInModal(book)}
+                          >
+                            <PackagePlus size={16} />
+                          </button>
 
-                        {/* Nut chinh sua thong tin sach */}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title="Chỉnh sửa đầu sách"
-                          onClick={() => handleOpenEditModal(book)}
-                        >
-                          <Edit2 size={15} />
-                        </button>
+                          {/* Nut chinh sua thong tin sach */}
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Chỉnh sửa đầu sách"
+                            onClick={() => handleOpenEditModal(book)}
+                          >
+                            <Edit2 size={15} />
+                          </button>
 
-                        {/* Nut xoa sach */}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title="Xóa đầu sách"
-                          style={{ color: '#dc2626' }}
-                          onClick={() => handleDeleteBook(book.id, book.title)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                          {/* Nut xoa sach */}
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Xóa đầu sách"
+                            style={{ color: '#dc2626' }}
+                            onClick={() => handleDeleteBook(book.id, book.title)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
