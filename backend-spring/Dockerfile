@@ -12,9 +12,11 @@ RUN mvn clean package -DskipTests -B
 FROM eclipse-temurin:17-jre-alpine AS runtime
 WORKDIR /app
 
-RUN apk add --no-cache fontconfig ttf-dejavu curl \
+RUN apk add --no-cache fontconfig ttf-dejavu curl tzdata \
     && addgroup -S appgroup \
     && adduser -S appuser -G appgroup
+
+ENV TZ=Asia/Ho_Chi_Minh
 
 COPY --from=builder /build/target/*.jar /app/app.jar
 RUN chown -R appuser:appgroup /app
@@ -23,4 +25,4 @@ USER appuser
 
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "exec java -Djava.awt.headless=true -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -Djava.awt.headless=true -Duser.timezone=Asia/Ho_Chi_Minh -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Dserver.port=${PORT:-8080} -jar /app/app.jar"]

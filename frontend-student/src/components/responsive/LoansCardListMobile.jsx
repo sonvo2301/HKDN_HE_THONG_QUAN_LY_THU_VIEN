@@ -27,7 +27,7 @@ import {
   computeConsolidatedReturnFinePreview,
   computeLoanOverdueForDate,
 } from '../../services/returnApi';
-import { mapLoanFromApi, hasValidAuthToken } from '../../utils/studentSession';
+import { mapLoanFromApi, hasValidAuthToken, resolveLoanCategory } from '../../utils/studentSession';
 import {
   getLocalIsoDate,
   getTimeSlotStatus,
@@ -467,6 +467,8 @@ export default function LoansCardListMobile({
 
     const docCodeByDetailId = new Map();
     const docCodeByBookId = new Map();
+    const categoryByDetailId = new Map();
+    const categoryByBookId = new Map();
     const shelfByDetailId = new Map();
     const shelfByBookId = new Map();
     const copyCodeByDetailId = new Map();
@@ -485,11 +487,16 @@ export default function LoansCardListMobile({
         const details = Array.isArray(o?.borrowDetails) ? o.borrowDetails : [];
         details.forEach((d) => {
           const cleanCode = stripCopySuffix(d?.book?.documentCode || d?.book?.code);
+          const cleanCategory = d?.book?.category ? String(d.book.category).trim() : '';
           const cleanShelf = normalizeShelfCode(d?.book?.shelfLocation);
           const cleanCopyCode = d?.copyCode ? String(d.copyCode).trim() : '';
           if (cleanCode) {
             if (d?.id != null) docCodeByDetailId.set(String(d.id), cleanCode);
             if (d?.book?.id != null) docCodeByBookId.set(String(d.book.id), cleanCode);
+          }
+          if (cleanCategory) {
+            if (d?.id != null) categoryByDetailId.set(String(d.id), cleanCategory);
+            if (d?.book?.id != null) categoryByBookId.set(String(d.book.id), cleanCategory);
           }
           if (cleanShelf) {
             if (d?.id != null) shelfByDetailId.set(String(d.id), cleanShelf);
@@ -523,9 +530,17 @@ export default function LoansCardListMobile({
             const isFallbackCallNo =
               !loan.callNumber || /^UTH\s+UTH-BK-\d+$/i.test(loan.callNumber) || /^UTH-BK-\d+$/i.test(loan.callNumber);
             const finalCode = resolvedCode || loan.code;
+            const rawCat =
+              (loan.category && loan.category.toUpperCase() !== 'GIÁO TRÌNH UTH' && loan.category !== 'Tài liệu chuyên ngành UTH'
+                ? loan.category
+                : '') ||
+              categoryByDetailId.get(String(loan.borrowDetailId ?? loan.id)) ||
+              categoryByBookId.get(String(loan.bookId)) ||
+              loan.category;
             return {
               ...loan,
               code: finalCode,
+              category: resolveLoanCategory(rawCat, resolvedShelf, finalCode),
               shelfLocation: resolvedShelf,
               copyCode: resolvedCopyCode,
               callNumber: isFallbackCallNo ? finalCode : loan.callNumber,
@@ -2021,11 +2036,15 @@ export default function LoansCardListMobile({
                               {loan.author}
                               {loan.shelfLocation && loan.shelfLocation !== '—' ? ` · Kệ ${loan.shelfLocation}` : ''}
                             </p>
-                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                            {loan.category ? (
                               <p className="text-[11px] text-slate-500 truncate">
-                                {loan.category ? <span>{loan.category} · </span> : null}
-                                <span className="font-mono">{loan.code}</span>
+                                {loan.category}
                               </p>
+                            ) : null}
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <span className="text-[11px] font-mono text-slate-500 truncate">
+                                {loan.code}
+                              </span>
                               <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 whitespace-nowrap ${badge.badgeClass}`}>
                                 {badge.label}
                               </span>
@@ -2429,23 +2448,19 @@ export default function LoansCardListMobile({
         );
       })()}
 
-      {/* Modal Đặt lịch hẹn trả (BR06) */}
+      {/* Modal Đặt lịch hẹn trả (BR06) - Mở toàn màn hình trên Mobile */}
       {isScheduleModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Đặt lịch hẹn trả sách"
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[70] bg-white flex flex-col"
         >
-          <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
-            onClick={() => setIsScheduleModalOpen(false)}
-          />
           <form
             onSubmit={handleConfirmScheduleReturn}
-            className="relative z-10 w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+            className="w-full h-[100dvh] bg-white flex flex-col overflow-hidden"
           >
-            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-5 py-4 flex items-center justify-between">
+            <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold">Đặt lịch hẹn trả sách (Pick &amp; Go)</h3>
                 <p className="text-[11px] text-teal-100">
@@ -2462,7 +2477,7 @@ export default function LoansCardListMobile({
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs">
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <label className="font-semibold text-slate-700">
@@ -2478,7 +2493,7 @@ export default function LoansCardListMobile({
                     </button>
                   )}
                 </div>
-                <div className="max-h-40 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="max-h-60 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200">
                   {returnableLoans.map((item) => {
                     const checked = returnModalBookIds.includes(item.id);
                     const itemCampus = item.campusCode || 'CS1';
@@ -2554,15 +2569,18 @@ export default function LoansCardListMobile({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Ngày hẹn trả</label>
-                  <input
-                    type="date"
-                    min={todayIso}
-                    max={maxReturnDateInfo.iso || undefined}
-                    value={appointmentDate}
-                    onChange={(e) => setAppointmentDate(e.target.value)}
-                    required
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
-                  />
+                  <div className="relative">
+                    <input
+                      type="date"
+                      min={todayIso}
+                      max={maxReturnDateInfo.iso || undefined}
+                      value={appointmentDate}
+                      onChange={(e) => setAppointmentDate(e.target.value)}
+                      required
+                      className="uth-date-input w-full min-h-[42px] rounded-xl border border-slate-200 px-3 pr-10 py-2.5 bg-white text-left text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
+                    />
+                    <Calendar className="w-4 h-4 text-slate-600 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                  </div>
                   {maxReturnDateInfo.vi && (
                     <span className="block text-[10px] text-amber-700 font-medium mt-1">
                       BR06: Tối đa đến {maxReturnDateInfo.vi}
@@ -2692,7 +2710,7 @@ export default function LoansCardListMobile({
               </div>
             </div>
 
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center gap-2.5">
+            <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-slate-50 border-t border-slate-100 flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsScheduleModalOpen(false)}

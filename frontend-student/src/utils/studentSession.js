@@ -205,6 +205,72 @@ function parseIsoTimestamp(value) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+const LOAN_CATEGORY_BY_SHELF = {
+  A1: 'Công nghệ thông tin',
+  A2: 'Kỹ thuật điện, Điện tử & Tự động hóa',
+  A3: 'Kỹ thuật cơ khí & Ô tô - Tàu thủy',
+  B1: 'Logistics & Quản lý chuỗi cung ứng',
+  B2: 'Kinh tế vận tải & Khai thác vận tải',
+  B3: 'Hàng hải & Khoa học hàng hải',
+  C1: 'Công trình giao thông & Xây dựng',
+  C2: 'Kinh tế xây dựng & Quản lý dự án',
+  C3: 'Kỹ thuật & Quản lý môi trường',
+  D1: 'Khoa học cơ bản & Tài liệu khác',
+  D2: 'Ngoại ngữ & Kỹ năng xã hội',
+  D3: 'Lý luận chính trị & Pháp luật',
+};
+
+const LOAN_CATEGORY_BY_PREFIX = [
+  ['KTXD', 'Kinh tế xây dựng & Quản lý dự án'],
+  ['KTVT', 'Kinh tế vận tải & Khai thác vận tải'],
+  ['KHCB', 'Khoa học cơ bản & Tài liệu khác'],
+  ['LLCT', 'Lý luận chính trị & Pháp luật'],
+  ['COKHI', 'Kỹ thuật cơ khí & Ô tô - Tàu thủy'],
+  ['CNTT', 'Công nghệ thông tin'],
+  ['DDT', 'Kỹ thuật điện, Điện tử & Tự động hóa'],
+  ['LOG', 'Logistics & Quản lý chuỗi cung ứng'],
+  ['CK', 'Kỹ thuật cơ khí & Ô tô - Tàu thủy'],
+  ['KT', 'Kinh tế vận tải & Khai thác vận tải'],
+  ['HH', 'Hàng hải & Khoa học hàng hải'],
+  ['CT', 'Công trình giao thông & Xây dựng'],
+  ['XD', 'Công trình giao thông & Xây dựng'],
+  ['MT', 'Kỹ thuật & Quản lý môi trường'],
+  ['NN', 'Ngoại ngữ & Kỹ năng xã hội'],
+  ['PL', 'Lý luận chính trị & Pháp luật'],
+];
+
+/**
+ * Suy luận tên chuyên ngành chuẩn UTH khi API thiếu category hoặc trả mặc định "GIÁO TRÌNH UTH"
+ */
+export function resolveLoanCategory(rawCategory, shelfLocation, code) {
+  const cleaned = rawCategory ? String(rawCategory).trim() : '';
+  if (cleaned && cleaned.toUpperCase() !== 'GIÁO TRÌNH UTH') {
+    return cleaned;
+  }
+
+  const shelfKey = shelfLocation ? String(shelfLocation).trim().toUpperCase() : '';
+  if (shelfKey && LOAN_CATEGORY_BY_SHELF[shelfKey]) {
+    return LOAN_CATEGORY_BY_SHELF[shelfKey];
+  }
+
+  const upperCode = code ? String(code).trim().toUpperCase() : '';
+  if (upperCode) {
+    const segments = upperCode.split('-').filter(Boolean);
+    for (const seg of segments) {
+      for (const [prefix, label] of LOAN_CATEGORY_BY_PREFIX) {
+        if (seg === prefix) return label;
+      }
+    }
+    for (const [prefix, label] of LOAN_CATEGORY_BY_PREFIX) {
+      if (upperCode.includes(`-${prefix}-`) || upperCode.startsWith(`${prefix}-`)) {
+        return label;
+      }
+    }
+  }
+
+  return 'Tài liệu chuyên ngành UTH';
+}
+
 /**
  * Chuẩn hóa bản ghi sách đang mượn từ API /api/borrows/my-loans sang định dạng UI TV2 & TV3
  */
@@ -285,6 +351,9 @@ export function mapLoanFromApi(raw) {
       ? Number(raw.fineAmount) || 0
       : overdueDays * 5000;
 
+  const normalizedShelf = normalizeShelfCode(raw.shelfLocation);
+  const resolvedCategory = resolveLoanCategory(raw.category, normalizedShelf, code);
+
   return {
     id,
     borrowDetailId: id,
@@ -294,7 +363,7 @@ export function mapLoanFromApi(raw) {
     title: raw.title || 'Tài liệu thư viện UTH',
     code,
     author: raw.author || 'Giảng viên UTH',
-    category: raw.category || 'GIÁO TRÌNH UTH',
+    category: resolvedCategory,
     publisher: raw.publisher || 'NXB Giao thông Vận tải',
     publishYear: raw.publishYear || 2024,
     borrowDate: formatIsoDateVi(borrowIso),
@@ -319,7 +388,7 @@ export function mapLoanFromApi(raw) {
     blockedByOverdue: Boolean(raw.blockedByOverdue),
     campusCode,
     campus: campusInfo.fullName,
-    shelfLocation: normalizeShelfCode(raw.shelfLocation),
+    shelfLocation: normalizedShelf,
     callNumber: raw.callNumber || code,
     coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
     copyCode: raw.copyCode || null,

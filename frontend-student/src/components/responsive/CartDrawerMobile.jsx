@@ -1465,15 +1465,18 @@ export default function CartDrawerMobile({
                   >
                     Hoặc chọn ngày khác:
                   </label>
-                  <input
-                    id="mobileCartPickupDate"
-                    type="date"
-                    min={minDate}
-                    max={maxDate}
-                    value={pickupDate}
-                    onChange={(e) => setPickupDate(e.target.value)}
-                    className="bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#00666b] rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-slate-800 cursor-pointer focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      id="mobileCartPickupDate"
+                      type="date"
+                      min={minDate}
+                      max={maxDate}
+                      value={pickupDate}
+                      onChange={(e) => setPickupDate(e.target.value)}
+                      className="uth-date-input bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#00666b] rounded-lg px-2.5 pr-8 py-1.5 text-left text-xs font-mono font-bold text-slate-800 cursor-pointer focus:outline-none"
+                    />
+                    <Calendar className="w-3.5 h-3.5 text-slate-600 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
                 </div>
               </div>
 
