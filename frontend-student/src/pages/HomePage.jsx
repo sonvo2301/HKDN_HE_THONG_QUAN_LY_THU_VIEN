@@ -9,6 +9,7 @@ import {
   MapPin,
   Navigation,
   Phone,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -18,46 +19,24 @@ import {
 } from 'lucide-react';
 import BookCard from '../components/common/BookCard';
 import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import DataLoadError from '../components/common/DataLoadError';
 import RecommendationControls from '../components/common/RecommendationControls';
-import { bookApi } from '../services/bookApi';
+import { bookApi, DEFAULT_UTH_CATEGORIES } from '../services/bookApi';
 import { useRecommendations } from '../hooks/useRecommendations';
+import { UTH_CAMPUSES } from '../utils/campusStock';
 import campusesData from '../data/campusesData';
 import mockPCBooks from '../mockPCBooks.json';
 
 /**
  * HomePage - Trang chủ Cổng Dịch Vụ Sinh Viên Thư Viện UTH (Mobile & Tablet < 1024px - TV2)
- * Đồng bộ 1-1 nội dung, dữ liệu sách (mockPCBooks.json), chuyên ngành và quy trình Pick & Go từ DesktopApp (TV3 PC).
+ * Đồng bộ dữ liệu sách, 12 chuyên ngành chuẩn UTH, 3 cơ sở UTH và quy trình Pick & Go từ Backend & TV3 PC.
  */
-const HERO_CAMPUSES = [
-  {
-    id: 1,
-    name: 'Cơ sở 1',
-    address: 'Số 2, Đường Võ Oanh, P.25, Q. Bình Thạnh, TP.HCM',
-    image: '/assets/campus-co-so-1.jpg',
-    code: 'CS1',
-  },
-  {
-    id: 2,
-    name: 'Cơ sở 2',
-    address: 'Số 10, Đường số 12, P. An Khánh, TP. Thủ Đức, TP.HCM',
-    image: '/assets/campus-co-so-2.jpg',
-    code: 'CS2',
-  },
-  {
-    id: 3,
-    name: 'Cơ sở 3',
-    address: 'Số 70, Đường Tô Ký, P. Trung Mỹ Tây, Quận 12, TP.HCM',
-    image: '/assets/campus-co-so-3.jpg',
-    code: 'CS3',
-  },
-];
-
 const QUICK_KEYWORDS = [
-  'Lập trình Python',
+  'Lập trình',
   'Kinh tế vi mô',
-  'Trí tuệ nhân tạo',
-  'Logistics',
-  'Tiếng Anh',
+  'Kỹ thuật điện',
+  'Hàng hải',
+  'Xây dựng cầu đường',
 ];
 
 function matchCategoryGroup(bookCat = '', groupKey = 'ALL') {
@@ -90,21 +69,59 @@ export default function HomePage({
   onViewDetail,
   cartItems = [],
   borrowedBookIds = [],
-  onClearCart,
-  onOpenCart,
+  onClearCart: _onClearCart,
+  onOpenCart: _onOpenCart,
   recentlyViewedBooks = [],
   onNavigateTab,
   onQuickSearch,
   onSelectCategory,
   onSelectCampus,
+  preloadedBooks,
+  isLoadingBooks,
+  booksError,
+  onRetryBooks,
+  onShowToast,
+  studentInfo: _studentInfo,
 }) {
-  const [books, setBooks] = useState(mockPCBooks);
+  const hasPreloadedBooks = Array.isArray(preloadedBooks);
+  const [internalBooks, setInternalBooks] = useState(mockPCBooks);
   const [categoryStats, setCategoryStats] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [internalLoading, setInternalLoading] = useState(!hasPreloadedBooks);
+  const [internalError, setInternalError] = useState('');
+  const [retryTick, setRetryTick] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [heroCampus, setHeroCampus] = useState(1);
   const [toastMessage, setToastMessage] = useState('');
   const toastTimerRef = useRef(null);
+
+  const books = hasPreloadedBooks ? preloadedBooks : internalBooks;
+  const isLoading = isLoadingBooks !== undefined ? isLoadingBooks : internalLoading;
+  const activeError = booksError || internalError;
+
+  const campuses = useMemo(
+    () =>
+      UTH_CAMPUSES.map((c, idx) => {
+        const extra = campusesData.find((d) => d.code === c.code) || campusesData[idx] || {};
+        return {
+          ...extra,
+          ...c,
+          id: extra.id ?? idx + 1,
+          image: extra.image || `/assets/campus-co-so-${idx + 1}.jpg`,
+          schedule: c.scheduleHours || extra.schedule || '',
+        };
+      }),
+    []
+  );
+
+  const notifyMessage = (msg) => {
+    if (onShowToast) {
+      onShowToast(msg);
+      return;
+    }
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(''), 2500);
+  };
 
   useEffect(() => {
     return () => {
@@ -157,18 +174,15 @@ export default function HomePage({
   const handleSaveStudentMajor = async (newMajor) => {
     const res = await handleSaveMajor(newMajor);
     if (res.ok) {
-      setToastMessage(`Đã cập nhật chuyên ngành: ${res.major}`);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setToastMessage(''), 2500);
+      notifyMessage(`Đã cập nhật chuyên ngành: ${res.major}`);
     } else if (res.message) {
-      setToastMessage(res.message);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setToastMessage(''), 2500);
+      notifyMessage(res.message);
     }
   };
 
-  // Kết nối API động bookApi.getBooks() + Fallback mượt mà
+  // Chỉ tự fetch khi HomePage được mount độc lập (không truyền preloadedBooks từ MobileApp)
   useEffect(() => {
+    if (hasPreloadedBooks) return undefined;
     let cancelled = false;
     bookApi
       .getBooks({ size: 50 })
@@ -176,19 +190,21 @@ export default function HomePage({
         if (cancelled) return;
         const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
         const list = Array.isArray(res?.content) ? res.content : [];
-        setBooks(list.length > 0 ? list : isFallback ? mockPCBooks : []);
-        setIsLoading(false);
+        setInternalBooks(list.length > 0 ? list : isFallback ? mockPCBooks : []);
+        setInternalError('');
+        setInternalLoading(false);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
-          setBooks(mockPCBooks);
-          setIsLoading(false);
+          setInternalError(err?.message || 'Không thể tải danh sách tài liệu.');
+          setInternalBooks(mockPCBooks);
+          setInternalLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasPreloadedBooks, retryTick]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -198,45 +214,26 @@ export default function HomePage({
   }, []);
 
   const categories = useMemo(() => {
-    if (categoryStats?.hasCounts && categoryStats?.items?.length > 0) {
-      return [
-        {
-          id: 'ALL',
-          label: 'Tất cả tài liệu',
-          count: categoryStats.totalCount,
-        },
-        ...categoryStats.items.map((item) => ({
+    const baseItems =
+      Array.isArray(categoryStats?.items) && categoryStats.items.length > 0
+        ? categoryStats.items
+        : DEFAULT_UTH_CATEGORIES.map((category) => ({ category }));
+
+    return [
+      {
+        id: 'ALL',
+        label: 'Tất cả tài liệu',
+        count: categoryStats?.totalCount ?? (books.length > 0 ? books.length : undefined),
+      },
+      ...baseItems
+        .filter((item) => item && item.category)
+        .map((item) => ({
           id: item.category,
           label: item.category,
           ...(item.count !== undefined ? { count: item.count } : {}),
         })),
-      ];
-    }
-
-    return [
-      { id: 'ALL', label: 'Tất cả tài liệu', count: books.length },
-      {
-        id: 'CÔNG NGHỆ THÔNG TIN',
-        label: 'Công nghệ thông tin',
-        count: books.filter((b) => matchCategoryGroup(b.category, 'CÔNG NGHỆ THÔNG TIN')).length,
-      },
-      {
-        id: 'KINH TẾ',
-        label: 'Kinh tế & Quản trị',
-        count: books.filter((b) => matchCategoryGroup(b.category, 'KINH TẾ')).length,
-      },
-      {
-        id: 'LOGISTICS & VẬN TẢI',
-        label: 'Logistics & Vận tải',
-        count: books.filter((b) => matchCategoryGroup(b.category, 'LOGISTICS & VẬN TẢI')).length,
-      },
-      {
-        id: 'NGOẠI NGỮ',
-        label: 'Ngoại ngữ chuyên ngành',
-        count: books.filter((b) => matchCategoryGroup(b.category, 'NGOẠI NGỮ')).length,
-      },
     ];
-  }, [categoryStats, books]);
+  }, [categoryStats, books.length]);
 
   const newBooks = useMemo(
     () =>
@@ -305,15 +302,18 @@ export default function HomePage({
     combo.books.forEach((b) => handleAdd(b));
   };
 
-  const currentCampus = HERO_CAMPUSES.find((c) => c.id === heroCampus) || HERO_CAMPUSES[0];
+  const currentCampus = campuses.find((c) => c.id === heroCampus) || campuses[0];
 
   const handleAdd = (book) => {
+    if (!book) return;
+    if (book.availableQuantity !== undefined && Number(book.availableQuantity) <= 0) {
+      notifyMessage('Sách hiện tạm hết bản khả dụng tại tất cả cơ sở.');
+      return;
+    }
     if (onAddToCart) {
       onAddToCart(book);
     } else {
-      setToastMessage(`Đã thêm "${book.title}" vào giỏ sách!`);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setToastMessage(''), 2500);
+      notifyMessage(`Đã thêm "${book.title}" vào giỏ sách!`);
     }
   };
 
@@ -459,7 +459,7 @@ export default function HomePage({
 
           {/* Cột phải: Ảnh 3 Cơ sở UTH tự động chuyển đổi */}
           <div className="md:col-span-5 relative rounded-2xl overflow-hidden min-h-[210px] sm:min-h-[250px] md:min-h-full border border-white/15 shadow-lg">
-            {HERO_CAMPUSES.map((campus) => {
+            {campuses.map((campus) => {
               const isActive = heroCampus === campus.id;
               return (
                 <img
@@ -477,7 +477,7 @@ export default function HomePage({
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-black/25 to-black/10 pointer-events-none" />
 
             <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-slate-900/80 backdrop-blur-md p-1 rounded-xl border border-white/20">
-              {HERO_CAMPUSES.map((campus) => {
+              {campuses.map((campus) => {
                 const isActive = heroCampus === campus.id;
                 return (
                   <button
@@ -517,6 +517,28 @@ export default function HomePage({
 
       {/* NỘI DUNG CHÍNH */}
       <main className="w-full max-w-4xl mx-auto px-3.5 sm:px-6 mt-4 sm:mt-6 space-y-6">
+        {activeError && books.length === 0 && (
+          <div className="space-y-2">
+            <DataLoadError message={activeError} />
+            <button
+              type="button"
+              onClick={() => {
+                if (onRetryBooks) {
+                  onRetryBooks();
+                } else {
+                  setInternalLoading(true);
+                  setInternalError('');
+                  setRetryTick((prev) => prev + 1);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-50 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Thử tải lại dữ liệu</span>
+            </button>
+          </div>
+        )}
+
         {/* DẢI TRẠNG THÁI & CHỈ SỐ THƯ VIỆN */}
         <section className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:px-5 shadow-sm space-y-2.5 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
@@ -551,7 +573,7 @@ export default function HomePage({
           </div>
         </section>
 
-        {/* KHÁM PHÁ THEO CHUYÊN NGÀNH (4 nhóm ngành TV3 PC) */}
+        {/* KHÁM PHÁ THEO CHUYÊN NGÀNH (12 chuyên ngành chuẩn UTH) */}
         <section aria-label="Khám phá theo chuyên ngành" className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -777,15 +799,14 @@ export default function HomePage({
             </div>
           )}
 
-          {/* 3 cuốn sách mới đi kèm */}
-          {/* Mobile: 2 thẻ/hàng; ẩn nút "Xem chi tiết" (bấm bìa/tên sách để xem chi tiết) */}
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 [&_button+button]:hidden">
+          {/* 3 cuốn sách mới đi kèm - đồng nhất chiều cao trên lưới 2 cột */}
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 items-stretch">
             {isLoading
               ? [1, 2, 3].map((i) => <BookCardSkeleton key={i} />)
               : otherNewBooks.map((book) => {
                   const isSelected = cartItems.some((c) => String(c.id) === String(book.id));
                   return (
-                    <div key={book.id} className="relative flex flex-col gap-1.5">
+                    <div key={book.id} className="flex flex-col h-full [&>*]:h-full">
                       <BookCard
                         book={book}
                         onAddToCart={handleAdd}
@@ -795,17 +816,6 @@ export default function HomePage({
                           (id) => String(id) === String(book.id)
                         )}
                       />
-                      {isSelected && onRemoveFromCart && (
-                        <button
-                          type="button"
-                          onClick={() => onRemoveFromCart(book)}
-                          className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm cursor-pointer"
-                          aria-label={`Hủy chọn ${book.title}`}
-                        >
-                          <X className="w-3 h-3" />
-                          <span>Hủy chọn</span>
-                        </button>
-                      )}
                     </div>
                   );
                 })}
@@ -848,14 +858,13 @@ export default function HomePage({
             />
           </div>
 
-          {/* Mobile: 2 thẻ/hàng; ẩn nút "Xem chi tiết" (bấm bìa/tên sách để xem chi tiết) */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 [&_button+button]:hidden">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 items-stretch">
             {recommendLoading || (isLoading && recommendedBooks.length === 0)
               ? [1, 2, 3, 4].map((i) => <BookCardSkeleton key={i} />)
               : displayRecommendedBooks.map((book) => {
                   const isSelected = cartItems.some((c) => String(c.id) === String(book.id));
                   return (
-                    <div key={book.id} className="relative flex flex-col gap-1.5">
+                    <div key={book.id} className="flex flex-col h-full [&>*]:h-full">
                       <BookCard
                         book={book}
                         onAddToCart={handleAdd}
@@ -865,48 +874,10 @@ export default function HomePage({
                           (id) => String(id) === String(book.id)
                         )}
                       />
-                      {isSelected && onRemoveFromCart && (
-                        <button
-                          type="button"
-                          onClick={() => onRemoveFromCart(book)}
-                          className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm cursor-pointer"
-                          aria-label={`Hủy chọn ${book.title}`}
-                        >
-                          <X className="w-3 h-3" />
-                          <span>Hủy chọn</span>
-                        </button>
-                      )}
                     </div>
                   );
                 })}
           </div>
-          {cartItems.length > 0 && (onClearCart || onOpenCart) && (
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[#00666B] min-w-0">
-                Đang chọn {cartItems.length}/20 sách trong giỏ
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                {onClearCart && (
-                  <button
-                    type="button"
-                    onClick={onClearCart}
-                    className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 font-bold text-[11px] cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Bỏ chọn tất cả
-                  </button>
-                )}
-                {onOpenCart && (
-                  <button
-                    type="button"
-                    onClick={onOpenCart}
-                    className="px-2.5 py-1 rounded-lg bg-[#00666B] text-white font-bold text-[11px] cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Mở giỏ mượn
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
         </section>
 
         {/* COMBO GIÁO TRÌNH THEO HỌC PHẦN (MƯỢN TRỌN BỘ 1 CHẠM) */}
@@ -986,7 +957,7 @@ export default function HomePage({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {campusesData.map((campus) => (
+            {campuses.map((campus) => (
               <div
                 key={campus.code}
                 className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-3"

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   X,
   Trash2,
@@ -157,6 +157,13 @@ export default function CartDrawerMobile({
   const [minDate] = useState(() => getLocalIsoDate(0));
   const [maxDate] = useState(() => getLocalIsoDate(7));
 
+  const handleSafeClose = useCallback(() => {
+    setErrorMsg('');
+    setConfirmClear(false);
+    setActiveStep('books');
+    if (onClose) onClose();
+  }, [onClose]);
+
   // Khóa cuộn nền & hỗ trợ phím Escape khi mở Bottom Sheet trên điện thoại
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -164,8 +171,8 @@ export default function CartDrawerMobile({
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && onClose) {
-        onClose();
+      if (e.key === 'Escape') {
+        handleSafeClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -174,7 +181,7 @@ export default function CartDrawerMobile({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, handleSafeClose]);
 
   useEffect(() => {
     if (!confirmClear) return undefined;
@@ -250,6 +257,9 @@ export default function CartDrawerMobile({
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
+    setActiveStep('books');
+    setErrorMsg('');
+    setConfirmClear(false);
     if (isOpen) {
       setSelectedCampus(readPreferredCampus());
     }
@@ -334,12 +344,6 @@ export default function CartDrawerMobile({
 
   if (!isOpen) return null;
 
-  const handleSafeClose = () => {
-    setErrorMsg('');
-    setConfirmClear(false);
-    setActiveStep('books');
-    if (onClose) onClose();
-  };
   // Khi giỏ trống luôn hiển thị khung Bước 1 (trạng thái giỏ rỗng + gợi ý sách)
   const effectiveStep = currentCount === 0 ? 'books' : activeStep;
 
@@ -395,9 +399,9 @@ export default function CartDrawerMobile({
         .filter(
           (b) =>
             b &&
-            (b.availableQuantity ?? 1) > 0 &&
+            Number(b.availableQuantity ?? 0) > 0 &&
             !borrowedBookIds.some((id) => String(id) === String(b.id)) &&
-            !cartItems.some((item) => item.id === b.id)
+            !cartItems.some((item) => String(item.id) === String(b.id))
         )
         .slice(0, 3)
     : [];
@@ -562,16 +566,19 @@ export default function CartDrawerMobile({
 
       orderSeqRef.current += 1;
       const orderCode = res?.orderCode || `DH-UTH-2026-${orderSeqRef.current}`;
+      const formattedDueDate = res?.expectedDueDate
+        ? `${String(res.expectedDueDate).slice(0, 10).split('-').reverse().join('/')} (45 ngày - BR02)`
+        : '45 ngày kể từ khi nhận sách tại quầy (BR02)';
       const newOrder = {
         code: orderCode,
         orderCode,
         orderId: res?.orderId,
         pickupDate: `${pickupDate} (${pickupTime})`,
-        dueDate: '45 ngày kể từ khi nhận sách tại quầy',
+        dueDate: formattedDueDate,
         campus: `${selectedCampusObj.name} - ${selectedCampusObj.address}`,
         pickupCampus: selectedCampus,
         books: selectedBooks,
-        status: res?.status || 'READY_FOR_PICKUP',
+        status: res?.status || 'NEW',
         qrCodeBase64: res?.qrCodeBase64 || null,
         createdAt: new Date().toLocaleDateString('vi-VN'),
       };
@@ -1421,7 +1428,7 @@ export default function CartDrawerMobile({
                 {showRules && (
                   <div className="px-3.5 pb-3 pt-1 text-[11px] text-teal-950/90 space-y-1 border-t border-teal-200/50">
                     <p>• Thủ thư soạn sẵn sách vào khay chờ trước khung giờ hẹn.</p>
-                    <p>• Thời hạn mượn tiêu chuẩn 45 ngày, gia hạn online tối đa 2 lần (+7 ngày/lần).</p>
+                    <p>• Thời hạn mượn tiêu chuẩn 45 ngày, gia hạn tối đa 2 lần (+45 ngày/lần).</p>
                     <p>• Đơn tự động hủy để hoàn kho nếu quá 48h không đến nhận (BR05).</p>
                   </div>
                 )}
@@ -1432,8 +1439,9 @@ export default function CartDrawerMobile({
                 <button
                   type="button"
                   onClick={() => {
-                    if (onClose) onClose();
-                    onOpenSchedulePage(selectedBooks.length > 0 ? selectedBooks : cartItems);
+                    const targetItems = selectedBooks.length > 0 ? selectedBooks : cartItems;
+                    handleSafeClose();
+                    onOpenSchedulePage(targetItems);
                   }}
                   className="w-full py-2 px-3 rounded-xl bg-white hover:bg-teal-50 border border-slate-200 text-slate-600 hover:text-[#00666b] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >

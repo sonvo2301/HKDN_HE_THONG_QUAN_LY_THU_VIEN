@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CheckoutSchedulePageMobile from '../pages/CheckoutSchedulePageMobile';
 import { borrowApi } from '../services/borrowApi';
+import { getLocalIsoDate } from '../utils/campusStock';
 
 vi.mock('../services/borrowApi', () => ({
   MAX_BOOKS_PER_STUDENT: 20,
@@ -11,21 +12,27 @@ vi.mock('../services/borrowApi', () => ({
     checkStudentBorrowEligibility: vi.fn().mockResolvedValue({ eligible: true }),
     createBorrowOrder: vi.fn().mockResolvedValue({
       orderCode: 'DH-UTH-2026-777',
-      status: 'READY_FOR_PICKUP',
+      status: 'NEW',
+      expectedDueDate: '2026-06-05',
       qrCodeBase64: null,
     }),
   },
 }));
 
-vi.mock('../services/returnApi', () => ({
-  returnApi: {
-    createReturnTicket: vi.fn().mockResolvedValue({
-      ticketCode: 'PT-UTH-2026-778',
-      status: 'PENDING_RETURN',
-      qrCodeBase64: null,
-    }),
-  },
-}));
+vi.mock('../services/returnApi', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    returnApi: {
+      ...actual.returnApi,
+      createReturnTicket: vi.fn().mockResolvedValue({
+        ticketCode: 'PT-UTH-2026-778',
+        status: 'PENDING_RETURN',
+        qrCodeBase64: null,
+      }),
+    },
+  };
+});
 
 vi.mock('../services/bookApi', () => ({
   default: {
@@ -96,13 +103,14 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
     expect(dateInput).toHaveAttribute('max', '2099-12-10');
   });
 
-  it('shows counter QR frame and .ics calendar export button after confirming pickup order', async () => {
+  it('shows counter QR frame, NEW status, expectedDueDate and .ics button after confirming pickup order', async () => {
+    const onConfirm = vi.fn();
     render(
       <CheckoutSchedulePageMobile
         cartItems={sampleItems}
         mode="pickup"
         onBack={vi.fn()}
-        onConfirm={vi.fn()}
+        onConfirm={onConfirm}
         onShowToast={vi.fn()}
       />
     );
@@ -117,6 +125,13 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
       expect(screen.getByText('Đơn mượn đã được xác nhận!')).toBeInTheDocument();
     });
 
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'DH-UTH-2026-777',
+        status: 'NEW',
+        dueDate: '05/06/2026 (45 ngày - BR02)',
+      })
+    );
     expect(screen.getByLabelText('Mã QR DH-UTH-2026-777')).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /Phóng to mã QR quét quầy/i })
@@ -151,10 +166,64 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
     expect(screen.queryByText('Đơn mượn đã được xác nhận!')).not.toBeInTheDocument();
   });
 
-  it('allows creating return schedule ticket even when selected loan is already overdue', async () => {
+  it('allows creating return schedule ticket with PENDING_RETURN status and fine preview when loan is overdue', async () => {
+    const onConfirm = vi.fn();
     const overdueItems = [
-      { id: 3, borrowDetailId: 33, title: 'Sách quá hạn', code: 'LG-003', dueDate: '2020-01-01' },
+      { id: 3, borrowDetailId: 33, title: 'Sách quá hạn', code: 'LG-003', dueDate: '2020-01-01', campusCode: 'CS1' },
     ];
+
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={overdueItems}
+        mode="return"
+        onBack={vi.fn()}
+        onConfirm={onConfirm}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Dự toán phí phạt phiếu trả/i)).toBeInTheDocument();
+
+    const submitBtn = screen.getByRole('button', {
+      name: /XÁC NHẬN HẸN TRẢ & TẠO MÃ QR/i,
+    });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Phiếu hẹn trả đã tạo!')).toBeInTheDocument();
+    });
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'PENDING_RETURN',
+      })
+    );
+  });
+
+  it('scopes maxReturnDateInfo to selected campus books and allows toggling return items', () => {
+    const mixedCampusItems = [
+      { id: 1, borrowDetailId: 11, title: 'Sách CS1', code: 'A-1', dueDate: '2099-12-20', campusCode: 'CS1' },
+      { id: 2, borrowDetailId: 12, title: 'Sách CS2 sớm hơn', code: 'B-2', dueDate: '2099-12-05', campusCode: 'CS2' },
+    ];
+
+    render(
+      <CheckoutSchedulePageMobile
+        cartItems={mixedCampusItems}
+        mode="return"
+        onBack={vi.fn()}
+        onConfirm={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+
+    // CS1 is enforced first so CS2's earlier 05/12/2099 does not clamp CS1
+    expect(screen.getByText(/Tối đa 20\/12\/2099 \(BR06\)/i)).toBeInTheDocument();
+  });
+
+  it('clamps return date max to today + 3 days when return mode includes overdue loans', () => {
+    const overdueItems = [
+      { id: 3, borrowDetailId: 33, title: 'Sách quá hạn', code: 'LG-003', dueDate: '2020-01-01', campusCode: 'CS1' },
+    ];
+    const expectedMaxIso = getLocalIsoDate(3);
 
     render(
       <CheckoutSchedulePageMobile
@@ -166,13 +235,8 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    const submitBtn = screen.getByRole('button', {
-      name: /XÁC NHẬN HẸN TRẢ & TẠO MÃ QR/i,
-    });
-    fireEvent.click(submitBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText('Phiếu hẹn trả đã tạo!')).toBeInTheDocument();
-    });
+    const dateInput = screen.getByLabelText(/Ngày hẹn/i);
+    expect(dateInput).toHaveAttribute('max', expectedMaxIso);
+    expect(dateInput.value <= expectedMaxIso).toBe(true);
   });
 });

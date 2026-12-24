@@ -67,11 +67,12 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
     expect(onAddItem).toHaveBeenCalledWith(MOCK_ITEMS[0]);
   });
 
-  it('navigates to Step 2, selects campus and submits borrow order', async () => {
+  it('navigates to Step 2, selects campus and submits borrow order with NEW status and expectedDueDate', async () => {
     borrowApi.checkStudentBorrowEligibility.mockResolvedValue({ eligible: true });
     borrowApi.createBorrowOrder.mockResolvedValueOnce({
       orderCode: 'DH-UTH-2026-888',
-      status: 'READY_FOR_PICKUP',
+      status: 'NEW',
+      expectedDueDate: '2026-06-05',
     });
 
     const onCheckoutSuccess = vi.fn();
@@ -103,10 +104,17 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
       expect(borrowApi.createBorrowOrder).toHaveBeenCalledWith(
         expect.objectContaining({
           bookIds: [1, 2],
+          pickupCampus: 'CS2',
           note: expect.stringContaining('Cơ sở 2'),
         })
       );
-      expect(onCheckoutSuccess).toHaveBeenCalled();
+      expect(onCheckoutSuccess).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderCode: 'DH-UTH-2026-888',
+          status: 'NEW',
+          dueDate: '05/06/2026 (45 ngày - BR02)',
+        })
+      );
       expect(onClose).toHaveBeenCalled();
     });
   });
@@ -131,5 +139,44 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
     const confirmBtn = screen.getByRole('button', { name: 'Xác nhận xóa?' });
     fireEvent.click(confirmBtn);
     expect(onClearCart).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes safely on Escape from Step 2 and resets back to Step 1 when reopened', () => {
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <CartDrawerMobile
+        isOpen
+        onClose={onClose}
+        cartItems={MOCK_ITEMS}
+        onRemoveItem={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Chọn điểm & giờ nhận/i }));
+    expect(screen.getByText('Cơ sở nhận tài liệu')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <CartDrawerMobile
+        isOpen={false}
+        onClose={onClose}
+        cartItems={MOCK_ITEMS}
+        onRemoveItem={vi.fn()}
+      />
+    );
+    rerender(
+      <CartDrawerMobile
+        isOpen
+        onClose={onClose}
+        cartItems={MOCK_ITEMS}
+        onRemoveItem={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText('Cơ sở nhận tài liệu')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Chọn điểm & giờ nhận/i })).toBeInTheDocument();
   });
 });

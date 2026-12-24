@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   Clock,
+  Eye,
   Filter,
   GraduationCap,
   LayoutGrid,
@@ -9,33 +11,40 @@ import {
   MapPin,
   Mic,
   MicOff,
+  Plus,
   RotateCcw,
-  ShoppingBag,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import BookCard from '../components/common/BookCard';
 import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import DataLoadError from '../components/common/DataLoadError';
 import SearchBar from '../components/common/SearchBar';
 import FilterModalMobile from '../components/responsive/FilterModalMobile';
-import { bookApi } from '../services/bookApi';
+import { bookApi, DEFAULT_UTH_CATEGORIES } from '../services/bookApi';
 import {
   expandQueryWithAI,
   matchBookSmart,
+  normalizeUthCategory,
   removeVietnameseAccents,
 } from '../services/aiSearchService';
+import {
+  UTH_CAMPUSES,
+  getBookCampusQty,
+  getCampusInfo,
+} from '../utils/campusStock';
 import mockPCBooks from '../mockPCBooks.json';
 
 /**
  * Danh sách từ khóa tìm nhanh đặc trưng UTH (tương thích cả kho 2.000 sách & offline fallback)
  */
 const QUICK_KEYWORDS = [
-  'Lập trình Python',
+  'Lập trình',
   'Kinh tế vi mô',
-  'Trí tuệ nhân tạo',
+  'Kỹ thuật điện',
+  'Hàng hải',
   'Logistics',
-  'Tiếng Anh',
 ];
 
 const SEARCH_ALIAS_MAP = {
@@ -50,6 +59,11 @@ const SEARCH_ALIAS_MAP = {
 
 function matchCategorySmart(bookCat = '', selectedCat = 'ALL') {
   if (!selectedCat || selectedCat === 'ALL') return true;
+  const normBook = normalizeUthCategory(bookCat);
+  const normSel = normalizeUthCategory(selectedCat);
+  if (normBook && normSel && normBook === normSel) {
+    return true;
+  }
   const cleanBook = removeVietnameseAccents(String(bookCat || ''));
   const cleanSel = removeVietnameseAccents(String(selectedCat || ''));
   if (!cleanBook) return false;
@@ -132,25 +146,13 @@ function sortBooks(list, sortKey) {
   });
 }
 
-function getCampusStockCount(book, campusKey) {
-  if (book.campusStock && book.campusStock[campusKey] !== undefined) {
-    return Math.max(0, Number(book.campusStock[campusKey]) || 0);
-  }
-  const keyMap = { CS1: 'cs1Quantity', CS2: 'cs2Quantity', CS3: 'cs3Quantity' };
-  const field = keyMap[campusKey];
-  if (field && book[field] !== undefined && book[field] !== null) {
-    return Math.max(0, Number(book[field]) || 0);
-  }
-  const avail = Math.max(0, Number(book.availableQuantity ?? 0));
-  const base = Math.floor(avail / 3);
-  const rem = avail % 3;
-  if (campusKey === 'CS1') return base + (rem >= 1 ? 1 : 0);
-  if (campusKey === 'CS2') return base + (rem >= 2 ? 1 : 0);
-  return base;
-}
-
 export default function BookListPage({
   books: propBooks,
+  preloadedBooks,
+  isLoadingBooks,
+  booksError,
+  onRetryBooks,
+  onShowToast,
   searchQuery: propSearchQuery,
   onSearchChange: propOnSearchChange,
   selectedCategory: propSelectedCategory,
@@ -165,21 +167,28 @@ export default function BookListPage({
   onChangeSortBy: propOnChangeSortBy,
   onAddToCart,
   onRemoveFromCart,
-  onClearCart,
-  onOpenCart,
+  onClearCart: _onClearCart,
+  onOpenCart: _onOpenCart,
   onViewDetail,
   cartItems = [],
   borrowedBookIds = [],
   onNavigateTab,
   onFilterOpenChange,
 }) {
+  const hasPreloaded = Array.isArray(preloadedBooks) && preloadedBooks.length > 0;
   // State nội bộ làm fallback khi không truyền prop từ ngoài
-  const [books, setBooks] = useState(propBooks || mockPCBooks);
-  const [isLoading, setIsLoading] = useState(!propBooks);
+  const [internalBooks, setInternalBooks] = useState(
+    () => propBooks || (hasPreloaded ? preloadedBooks : mockPCBooks)
+  );
+  const books = propBooks || (hasPreloaded && internalBooks === mockPCBooks ? preloadedBooks : internalBooks);
+  const [internalLoading, setInternalLoading] = useState(!propBooks && !hasPreloaded);
+  const isLoading = propBooks ? false : hasPreloaded ? false : Boolean(isLoadingBooks ?? internalLoading);
   const [categoryStats, setCategoryStats] = useState(null);
   const [filterStats, setFilterStats] = useState(null);
   const [liveQuery, setLiveQuery] = useState(null);
   const [isFallbackSearch, setIsFallbackSearch] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -251,7 +260,13 @@ export default function BookListPage({
 
   // Hợp nhất dữ liệu Controlled / Uncontrolled
   const searchQuery = propSearchQuery !== undefined ? propSearchQuery : internalSearchQuery;
-  const setSearchQuery = propOnSearchChange || setInternalSearchQuery;
+  const rawSetSearchQuery = propOnSearchChange || setInternalSearchQuery;
+  const setSearchQuery = (nextVal) => {
+    rawSetSearchQuery(nextVal);
+    if (String(nextVal || '').trim().length < 3) {
+      setAiHint(null);
+    }
+  };
 
   const selectedCategory =
     propSelectedCategory !== undefined ? propSelectedCategory : internalSelectedCategory;
@@ -403,14 +418,16 @@ export default function BookListPage({
     }
   };
 
-  // Danh mục chuyên ngành UTH kèm số lượng sách tương ứng
+  // Danh mục chuyên ngành UTH (luôn hiển thị đủ 12 chuyên ngành chuẩn)
   const categories = useMemo(() => {
-    if (categoryStats?.hasCounts && categoryStats?.items?.length > 0) {
+    if (Array.isArray(categoryStats?.items) && categoryStats.items.length > 0) {
       return [
         {
           id: 'ALL',
           label: 'Tất cả',
-          count: categoryStats.totalCount,
+          ...(categoryStats.hasCounts && categoryStats.totalCount !== undefined
+            ? { count: categoryStats.totalCount }
+            : {}),
         },
         ...categoryStats.items.map((item) => ({
           id: item.category,
@@ -422,26 +439,11 @@ export default function BookListPage({
 
     return [
       { id: 'ALL', label: 'Tất cả', count: books.length },
-      {
-        id: 'CÔNG NGHỆ THÔNG TIN',
-        label: 'Công nghệ thông tin',
-        count: books.filter((b) => matchCategorySmart(b.category, 'CÔNG NGHỆ THÔNG TIN')).length,
-      },
-      {
-        id: 'KINH TẾ',
-        label: 'Kinh tế',
-        count: books.filter((b) => matchCategorySmart(b.category, 'KINH TẾ')).length,
-      },
-      {
-        id: 'LOGISTICS & VẬN TẢI',
-        label: 'Logistics & Vận tải',
-        count: books.filter((b) => matchCategorySmart(b.category, 'LOGISTICS & VẬN TẢI')).length,
-      },
-      {
-        id: 'NGOẠI NGỮ',
-        label: 'Ngoại ngữ',
-        count: books.filter((b) => matchCategorySmart(b.category, 'NGOẠI NGỮ')).length,
-      },
+      ...DEFAULT_UTH_CATEGORIES.map((cat) => ({
+        id: cat,
+        label: cat,
+        count: books.filter((b) => matchCategorySmart(b.category, cat)).length,
+      })),
     ];
   }, [categoryStats, books]);
 
@@ -485,7 +487,7 @@ export default function BookListPage({
         selectedType === 'ALL' ||
         (book.documentType || book.type || 'Giáo trình chính') === selectedType;
       const matchCampus =
-        selectedCampus === 'ALL' || getCampusStockCount(book, selectedCampus) > 0;
+        selectedCampus === 'ALL' || getBookCampusQty(book, selectedCampus) > 0;
       const matchAvailable = !onlyAvailable || (book.availableQuantity || 0) > 0;
       const query = searchQuery.trim();
       const matchSearch = !query || matchSearchSmart(book, query);
@@ -502,20 +504,28 @@ export default function BookListPage({
   // Đồng bộ truy vấn động trên toàn bộ kho 2.000 đầu sách từ Backend Spring Boot
   useEffect(() => {
     if (propBooks) return undefined;
-    let cancelled = false;
     const isDefaultQuery =
       !searchQuery.trim() &&
       selectedCategory === 'ALL' &&
       selectedType === 'ALL' &&
       selectedCampus === 'ALL' &&
-      !onlyAvailable;
+      !onlyAvailable &&
+      sortBy === 'default' &&
+      visibleCount === PAGE_SIZE;
+    // Tránh gọi trùng API khi MobileApp đang tải lô sách khởi tạo cho cấu hình mặc định
+    if (isLoadingBooks && isDefaultQuery && retryTick === 0) {
+      return undefined;
+    }
+
+    let cancelled = false;
     const delay = searchQuery.trim() ? 150 : 0;
 
     const apiSortMap = {
       default: { sortBy: 'id', sortDir: 'asc' },
-      newest: { sortBy: 'newest', sortDir: 'desc' },
-      available: { sortBy: 'available', sortDir: 'desc' },
+      newest: { sortBy: 'publishYear', sortDir: 'desc' },
+      available: { sortBy: 'availableQuantity', sortDir: 'desc' },
       borrowCount: { sortBy: 'borrowCount', sortDir: 'desc' },
+      popular: { sortBy: 'borrowCount', sortDir: 'desc' },
       title: { sortBy: 'title', sortDir: 'asc' },
     };
     const apiSort = apiSortMap[sortBy] || apiSortMap.default;
@@ -538,15 +548,16 @@ export default function BookListPage({
           if (cancelled) return;
           const list = Array.isArray(res?.content) ? res.content : null;
           const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
+          setFetchError(false);
           if (!isFallback && list && typeof res.totalElements === 'number') {
             if (isDefaultQuery && list.length > 0) {
-              setBooks(list);
+              setInternalBooks(list);
             }
             setLiveQuery({ items: list, total: res.totalElements, sig: filterSignature });
             setIsFallbackSearch(false);
           } else {
             if (isDefaultQuery && list && list.length > 0) {
-              setBooks(list);
+              setInternalBooks(list);
             }
             setLiveQuery(null);
             setIsFallbackSearch(
@@ -560,12 +571,13 @@ export default function BookListPage({
             );
           }
           setIsFetching(false);
-          setIsLoading(false);
+          setInternalLoading(false);
         })
         .catch(() => {
           if (!cancelled) {
             setLiveQuery(null);
             setIsFetching(false);
+            setFetchError(true);
             setIsFallbackSearch(
               searchQuery.trim() !== '' &&
               (selectedCategory !== 'ALL' ||
@@ -574,7 +586,7 @@ export default function BookListPage({
                 onlyAvailable ||
                 sortBy !== 'default')
             );
-            setIsLoading(false);
+            setInternalLoading(false);
           }
         });
     }, delay);
@@ -585,6 +597,7 @@ export default function BookListPage({
     };
   }, [
     propBooks,
+    isLoadingBooks,
     searchQuery,
     selectedCategory,
     selectedType,
@@ -593,6 +606,7 @@ export default function BookListPage({
     sortBy,
     visibleCount,
     filterSignature,
+    retryTick,
   ]);
 
   const usingLiveServer = !propBooks && liveQuery !== null && liveQuery.sig === filterSignature;
@@ -614,12 +628,32 @@ export default function BookListPage({
     { key: 'ALL', label: 'Tất cả cơ sở' },
     ...(Array.isArray(filterStats?.campuses) && filterStats.campuses.length > 0
       ? filterStats.campuses.filter((c) => c.key !== 'ALL')
-      : [
-          { key: 'CS1', label: 'CS1 · Bình Thạnh' },
-          { key: 'CS2', label: 'CS2 · Thủ Đức' },
-          { key: 'CS3', label: 'CS3 · Quận 12' },
-        ]),
+      : UTH_CAMPUSES.map((c) => ({
+          key: c.code,
+          label: `${c.code} · ${c.shortName}`,
+        }))),
   ];
+
+  const handleSafeAddToCart = (book) => {
+    if (!book) return;
+    if (Number(book.availableQuantity ?? 0) <= 0) {
+      const msg = 'Sách hiện tạm hết bản khả dụng tại tất cả cơ sở.';
+      if (onShowToast) {
+        onShowToast(msg);
+      } else {
+        showVoiceStatus(msg);
+      }
+      return;
+    }
+    onAddToCart?.(book);
+  };
+
+  const visibleAiHint =
+    aiHint &&
+    searchQuery.trim().length >= 3 &&
+    aiHint.originalQuery === searchQuery.trim()
+      ? aiHint
+      : null;
 
   return (
     <div className="space-y-4 select-none pb-12">
@@ -704,8 +738,8 @@ export default function BookListPage({
         </div>
       </section>
 
-      {/* 2. THANH TÌM KIẾM, GIỌNG NÓI & NÚT BỘ LỌC (SearchBar) */}
-      <div className="sticky top-14 z-20 bg-[#f4f8f7]/95 backdrop-blur-md pt-1 pb-2">
+      {/* 2. THANH TÌM KIẾM, GIỌNG NÓI & NÚT BỘ LỌC (SearchBar gọn không che viewport) */}
+      <div className="sticky top-14 z-20 bg-[#f4f8f7]/95 backdrop-blur-md pt-1 pb-1.5">
         <div className="flex items-center gap-2">
           <div className="flex-1 min-w-0">
             <SearchBar
@@ -734,99 +768,104 @@ export default function BookListPage({
             {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
           </button>
         </div>
-
-        {voiceNotice && (
-          <div
-            role="status"
-            className="mt-2 px-3 py-1.5 rounded-xl bg-teal-50 border border-teal-200 text-[11px] font-medium text-[#00666b] flex items-center justify-between gap-2"
-          >
-            <span className="truncate">{voiceNotice}</span>
-            <button
-              type="button"
-              onClick={() => setVoiceNotice('')}
-              className="text-slate-400 hover:text-slate-600 shrink-0 cursor-pointer"
-              aria-label="Đóng thông báo giọng nói"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-        )}
-
-        {/* Gợi ý sửa lỗi / mở rộng từ khóa AI Search */}
-        {aiHint && searchQuery.trim().length >= 3 && aiHint.originalQuery === searchQuery.trim() && (
-          <div className="mt-2 px-3 py-2 rounded-xl bg-teal-50/90 border border-teal-200/80 flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-[#00666b] shrink-0" />
-              <span className="text-slate-600 truncate">
-                Ý bạn là{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery(aiHint.correctedQuery);
-                    if (aiHint.category && aiHint.category !== 'ALL') {
-                      setSelectedCategory(aiHint.category);
-                    }
-                    setAiHint(null);
-                  }}
-                  className="font-bold text-[#00666b] underline cursor-pointer"
-                >
-                  {aiHint.correctedQuery}
-                </button>
-                ?
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAiHint(null)}
-              className="text-slate-400 hover:text-slate-600 shrink-0 cursor-pointer"
-              aria-label="Ẩn gợi ý AI"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Lịch sử tìm kiếm gần đây (Recent Searches) */}
-        {recentSearches.length > 0 && !searchQuery.trim() && (
-          <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-400 uppercase shrink-0">
-              <Clock className="w-3 h-3" />
-              Gần đây:
-            </span>
-            {recentSearches.map((kw) => (
-              <span
-                key={kw}
-                className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-700 shrink-0 shadow-sm"
-              >
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery(kw)}
-                  className="hover:text-[#00666b] cursor-pointer"
-                >
-                  {kw}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveRecentSearch(kw)}
-                  className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                  aria-label={`Xóa từ khóa ${kw}`}
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-            ))}
-            <button
-              type="button"
-              onClick={handleClearAllRecentSearches}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold text-rose-600 hover:bg-rose-50 shrink-0 cursor-pointer"
-              aria-label="Xóa hết lịch sử tìm kiếm"
-            >
-              <Trash2 className="w-3 h-3" />
-              <span>Xóa hết</span>
-            </button>
-          </div>
-        )}
       </div>
+
+      {/* Trạng thái tìm kiếm giọng nói, gợi ý AI & lịch sử tìm kiếm (nằm ngoài sticky để không chiếm màn hình) */}
+      {(voiceNotice || visibleAiHint || (recentSearches.length > 0 && !searchQuery.trim())) && (
+        <div className="space-y-2">
+          {voiceNotice && (
+            <div
+              role="status"
+              className="px-3 py-1.5 rounded-xl bg-teal-50 border border-teal-200 text-[11px] font-medium text-[#00666b] flex items-center justify-between gap-2"
+            >
+              <span className="truncate">{voiceNotice}</span>
+              <button
+                type="button"
+                onClick={() => setVoiceNotice('')}
+                className="text-slate-400 hover:text-slate-600 shrink-0 cursor-pointer"
+                aria-label="Đóng thông báo giọng nói"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Gợi ý sửa lỗi / mở rộng từ khóa AI Search */}
+          {visibleAiHint && (
+            <div className="px-3 py-2 rounded-xl bg-teal-50/90 border border-teal-200/80 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-[#00666b] shrink-0" />
+                <span className="text-slate-600 truncate">
+                  Ý bạn là{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery(visibleAiHint.correctedQuery);
+                      if (visibleAiHint.category && visibleAiHint.category !== 'ALL') {
+                        setSelectedCategory(visibleAiHint.category);
+                      }
+                      setAiHint(null);
+                    }}
+                    className="font-bold text-[#00666b] underline cursor-pointer"
+                  >
+                    {visibleAiHint.correctedQuery}
+                  </button>
+                  ?
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiHint(null)}
+                className="text-slate-400 hover:text-slate-600 shrink-0 cursor-pointer"
+                aria-label="Ẩn gợi ý AI"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Lịch sử tìm kiếm gần đây (Recent Searches) */}
+          {recentSearches.length > 0 && !searchQuery.trim() && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-400 uppercase shrink-0">
+                <Clock className="w-3 h-3" />
+                Gần đây:
+              </span>
+              {recentSearches.map((kw) => (
+                <span
+                  key={kw}
+                  className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-700 shrink-0 shadow-sm"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery(kw)}
+                    className="hover:text-[#00666b] cursor-pointer"
+                  >
+                    {kw}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveRecentSearch(kw)}
+                    className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                    aria-label={`Xóa từ khóa ${kw}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={handleClearAllRecentSearches}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold text-rose-600 hover:bg-rose-50 shrink-0 cursor-pointer"
+                aria-label="Xóa hết lịch sử tìm kiếm"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Xóa hết</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 3. DẢI CHIP CHUYÊN NGÀNH CUỘN NGANG (Horizontal Category Chips) */}
       <section aria-label="Lọc theo chuyên ngành đào tạo" className="space-y-1.5">
@@ -952,13 +991,7 @@ export default function BookListPage({
 
           {selectedCampus !== 'ALL' && (
             <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span>
-                {selectedCampus === 'CS1'
-                  ? 'Cơ sở 1 (Bình Thạnh)'
-                  : selectedCampus === 'CS2'
-                  ? 'Cơ sở 2 (Thủ Đức)'
-                  : 'Cơ sở 3 (Quận 12)'}
-              </span>
+              <span>{getCampusInfo(selectedCampus).displayName}</span>
               <button
                 type="button"
                 onClick={() => setSelectedCampus('ALL')}
@@ -1070,36 +1103,28 @@ export default function BookListPage({
         </div>
       </div>
 
-      {/* Thanh trạng thái sách đã chọn vào giỏ kèm nút Bỏ chọn tất cả */}
-      {cartItems.length > 0 && (onClearCart || onOpenCart) && (
-        <div className="px-3 py-2 rounded-xl bg-teal-50/90 border border-teal-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => onOpenCart?.()}
-            className="inline-flex items-center gap-1.5 font-bold text-[#00666b] cursor-pointer min-w-0"
-          >
-            <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Đang chọn {cartItems.length}/20 sách</span>
-          </button>
-          <div className="flex items-center gap-2 shrink-0">
-            {onClearCart && (
-              <button
-                type="button"
-                onClick={onClearCart}
-                className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-bold cursor-pointer whitespace-nowrap"
-              >
-                Bỏ chọn tất cả
-              </button>
-            )}
-            {onOpenCart && (
-              <button
-                type="button"
-                onClick={onOpenCart}
-                className="px-2.5 py-1 rounded-lg bg-[#00666b] text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
-              >
-                Mở giỏ
-              </button>
-            )}
+      {!isLoading && (booksError || fetchError) && (
+        <div className="space-y-2">
+          <DataLoadError
+            message={
+              typeof booksError === 'string' && booksError
+                ? booksError
+                : 'Không thể kết nối máy chủ thư viện để cập nhật danh sách sách mới nhất.'
+            }
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setFetchError(false);
+                onRetryBooks?.();
+                setRetryTick((n) => n + 1);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 text-xs font-bold cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Thử lại</span>
+            </button>
           </div>
         </div>
       )}
@@ -1119,11 +1144,19 @@ export default function BookListPage({
 
       {/* 6. LƯỚI SÁCH, SKELETON LOADING HOẶC TRẠNG THÁI RỖNG (Empty State) */}
       {isLoading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <BookCardSkeleton key={i} />
-          ))}
-        </div>
+        viewMode === 'compact' ? (
+          <div className="space-y-2.5">
+            {[1, 2, 3, 4].map((i) => (
+              <BookCardSkeleton key={i} variant="compact" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <BookCardSkeleton key={i} variant="grid" />
+            ))}
+          </div>
+        )
       ) : displayedBooks.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-sm">
           <div className="w-12 h-12 rounded-2xl bg-teal-50 text-[#00666B] flex items-center justify-center mx-auto">
@@ -1162,7 +1195,7 @@ export default function BookListPage({
         </div>
       ) : viewMode === 'grid' ? (
         <div
-          className={`grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 [&_button+button]:hidden transition-opacity ${
+          className={`grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 items-stretch transition-opacity ${
             isFetching ? 'opacity-65' : ''
           }`}
         >
@@ -1172,20 +1205,20 @@ export default function BookListPage({
               (id) => String(id) === String(book.id)
             );
             return (
-              <div key={book.id} className="relative flex flex-col gap-1.5">
+              <div key={book.id} className="relative h-full">
                 <BookCard
                   book={book}
-                  onAddToCart={onAddToCart}
+                  onAddToCart={handleSafeAddToCart}
                   onViewDetail={onViewDetail}
                   isInCart={isSelected}
                   isAlreadyBorrowed={isAlreadyBorrowed}
                   viewMode="grid"
                 />
-                {isSelected && onRemoveFromCart && (
+                {isSelected && !isAlreadyBorrowed && onRemoveFromCart && (
                   <button
                     type="button"
                     onClick={() => onRemoveFromCart(book)}
-                    className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm cursor-pointer"
+                    className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
                     aria-label={`Hủy chọn ${book.title}`}
                   >
                     <X className="w-3 h-3" />
@@ -1197,34 +1230,136 @@ export default function BookListPage({
           })}
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className={`space-y-2.5 transition-opacity ${isFetching ? 'opacity-65' : ''}`}>
           {displayedBooks.map((book) => {
-            const isSelected = cartItems.some((c) => c.id === book.id);
+            const isSelected = cartItems.some((c) => String(c.id) === String(book.id));
             const isAlreadyBorrowed = borrowedBookIds.some(
               (id) => String(id) === String(book.id)
             );
+            const availQty = Math.max(0, Number(book.availableQuantity ?? 0));
+            const isOutOfStock = availQty <= 0;
             return (
-              <div key={book.id} className="space-y-1">
-                <BookCard
-                  book={book}
-                  onAddToCart={onAddToCart}
-                  onViewDetail={onViewDetail}
-                  isInCart={isSelected}
-                  isAlreadyBorrowed={isAlreadyBorrowed}
-                  viewMode="compact"
-                />
-                {isSelected && onRemoveFromCart && (
-                  <div className="flex justify-end px-1">
+              <div
+                key={book.id}
+                onClick={() => onViewDetail?.(book)}
+                className="bg-white rounded-2xl border border-slate-200/90 hover:border-[#00666b]/50 shadow-sm p-3.5 flex flex-col gap-2.5 cursor-pointer transition-colors"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <div
+                    style={{ backgroundColor: book.coverTheme?.bg || '#00666b' }}
+                    className="w-14 h-20 rounded-r-md rounded-l-sm text-white p-1.5 flex flex-col justify-between shadow-sm shrink-0 relative overflow-hidden"
+                  >
+                    <div className="absolute inset-y-0 left-0 w-1.5 bg-black/25 border-r border-white/20" />
+                    <span className="text-[7px] font-bold text-center block pl-1">UTH</span>
+                    <span className="text-[8px] font-black uppercase text-center line-clamp-2 leading-tight pl-1">
+                      {book.title}
+                    </span>
+                    <span className="text-[6px] font-mono text-center opacity-80 block">
+                      {book.publishYear || '2024'}
+                    </span>
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold text-[#00666b] bg-teal-50 border border-teal-200/70 px-2 py-0.5 rounded-full truncate max-w-[160px]">
+                        {book.category}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400 truncate">
+                        {book.code}
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
+                      {book.title}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {book.author} · {book.publishYear || '2024'}
+                    </p>
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                          isOutOfStock
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {isOutOfStock ? 'Hết bản khả dụng' : `Còn ${availQty} cuốn`}
+                      </span>
+                      {['CS1', 'CS2', 'CS3'].map((code) => {
+                        const qty = getBookCampusQty(book, code);
+                        return (
+                          <span
+                            key={code}
+                            className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${
+                              qty > 0
+                                ? 'bg-teal-50/70 text-[#00666b] border-teal-200/70'
+                                : 'bg-slate-50 text-slate-400 border-slate-200/70'
+                            }`}
+                          >
+                            {code}:{qty}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onViewDetail?.(book)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-[#00666b] border border-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Chi tiết</span>
+                  </button>
+                  {isSelected && !isAlreadyBorrowed && onRemoveFromCart ? (
                     <button
                       type="button"
                       onClick={() => onRemoveFromCart(book)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <X className="w-3 h-3" />
-                      <span>Hủy chọn khỏi giỏ</span>
+                      <X className="w-3.5 h-3.5" />
+                      <span>Hủy chọn</span>
                     </button>
-                  </div>
-                )}
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isOutOfStock || isAlreadyBorrowed || isSelected}
+                      onClick={() => handleSafeAddToCart(book)}
+                      className={`px-3.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                        isAlreadyBorrowed
+                          ? 'bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed'
+                          : isOutOfStock
+                          ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                          : isSelected
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
+                          : 'bg-[#00666b] hover:bg-[#005458] text-white shadow-sm cursor-pointer active:scale-95'
+                      }`}
+                    >
+                      {isAlreadyBorrowed ? (
+                        <>
+                          <BookOpen className="w-3.5 h-3.5" />
+                          <span>Đang mượn / Đã đặt</span>
+                        </>
+                      ) : isOutOfStock ? (
+                        <span>Hết bản khả dụng</span>
+                      ) : isSelected ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Đã trong giỏ</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Thêm vào giỏ</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

@@ -48,13 +48,13 @@ export default function FilterModalMobile({
   totalResults = 0,
 }) {
   const documentTypes = propDocumentTypes?.length
-    ? propDocumentTypes.some((t) => t.key === 'ALL')
+    ? propDocumentTypes.some((t) => (t.key ?? t.id) === 'ALL')
       ? propDocumentTypes
       : [{ key: 'ALL', label: 'Tất cả loại hình' }, ...propDocumentTypes]
     : DEFAULT_DOCUMENT_TYPES;
 
   const campusList = propCampuses?.length
-    ? propCampuses.some((c) => c.key === 'ALL')
+    ? propCampuses.some((c) => (c.key ?? c.id) === 'ALL')
       ? propCampuses
       : [{ key: 'ALL', label: 'Tất cả cơ sở UTH' }, ...propCampuses]
     : DEFAULT_CAMPUSES;
@@ -95,17 +95,17 @@ export default function FilterModalMobile({
         role="dialog"
         aria-modal="true"
         aria-label="Bộ lọc và sắp xếp"
-        className="relative z-10 w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-slate-100 max-h-[88vh] flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-slate-100 max-h-[85vh] flex flex-col overflow-hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
         {/* Handle kéo trên Mobile */}
         <div
-          className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 mb-1 sm:hidden cursor-pointer"
+          className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 mb-1 sm:hidden cursor-pointer shrink-0"
           onClick={onClose}
         />
 
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-8 h-8 rounded-xl bg-[#e0eff0] text-[#00666b] flex items-center justify-center shrink-0">
               <Filter className="w-4 h-4" />
@@ -179,20 +179,22 @@ export default function FilterModalMobile({
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {categories.map((cat) => {
-                const isSelected = selectedCategory === cat.id;
+                const catId = cat?.id ?? cat?.key ?? cat?.category ?? '';
+                const catLabel = cat?.label ?? cat?.category ?? catId;
+                const isSelected = selectedCategory === catId;
                 return (
                   <button
-                    key={cat.id}
+                    key={catId}
                     type="button"
-                    onClick={() => onSelectCategory && onSelectCategory(cat.id)}
+                    onClick={() => onSelectCategory && onSelectCategory(catId)}
                     className={`flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-[#00666b] text-white border-[#00666b] font-bold shadow-sm'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 font-medium'
                     }`}
                   >
-                    <span className="truncate">{cat.label}</span>
-                    {cat.count !== undefined && (
+                    <span className="truncate">{catLabel}</span>
+                    {cat?.count !== undefined && (
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                           isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
@@ -214,12 +216,14 @@ export default function FilterModalMobile({
             </span>
             <div className="flex flex-wrap gap-2">
               {documentTypes.map((typeItem) => {
-                const isSelected = selectedType === typeItem.key;
+                const typeKey = typeItem?.key ?? typeItem?.id ?? '';
+                const typeLabel = typeItem?.label ?? typeKey;
+                const isSelected = selectedType === typeKey;
                 return (
                   <button
-                    key={typeItem.key}
+                    key={typeKey}
                     type="button"
-                    onClick={() => onSelectType && onSelectType(typeItem.key)}
+                    onClick={() => onSelectType && onSelectType(typeKey)}
                     className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-teal-50 border-[#00666b] text-[#00666b] font-bold'
@@ -227,8 +231,8 @@ export default function FilterModalMobile({
                     }`}
                   >
                     {isSelected && <Check className="w-3.5 h-3.5" />}
-                    <span>{typeItem.label}</span>
-                    {typeItem.count !== undefined && (
+                    <span>{typeLabel}</span>
+                    {typeItem?.count !== undefined && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-mono">
                         {typeItem.count}
                       </span>
@@ -246,20 +250,22 @@ export default function FilterModalMobile({
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {campusList.map((campusItem) => {
-                const isSelected = selectedCampus === campusItem.key;
+                const campusKey = campusItem?.key ?? campusItem?.id ?? '';
+                const campusLabel = campusItem?.label ?? campusKey;
+                const isSelected = selectedCampus === campusKey;
                 return (
                   <button
-                    key={campusItem.key}
+                    key={campusKey}
                     type="button"
-                    onClick={() => onSelectCampus && onSelectCampus(campusItem.key)}
+                    onClick={() => onSelectCampus && onSelectCampus(campusKey)}
                     className={`flex items-center justify-between px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-teal-50 border-[#00666b] text-[#00666b] font-bold'
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 font-medium'
                     }`}
                   >
-                    <span className="truncate">{campusItem.label}</span>
-                    {campusItem.count !== undefined && (
+                    <span className="truncate">{campusLabel}</span>
+                    {campusItem?.count !== undefined && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-mono shrink-0">
                         {campusItem.count}
                       </span>
@@ -298,7 +304,7 @@ export default function FilterModalMobile({
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center gap-2.5">
+        <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onResetFilters}

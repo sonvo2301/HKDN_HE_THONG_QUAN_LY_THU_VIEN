@@ -21,8 +21,13 @@ import {
   X,
 } from 'lucide-react';
 import { borrowApi, MAX_BOOKS_PER_STUDENT } from '../services/borrowApi';
-import { returnApi } from '../services/returnApi';
+import {
+  computeConsolidatedReturnFinePreview,
+  computeLoanOverdueForDate,
+  returnApi,
+} from '../services/returnApi';
 import bookApi from '../services/bookApi';
+import { hasValidAuthToken, mapLoanFromApi } from '../utils/studentSession';
 import ReturnQrModal from '../components/common/ReturnQrModal';
 import OverdueFineQrModal from '../components/common/OverdueFineQrModal';
 import {
@@ -197,6 +202,11 @@ export default function CheckoutSchedulePageMobile({
       ? fetchedBorrowCount
       : Math.max(0, Number(initialActiveBorrowCount) || 0);
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
+  const [manuallyUncheckedReturnIds, setManuallyUncheckedReturnIds] = useState([]);
+  const [returnContextState, setReturnContextState] = useState({
+    allActiveLoans: [],
+    unpaidFines: [],
+  });
   const [campusNotice, setCampusNotice] = useState(null);
   const [pickupDate, setPickupDate] = useState(() => {
     const today = getToday();
@@ -343,6 +353,27 @@ export default function CheckoutSchedulePageMobile({
     }
   };
 
+  const selectedReturnItems = useMemo(() => {
+    if (!isReturn) return [];
+    const uncheckedSet = new Set(manuallyUncheckedReturnIds.map(String));
+    return effectiveReturnItems.filter(
+      (b, idx) => !uncheckedSet.has(String(b.borrowDetailId ?? b.id ?? b.bookId ?? idx))
+    );
+  }, [isReturn, effectiveReturnItems, manuallyUncheckedReturnIds]);
+
+  const handleToggleReturnBook = (book, idx = 0) => {
+    if (!isReturn) return;
+    const idKey = String(book.borrowDetailId ?? book.id ?? book.bookId ?? idx);
+    const isCurrentlyChecked = !manuallyUncheckedReturnIds.some((id) => String(id) === idKey);
+    if (isCurrentlyChecked && selectedReturnItems.length <= 1) {
+      onShowToast?.('Phiếu hẹn trả cần giữ ít nhất 1 cuốn sách.');
+      return;
+    }
+    setManuallyUncheckedReturnIds((prev) =>
+      isCurrentlyChecked ? [...prev, idKey] : prev.filter((id) => String(id) !== idKey)
+    );
+  };
+
   const campusObj = useMemo(
     () => CAMPUSES.find((c) => c.id === selectedCampus) || CAMPUSES[0],
     [selectedCampus]
@@ -351,36 +382,42 @@ export default function CheckoutSchedulePageMobile({
   const pageTitle = isReturn ? 'Đặt lịch hẹn trả sách' : 'Lên lịch hẹn nhận sách';
   const ctaLabel = isReturn ? 'XÁC NHẬN HẸN TRẢ & TẠO MÃ QR' : 'XÁC NHẬN HẸN LẤY & TẠO MÃ QR';
 
-  // BR06: Ngày hẹn trả không được vượt quá hạn trả (min dueDate trong các cuốn đã chọn)
+  // BR06: Ngày hẹn trả không vượt quá hạn trả (nếu chưa quá hạn) hoặc tối đa +3 ngày kể từ hôm nay (nếu có sách quá hạn)
   const maxReturnDateInfo = useMemo(() => {
-    if (!isReturn) return { iso: '', vi: '' };
+    if (!isReturn) return { iso: '', vi: '', hasOverdue: false };
+    const pool = selectedReturnItems.length > 0 ? selectedReturnItems : effectiveReturnItems;
     let earliestValidIso = '';
-    let earliestValidVi = '';
-    let earliestAnyIso = '';
-    let earliestAnyVi = '';
-    cartItems.forEach((b) => {
-      const iso = parseDateToIso(b.dueDate);
+    let hasOverdue = false;
+    pool.forEach((b) => {
+      const iso = parseDateToIso(b.dueDateIso || b.dueDate);
       if (!iso) return;
-      const vi = b.dueDate.includes('/') ? b.dueDate : formatDate(iso);
-      if (!earliestAnyIso || iso < earliestAnyIso) {
-        earliestAnyIso = iso;
-        earliestAnyVi = vi;
-      }
-      if (iso >= todayIso && (!earliestValidIso || iso < earliestValidIso)) {
-        earliestValidIso = iso;
-        earliestValidVi = vi;
+      if (iso >= todayIso) {
+        if (!earliestValidIso || iso < earliestValidIso) {
+          earliestValidIso = iso;
+        }
+      } else {
+        hasOverdue = true;
       }
     });
-    if (earliestValidIso) {
-      return { iso: earliestValidIso, vi: earliestValidVi };
-    }
-    return { iso: earliestAnyIso, vi: earliestAnyVi };
-  }, [cartItems, isReturn, todayIso]);
+    const maxOverdueIso = hasOverdue ? getLocalIsoDate(3) : null;
+    const candidates = [earliestValidIso, maxOverdueIso].filter(Boolean);
+    if (candidates.length === 0) return { iso: '', vi: '', hasOverdue };
+    const effectiveMaxIso = candidates.sort()[0];
+    return {
+      iso: effectiveMaxIso,
+      vi: formatDate(effectiveMaxIso),
+      hasOverdue,
+    };
+  }, [selectedReturnItems, effectiveReturnItems, isReturn, todayIso]);
 
-  const effectivePickupDate =
-    isReturn && maxReturnDateInfo.iso && pickupDate > maxReturnDateInfo.iso && maxReturnDateInfo.iso >= todayIso
+  const clampedDateBase = pickupDate < todayIso ? todayIso : pickupDate;
+  const effectivePickupDate = isReturn
+    ? maxReturnDateInfo.iso && clampedDateBase > maxReturnDateInfo.iso
       ? maxReturnDateInfo.iso
-      : pickupDate;
+      : clampedDateBase
+    : clampedDateBase > maxPickupIso
+    ? maxPickupIso
+    : clampedDateBase;
 
   const matchedSlotForRender = TIME_SLOTS.find((s) => s.id === slotChoice);
   const selectedSlot =
@@ -396,7 +433,7 @@ export default function CheckoutSchedulePageMobile({
 
   const uncheckedIdSet = new Set(manuallyUncheckedIds.map(String));
   const selectedPickupBooks = isReturn
-    ? effectiveReturnItems
+    ? selectedReturnItems
     : (cartItems || []).filter(
         (b) =>
           !uncheckedIdSet.has(String(b.id ?? b.bookId)) &&
@@ -404,12 +441,63 @@ export default function CheckoutSchedulePageMobile({
       );
   const selectedIdSet = new Set(selectedPickupBooks.map((b) => String(b.id ?? b.bookId)));
 
-  const bookCount = isReturn ? effectiveReturnItems.length : selectedPickupBooks.length;
+  const bookCount = isReturn ? selectedReturnItems.length : selectedPickupBooks.length;
   const maxSlots = MAX_BOOKS_PER_STUDENT;
   const projectedTotal = activeBorrowCount + bookCount;
   const remainingQuota = Math.max(0, maxSlots - activeBorrowCount);
   const exceededBy = Math.max(0, projectedTotal - maxSlots);
   const isQuotaExceeded = !isReturn && projectedTotal > maxSlots;
+
+  useEffect(() => {
+    if (!isReturn || !hasValidAuthToken()) return undefined;
+    let cancelled = false;
+    Promise.all([
+      Promise.resolve(borrowApi.getMyLoans?.()).catch(() => []),
+      Promise.resolve(borrowApi.getMyFines?.()).catch(() => []),
+    ]).then(([rawLoans, rawFines]) => {
+      if (cancelled) return;
+      const mappedLoans = Array.isArray(rawLoans)
+        ? rawLoans.map(mapLoanFromApi).filter((l) => l && l.status !== 'RETURNED' && l.status !== 'LOST')
+        : [];
+      setReturnContextState({
+        allActiveLoans: mappedLoans,
+        unpaidFines: Array.isArray(rawFines) ? rawFines : [],
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isReturn]);
+
+  const returnFinePreview = useMemo(() => {
+    if (!isReturn) {
+      return {
+        ticketLateFee: 0,
+        selectedFineItems: [],
+        accountFineAmount: 0,
+        accountFineItems: [],
+        totalPayableAmount: 0,
+        extraDaysFromToday: 0,
+      };
+    }
+    const pool =
+      returnContextState.allActiveLoans.length > 0
+        ? returnContextState.allActiveLoans
+        : effectiveReturnItems;
+    return computeConsolidatedReturnFinePreview({
+      selectedLoans: selectedReturnItems,
+      allActiveLoans: pool,
+      unpaidFines: returnContextState.unpaidFines,
+      scheduledReturnDate: effectivePickupDate,
+    });
+  }, [
+    isReturn,
+    returnContextState.allActiveLoans,
+    returnContextState.unpaidFines,
+    effectiveReturnItems,
+    selectedReturnItems,
+    effectivePickupDate,
+  ]);
 
   useEffect(() => {
     if (isReturn) return undefined;
@@ -527,10 +615,11 @@ export default function CheckoutSchedulePageMobile({
     if (
       isReturn &&
       maxReturnDateInfo.iso &&
-      maxReturnDateInfo.iso >= todayIso &&
       effectivePickupDate > maxReturnDateInfo.iso
     ) {
-      const msg = `Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`;
+      const msg = maxReturnDateInfo.hasOverdue
+        ? `Có sách đã quá hạn — vui lòng đặt lịch trả trong vòng 3 ngày tới (tối đa ${maxReturnDateInfo.vi}) theo quy định BR06!`
+        : `Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`;
       setErrorMessage(msg);
       if (onShowToast) onShowToast(msg);
       return;
@@ -540,9 +629,12 @@ export default function CheckoutSchedulePageMobile({
 
     let generatedCode = '';
     let qrCodeBase64 = null;
+    let createdStatus = null;
+    let expectedDueDate = null;
+    let ticketFineExtras = {};
     const prefix = isReturn ? 'PT' : 'DH';
     const fallbackCode = `${prefix}-UTH-2026-${Math.floor(100 + Math.random() * 900)}`;
-    const activeBooks = isReturn ? effectiveReturnItems : selectedPickupBooks;
+    const activeBooks = isReturn ? selectedReturnItems : selectedPickupBooks;
 
     try {
       if (isReturn) {
@@ -554,6 +646,15 @@ export default function CheckoutSchedulePageMobile({
         });
         generatedCode = res?.ticketCode || res?.code || fallbackCode;
         qrCodeBase64 = res?.qrCodeBase64 || null;
+        createdStatus = res?.status || 'PENDING_RETURN';
+        ticketFineExtras = {
+          ticketLateFee: Number(res?.ticketLateFee ?? returnFinePreview.ticketLateFee ?? 0),
+          accountFineAmount: Number(res?.accountFineAmount ?? returnFinePreview.accountFineAmount ?? 0),
+          accountFineItems: Array.isArray(res?.accountFineItems) && res.accountFineItems.length > 0
+            ? res.accountFineItems
+            : returnFinePreview.accountFineItems,
+          totalPayableAmount: Number(res?.totalPayableAmount ?? returnFinePreview.totalPayableAmount ?? 0),
+        };
       } else {
         // Kiểm tra quy định BR01 (nợ phạt UNPAID hoặc vượt hạn mức 20 cuốn)
         const eligibility = await borrowApi.checkStudentBorrowEligibility({
@@ -575,6 +676,8 @@ export default function CheckoutSchedulePageMobile({
         });
         generatedCode = res?.orderCode || res?.code || fallbackCode;
         qrCodeBase64 = res?.qrCodeBase64 || null;
+        createdStatus = res?.status || 'NEW';
+        expectedDueDate = res?.expectedDueDate || null;
       }
     } catch (err) {
       const message = err?.message || 'Không thể tạo đơn mượn hoặc phiếu hẹn trả. Vui lòng thử lại.';
@@ -585,6 +688,9 @@ export default function CheckoutSchedulePageMobile({
     }
 
     const finalCampusObj = isReturn && enforcedReturnCampus ? getCampusInfo(enforcedReturnCampus) : campusObj;
+    const formattedDueDate = expectedDueDate
+      ? `${String(expectedDueDate).slice(0, 10).split('-').reverse().join('/')} (45 ngày - BR02)`
+      : '45 ngày kể từ khi nhận sách tại quầy (BR02)';
     const order = {
       mode: isReturn ? 'return' : 'pickup',
       code: generatedCode || fallbackCode,
@@ -595,10 +701,11 @@ export default function CheckoutSchedulePageMobile({
       isoDate: effectivePickupDate,
       slotId: slotObj.id,
       pickupDate: `${formatDate(effectivePickupDate)} (${slotObj.time})`,
-      dueDate: isReturn ? '' : '45 ngày kể từ khi nhận sách tại quầy',
+      dueDate: isReturn ? '' : formattedDueDate,
       books: activeBooks,
-      status: isReturn ? 'PENDING_VERIFICATION' : 'READY_FOR_PICKUP',
+      status: createdStatus || (isReturn ? 'PENDING_RETURN' : 'NEW'),
       qrCodeBase64,
+      ...ticketFineExtras,
       note: note || (isReturn
         ? 'Quét mã tại quầy tiếp nhận để hoàn tất trả sách trong 30 giây.'
         : 'Xuất trình mã QR tại quầy Pick & Go để nhận sách.'),
@@ -831,8 +938,8 @@ export default function CheckoutSchedulePageMobile({
 
       {/* Nội dung cuộn */}
       <main
-        className={`flex-1 p-4 space-y-4 max-w-lg mx-auto w-full ${
-          overdueBlock.blocked ? 'pb-56' : 'pb-40'
+        className={`flex-1 p-4 space-y-4 max-w-2xl mx-auto w-full ${
+          overdueBlock.blocked ? 'pb-56' : 'pb-44'
         }`}
       >
 
@@ -929,29 +1036,41 @@ export default function CheckoutSchedulePageMobile({
               <ul className="divide-y divide-slate-100">
                 {(isReturn ? effectiveReturnItems : cartItems).map((book, idx) => {
                   const idKey = String(book.id ?? book.bookId ?? idx);
+                  const returnKey = String(book.borrowDetailId ?? book.id ?? book.bookId ?? idx);
                   const campusQty = isReturn ? 1 : localBookCampusQty(book, selectedCampus, liveStockMap);
                   const isOk = isReturn || campusQty > 0;
-                  const isChecked = isReturn || (isOk && selectedIdSet.has(idKey));
+                  const isChecked = isReturn
+                    ? !manuallyUncheckedReturnIds.includes(returnKey)
+                    : isOk && selectedIdSet.has(idKey);
                   const alts = !isOk ? getAvailableCampusesForBook(book, liveStockMap) : [];
+                  const returnProjected = isReturn
+                    ? computeLoanOverdueForDate(book, effectivePickupDate)
+                    : null;
                   return (
                     <li
-                      key={book.id || idx}
-                      onClick={() => !isReturn && handleTogglePickupBook(book)}
-                      className={`flex items-center gap-3 px-4 py-3 ${
-                        !isOk ? 'bg-rose-50/50 opacity-85' : ''
-                      } ${!isReturn ? 'cursor-pointer' : ''}`}
+                      key={book.borrowDetailId || book.id || idx}
+                      onClick={() =>
+                        isReturn
+                          ? handleToggleReturnBook(book, idx)
+                          : handleTogglePickupBook(book)
+                      }
+                      className={`flex items-center gap-3 px-4 py-3 cursor-pointer ${
+                        !isOk ? 'bg-rose-50/50 opacity-85' : !isChecked ? 'opacity-65 bg-slate-50/60' : ''
+                      }`}
                     >
-                      {!isReturn && (
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          disabled={!isOk}
-                          onChange={() => handleTogglePickupBook(book)}
-                          onClick={(e) => e.stopPropagation()}
-                          aria-label={`Chọn mượn ${book.title}`}
-                          className="w-4 h-4 rounded border-slate-300 text-[#00666b] shrink-0"
-                        />
-                      )}
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        disabled={!isOk}
+                        onChange={() =>
+                          isReturn
+                            ? handleToggleReturnBook(book, idx)
+                            : handleTogglePickupBook(book)
+                        }
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={isReturn ? `Chọn trả ${book.title}` : `Chọn mượn ${book.title}`}
+                        className="w-4 h-4 rounded border-slate-300 text-[#00666b] shrink-0 cursor-pointer"
+                      />
                       <div
                         className="w-10 h-12 rounded-lg flex items-center justify-center text-white text-[10px] font-black shrink-0 shadow-sm"
                         style={{ backgroundColor: book.coverTheme?.bg || '#0f4c81' }}
@@ -965,7 +1084,21 @@ export default function CheckoutSchedulePageMobile({
                         <p className="text-[11px] text-slate-400 mt-0.5 truncate">
                           {book.author} · <span className="font-mono">{book.code}</span>
                         </p>
-                        {!isReturn && (
+                        {isReturn ? (
+                          <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                            {book.dueDate && (
+                              <span className="text-[10px] font-mono text-slate-500">
+                                Hạn trả: {book.dueDate}
+                              </span>
+                            )}
+                            {returnProjected && returnProjected.overdueDays > 0 && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                                Quá hạn {returnProjected.overdueDays} ngày (
+                                {returnProjected.fineAmount.toLocaleString('vi-VN')}đ)
+                              </span>
+                            )}
+                          </div>
+                        ) : (
                           <span
                             className={`inline-block mt-1 text-[10px] font-bold ${
                               isOk ? 'text-emerald-700' : 'text-rose-700'
@@ -1110,7 +1243,7 @@ export default function CheckoutSchedulePageMobile({
               </span>
             ) : maxReturnDateInfo.vi ? (
               <span className="text-[10px] text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                Tối đa {maxReturnDateInfo.vi} (BR06)
+                Tối đa {maxReturnDateInfo.vi} (BR06{maxReturnDateInfo.hasOverdue ? ' · +3 ngày' : ''})
               </span>
             ) : null}
           </div>
@@ -1129,13 +1262,7 @@ export default function CheckoutSchedulePageMobile({
               type="date"
               value={effectivePickupDate}
               min={todayIso}
-              max={
-                isReturn
-                  ? maxReturnDateInfo.iso && maxReturnDateInfo.iso >= todayIso
-                    ? maxReturnDateInfo.iso
-                    : undefined
-                  : maxPickupIso
-              }
+              max={isReturn ? maxReturnDateInfo.iso || undefined : maxPickupIso}
               onChange={(e) => setPickupDate(e.target.value)}
               required
               className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#00666b] focus:ring-2 focus:ring-[#00666b]/20 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-semibold cursor-pointer transition-all"
@@ -1148,7 +1275,9 @@ export default function CheckoutSchedulePageMobile({
             ) : maxReturnDateInfo.vi ? (
               <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1 mt-0.5">
                 <Info className="w-3 h-3 shrink-0" />
-                Theo quy định BR06, ngày hẹn trả sớm không được vượt quá hạn trả {maxReturnDateInfo.vi}.
+                {maxReturnDateInfo.hasOverdue
+                  ? `Có sách đã quá hạn — theo quy định BR06, vui lòng đặt lịch mang trả trong vòng 3 ngày tới (tối đa ${maxReturnDateInfo.vi}).`
+                  : `Theo quy định BR06, ngày hẹn trả sớm không được vượt quá hạn trả ${maxReturnDateInfo.vi}.`}
               </p>
             ) : null}
           </div>
@@ -1201,10 +1330,7 @@ export default function CheckoutSchedulePageMobile({
                     Đã hết ca tiếp nhận trong ngày tại {campusObj.name}, vui lòng chọn ngày khác.
                   </span>
                 </div>
-                {(!isReturn ||
-                  !maxReturnDateInfo.iso ||
-                  maxReturnDateInfo.iso < todayIso ||
-                  getTomorrow() <= maxReturnDateInfo.iso) && (
+                {(!isReturn || !maxReturnDateInfo.iso || getTomorrow() <= maxReturnDateInfo.iso) && (
                   <button
                     type="button"
                     onClick={() => setPickupDate(getTomorrow())}
@@ -1220,6 +1346,54 @@ export default function CheckoutSchedulePageMobile({
               </p>
             ) : null}
           </div>
+
+          {isReturn && (
+            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-snug">
+              <strong>Lưu ý hiệu lực phiếu trả:</strong> Phiếu chỉ có hiệu lực đến hết ngày{' '}
+              <strong>{formatDate(effectivePickupDate)}</strong>. Nếu hết ngày hẹn vẫn chưa hoàn tất trả sách tại quầy, hệ thống sẽ{' '}
+              <strong>tự động hủy phiếu</strong> và tiếp tục cộng dồn ngày quá hạn.
+            </div>
+          )}
+
+          {isReturn && returnFinePreview.totalPayableAmount > 0 && (
+            <div className="p-3 rounded-xl bg-rose-50/90 border border-rose-200 text-xs space-y-2">
+              <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  {returnFinePreview.ticketLateFee === 0 && returnFinePreview.accountFineAmount > 0
+                    ? 'Tài khoản hiện còn sách quá hạn / nợ phạt khác'
+                    : 'Dự toán phí phạt phiếu trả & nợ tài khoản'}
+                </span>
+              </div>
+              {returnFinePreview.extraDaysFromToday > 0 && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300 text-[11px] text-amber-950 font-medium">
+                  Do bạn hẹn trả vào ngày <strong>{formatDate(effectivePickupDate)}</strong> (trễ thêm{' '}
+                  <strong>+{returnFinePreview.extraDaysFromToday} ngày</strong> so với hôm nay), tiền phạt cộng thêm{' '}
+                  <strong>{(returnFinePreview.extraDaysFromToday * 5000).toLocaleString('vi-VN')} đ</strong>/cuốn quá hạn.
+                </div>
+              )}
+              <div className="space-y-1 text-[11px]">
+                <div className="flex items-center justify-between text-slate-700">
+                  <span>Phí trễ hạn sách trong phiếu:</span>
+                  <strong className="text-slate-900">
+                    {returnFinePreview.ticketLateFee.toLocaleString('vi-VN')} đ
+                  </strong>
+                </div>
+                {returnFinePreview.accountFineAmount > 0 && (
+                  <div className="flex items-center justify-between text-amber-800">
+                    <span>Sách quá hạn / biên lai khác trên tài khoản:</span>
+                    <strong>{returnFinePreview.accountFineAmount.toLocaleString('vi-VN')} đ</strong>
+                  </div>
+                )}
+                <div className="flex items-center justify-between pt-1 border-t border-rose-200 font-bold text-rose-800">
+                  <span>Tổng dự kiến thu tại quầy:</span>
+                  <span className="text-sm text-rose-700">
+                    {returnFinePreview.totalPayableAmount.toLocaleString('vi-VN')} đ
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* ── 4. Ghi chú (tuỳ chọn) ── */}
@@ -1261,7 +1435,7 @@ export default function CheckoutSchedulePageMobile({
                   • <strong>Bảo lưu đơn (BR05):</strong> Hủy tự động & phục hồi kho sau 48h không đến lấy.
                 </li>
                 <li>
-                  • <strong>Gia hạn (BR03):</strong> Tối đa 2 lần (+7 ngày/lần) trực tuyến trên hệ thống.
+                  • <strong>Gia hạn (BR03):</strong> Tối đa 2 lần (+45 ngày/lần) trực tuyến hoặc tại quầy.
                 </li>
               </>
             ) : (
@@ -1273,7 +1447,10 @@ export default function CheckoutSchedulePageMobile({
                   • <strong>Phí trễ hạn (BR04):</strong> 5.000 VNĐ / ngày / cuốn, tính tự động trên hệ thống.
                 </li>
                 <li>
-                  • <strong>Phong toả (BR06):</strong> Tài khoản bị khoá nếu còn phí chưa thanh toán.
+                  • <strong>Hẹn trả (BR06):</strong> Ngày hẹn trả không vượt quá hạn trả; phiếu có hiệu lực hết ngày hẹn.
+                </li>
+                <li>
+                  • <strong>Phong tỏa (BR01):</strong> Tài khoản bị khóa mượn mới nếu còn phí phạt chưa thanh toán.
                 </li>
               </>
             )}
@@ -1298,7 +1475,7 @@ export default function CheckoutSchedulePageMobile({
 
       {/* ── Sticky Bottom CTA ── */}
       <div
-        className="fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(0,0,0,0.08)] px-4 py-3 max-w-lg mx-auto"
+        className="fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(0,0,0,0.08)] px-4 py-3 max-w-2xl mx-auto"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
       >
         {/* Tóm tắt nhanh */}

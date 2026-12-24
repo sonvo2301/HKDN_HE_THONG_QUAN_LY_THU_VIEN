@@ -5,8 +5,9 @@ import BookListPageMobile from '../pages/BookListPageMobile';
 import { bookApi } from '../services/bookApi';
 import mockPCBooks from '../mockPCBooks.json';
 
-vi.mock('../services/bookApi', () => ({
-  bookApi: {
+vi.mock('../services/bookApi', async (importOriginal) => {
+  const actual = await importOriginal();
+  const mockBookApi = {
     getBooks: vi.fn(),
     getFilterStats: vi.fn().mockResolvedValue({
       totalBooks: 2000,
@@ -19,8 +20,13 @@ vi.mock('../services/bookApi', () => ({
         { key: 'CS3', label: 'Cơ sở 3 (Quận 12)', count: 700 },
       ],
     }),
-  },
-}));
+  };
+  return {
+    ...actual,
+    default: mockBookApi,
+    bookApi: mockBookApi,
+  };
+});
 
 describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
   beforeEach(() => {
@@ -113,30 +119,96 @@ describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
     });
   });
 
-  it('renders Hủy chọn button on selected cards and Bỏ chọn tất cả bar', async () => {
+  it('renders Hủy chọn button on selected cards and enforces out-of-stock guard in compact and grid modes', async () => {
+    bookApi.getFilterStats.mockResolvedValueOnce(null);
     const onRemoveFromCart = vi.fn();
-    const onClearCart = vi.fn();
+    const onAddToCart = vi.fn();
+    const onShowToast = vi.fn();
+    const booksWithZero = [
+      mockPCBooks[0],
+      { ...mockPCBooks[1], availableQuantity: 0, cs1Quantity: 0, cs2Quantity: 0, cs3Quantity: 0 },
+    ];
 
     render(
       <BookListPageMobile
-        books={mockPCBooks}
+        books={booksWithZero}
         cartItems={[mockPCBooks[0]]}
-        onAddToCart={vi.fn()}
+        onAddToCart={onAddToCart}
         onRemoveFromCart={onRemoveFromCart}
-        onClearCart={onClearCart}
-        onOpenCart={vi.fn()}
+        onShowToast={onShowToast}
         onViewDetail={vi.fn()}
       />
     );
 
-    const clearAllBtn = await screen.findByRole('button', { name: /Bỏ chọn tất cả/i });
-    fireEvent.click(clearAllBtn);
-    expect(onClearCart).toHaveBeenCalledTimes(1);
-
-    const cancelBookBtn = screen.getByRole('button', {
+    const cancelBookBtn = await screen.findByRole('button', {
       name: new RegExp(`Hủy chọn ${mockPCBooks[0].title}`, 'i'),
     });
     fireEvent.click(cancelBookBtn);
     expect(onRemoveFromCart).toHaveBeenCalledWith(mockPCBooks[0]);
+
+    // 12 UTH categories fallback
+    expect(screen.getByRole('button', { name: /Lý luận chính trị & Pháp luật/i })).toBeInTheDocument();
+
+    // Grid mode blocks adding when availableQuantity <= 0
+    const addButtons = screen.getAllByRole('button', { name: /Thêm vào giỏ/i });
+    fireEvent.click(addButtons[addButtons.length - 1]);
+    expect(onAddToCart).not.toHaveBeenCalled();
+    expect(onShowToast).toHaveBeenCalledWith(
+      'Sách hiện tạm hết bản khả dụng tại tất cả cơ sở.'
+    );
+
+    // Compact mode disables out-of-stock button directly
+    fireEvent.click(screen.getByRole('button', { name: /Xem dạng danh sách/i }));
+    const outOfStockBtn = screen.getByRole('button', { name: /Hết bản khả dụng/i });
+    expect(outOfStockBtn).toBeDisabled();
+  });
+
+  it('still calls bookApi.getBooks when preloadedBooks is passed and maps newest/available sorts to backend fields', async () => {
+    bookApi.getBooks.mockResolvedValue({
+      content: mockPCBooks,
+      totalElements: mockPCBooks.length,
+    });
+
+    render(
+      <BookListPageMobile
+        preloadedBooks={mockPCBooks}
+        isLoadingBooks={false}
+        onAddToCart={vi.fn()}
+        onViewDetail={vi.fn()}
+        cartItems={[]}
+      />
+    );
+
+    await waitFor(() => {
+      expect(bookApi.getBooks).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sortBy: 'id',
+          sortDir: 'asc',
+        })
+      );
+    });
+
+    const sortSelect = screen.getByLabelText(/Sắp xếp kết quả/i);
+    fireEvent.change(sortSelect, { target: { value: 'newest' } });
+
+    await waitFor(() => {
+      expect(bookApi.getBooks).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sortBy: 'publishYear',
+          sortDir: 'desc',
+        })
+      );
+    });
+
+    fireEvent.change(sortSelect, { target: { value: 'available' } });
+
+    await waitFor(() => {
+      expect(bookApi.getBooks).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sortBy: 'availableQuantity',
+          sortDir: 'desc',
+        })
+      );
+    });
   });
 });

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import BookCard from '../components/common/BookCard';
 import { bookApi } from '../services/bookApi';
-import { getBookCampusQty } from '../utils/campusStock';
+import { getBookCampusQty, getCampusInfo } from '../utils/campusStock';
 
 /**
  * BookDetailPage - Giao diện Chi tiết giáo trình & Tài liệu học thuật (Mobile Web & Tablet < 1024px - TV2)
@@ -31,9 +31,9 @@ import { getBookCampusQty } from '../utils/campusStock';
  * Yêu cầu cốt lõi:
  * 1. Bố cục cuộn 1 cột (Single-column vertical scroll) tối ưu hoàn toàn cho màn hình di động 375px đến 1023px.
  * 2. Bìa sách 3D vật lý chuẩn nhận diện Thư viện UTH kết hợp thông số tài liệu tra cứu.
- * 3. Thẻ vị trí kệ sách cụ thể (Khu vực, Kệ A1-A2, Tầng) và tình trạng khả dụng liên thông 3 cơ sở UTH.
+ * 3. Thẻ vị trí kệ sách cụ thể (Khu vực, Kệ A1-D3, Tầng) và tình trạng khả dụng liên thông 3 cơ sở UTH.
  * 4. Hệ thống 4 tab nội dung trực quan: Tổng quan, Mục lục, Bản sao tại 3 cơ sở, Đánh giá sinh viên.
- * 5. Danh mục 4 quy định cốt lõi UTH (BR01 tối đa 20 cuốn, BR02 45 ngày, BR03 gia hạn +7 ngày, BR04 phạt quá hạn).
+ * 5. Danh mục 4 quy định cốt lõi UTH (BR01 tối đa 20 cuốn, BR02 45 ngày, BR03 gia hạn +45 ngày, BR04 phạt quá hạn).
  * 6. Khối sách cùng chuyên ngành đề xuất (Related Books).
  * 7. NÚT THÊM GIỎ MƯỢN DÍNH ĐÁY (Sticky Bottom Bar) luôn nổi ở đáy màn hình kèm nút Mượn ngay và xem giỏ.
  */
@@ -64,6 +64,8 @@ export default function BookDetailPage({
   onSelectBook,
   cartCount = 0,
   hideFloatingActions = false,
+  onShowToast,
+  activeLoansCount = 0,
 }) {
   const [fetchedBook, setFetchedBook] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -123,11 +125,17 @@ export default function BookDetailPage({
     fetchedBook && propBook?.id && fetchedBook.id === propBook.id
       ? { ...propBook, ...fetchedBook.data }
       : propBook;
-  const isBookmarked = Boolean(book?.id && bookmarkedIds.includes(book.id));
+  const isBookmarked = Boolean(
+    book?.id && bookmarkedIds.some((id) => String(id) === String(book.id))
+  );
   const availableQty = Math.max(0, Number(book?.availableQuantity) || 0);
   const isAvailable = availableQty > 0;
 
   const showToast = (msg) => {
+    if (onShowToast) {
+      onShowToast(msg);
+      return;
+    }
     setToastMsg(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 2500);
@@ -189,7 +197,7 @@ export default function BookDetailPage({
     const nextState = !isBookmarked;
     const nextList = nextState
       ? Array.from(new Set([...bookmarkedIds, book.id]))
-      : bookmarkedIds.filter((id) => id !== book.id);
+      : bookmarkedIds.filter((id) => String(id) !== String(book.id));
     setBookmarkedIds(nextList);
     try {
       localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(nextList));
@@ -212,6 +220,11 @@ export default function BookDetailPage({
     if (!isAvailable && !isInCart) {
       showToast('Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.');
       return;
+    }
+    if (!isInCart && activeLoansCount > 0 && activeLoansCount + cartCount >= 20) {
+      showToast(
+        `Lưu ý hạn mức 20 cuốn (BR01): bạn đang giữ ${activeLoansCount} cuốn và giỏ hiện có ${cartCount} cuốn.`
+      );
     }
     if (onAddToCart) {
       onAddToCart(book);
@@ -242,52 +255,25 @@ export default function BookDetailPage({
     CS2: getBookCampusQty(book, 'CS2'),
     CS3: getBookCampusQty(book, 'CS3'),
   };
-  const shelfLabel = book.shelfLocation || book.location || 'Khu Công nghệ thông tin · Kệ A2';
+  const rawShelf = String(book.shelfLocation || book.location || 'A1').trim();
+  const shelfLabel = /^(kệ|khu)/i.test(rawShelf) ? rawShelf : `Kệ ${rawShelf}`;
   const callPrefix = book.code ? book.code.substring(0, 8) : 'UTH';
-  const physicalCopies = [
-    {
-      id: 1,
-      barcode: `${book.code || 'UTH'}-CS1`,
-      campus: 'Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)',
-      location: `${shelfLabel} · Tầng khu CS1`,
-      qty: Number(campusStock.CS1) || 0,
-      status: (Number(campusStock.CS1) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
-      statusText:
-        (Number(campusStock.CS1) || 0) > 0
-          ? `Còn ${Number(campusStock.CS1) || 0} cuốn sẵn sàng`
-          : 'Tạm hết tại cơ sở này',
-      callNumber: `${callPrefix} · CS1`,
-      allowBorrow: (Number(campusStock.CS1) || 0) > 0,
-    },
-    {
-      id: 2,
-      barcode: `${book.code || 'UTH'}-CS2`,
-      campus: 'Cơ sở 2 (Số 10 Đường số 12, P. An Khánh, Thủ Đức)',
-      location: `${shelfLabel} · Kho Cơ sở 2`,
-      qty: Number(campusStock.CS2) || 0,
-      status: (Number(campusStock.CS2) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
-      statusText:
-        (Number(campusStock.CS2) || 0) > 0
-          ? `Còn ${Number(campusStock.CS2) || 0} cuốn sẵn sàng`
-          : 'Tạm hết tại cơ sở này',
-      callNumber: `${callPrefix} · CS2`,
-      allowBorrow: (Number(campusStock.CS2) || 0) > 0,
-    },
-    {
-      id: 3,
-      barcode: `${book.code || 'UTH'}-CS3`,
-      campus: 'Cơ sở 3 (Tô Ký, Quận 12)',
-      location: `${shelfLabel} · Kho Cơ sở 3`,
-      qty: Number(campusStock.CS3) || 0,
-      status: (Number(campusStock.CS3) || 0) > 0 ? 'AVAILABLE' : 'BORROWED',
-      statusText:
-        (Number(campusStock.CS3) || 0) > 0
-          ? `Còn ${Number(campusStock.CS3) || 0} cuốn sẵn sàng`
-          : 'Tạm hết tại cơ sở này',
-      callNumber: `${callPrefix} · CS3`,
-      allowBorrow: (Number(campusStock.CS3) || 0) > 0,
-    },
-  ];
+  const physicalCopies = ['CS1', 'CS2', 'CS3'].map((code, idx) => {
+    const info = getCampusInfo(code);
+    const qty = Number(campusStock[code]) || 0;
+    return {
+      id: idx + 1,
+      campusCode: code,
+      barcode: `${book.code || 'UTH'}-${code}`,
+      campus: info.fullName,
+      location: `${shelfLabel} · ${info.shortName}`,
+      qty,
+      status: qty > 0 ? 'AVAILABLE' : 'BORROWED',
+      statusText: qty > 0 ? `Còn ${qty} cuốn sẵn sàng` : 'Tạm hết tại cơ sở này',
+      callNumber: `${callPrefix} · ${code}`,
+      allowBorrow: qty > 0,
+    };
+  });
 
   // Dữ liệu mẫu mục lục bài giảng giáo trình
   const tableOfContents = [
@@ -343,14 +329,14 @@ export default function BookDetailPage({
     },
   ];
 
-  // Dữ liệu mẫu đánh giá sinh viên UTH
+  // Dữ liệu nhận xét tham khảo từ sinh viên UTH
   const studentReviews = [
     {
       id: 1,
       studentName: 'Trần Minh Quân',
       studentClass: 'Kỹ thuật Phần mềm K21 · UTH',
       rating: 5,
-      date: '02/11/2026',
+      date: '02/03/2026',
       content:
         'Giáo trình viết rất rõ ràng, ví dụ bám sát nội dung thi kết thúc môn của thầy cô bộ môn. Đề xuất các bạn nên mượn cuốn này ngay từ đầu kỳ!',
       helpfulCount: 24,
@@ -360,7 +346,7 @@ export default function BookDetailPage({
       studentName: 'Lê Thảo My',
       studentClass: 'Kinh tế Vận tải K22 · UTH',
       rating: 5,
-      date: '28/10/2026',
+      date: '28/02/2026',
       content:
         'Sách in đẹp, giấy dày dặn, hình vẽ sơ đồ rất trực quan. Các case study ở Chương 4 giải quyết đúng bài tập lớn nhóm mình đang làm.',
       helpfulCount: 16,
@@ -370,7 +356,7 @@ export default function BookDetailPage({
       studentName: 'Nguyễn Văn Đạt',
       studentClass: 'Logistics & Chuỗi cung ứng K20 · UTH',
       rating: 4,
-      date: '15/10/2026',
+      date: '15/02/2026',
       content:
         'Kiến thức chuẩn xác. Phần bài tập có lời giải chi tiết giúp tự học hiệu quả. Thư viện có nhiều bản sao nên đặt mượn rất nhanh.',
       helpfulCount: 9,
@@ -379,11 +365,20 @@ export default function BookDetailPage({
 
   // Lọc sách liên quan cùng chuyên ngành
   const relatedBooks = allBooks
-    .filter((b) => b.id !== book.id && (b.category === book.category || !book.category))
+    .filter((b) => String(b.id) !== String(book.id) && (b.category === book.category || !book.category))
     .slice(0, 4);
 
+  const handleSafeRelatedAddToCart = (relBook) => {
+    if (!relBook) return;
+    if (Number(relBook.availableQuantity ?? 0) <= 0) {
+      showToast('Sách hiện tạm hết bản khả dụng tại tất cả cơ sở.');
+      return;
+    }
+    onAddToCart?.(relBook);
+  };
+
   return (
-    <div className="min-h-screen bg-[#f4f8f7] flex flex-col justify-between text-slate-800 select-none pb-28">
+    <div className="min-h-screen bg-[#f4f8f7] flex flex-col justify-between text-slate-800 select-none pb-32">
       {/* Toast thông báo nhanh */}
       {toastMsg && (
         <aside
@@ -553,7 +548,9 @@ export default function BookDetailPage({
                 <strong className="font-bold text-slate-800 font-mono">
                   {book.rating || '4.9'}
                 </strong>
-                <span className="text-slate-400 text-[11px]">(128 lượt đánh giá)</span>
+                <span className="text-slate-400 text-[11px]">
+                  ({Number(book.borrowCount || 0).toLocaleString('vi-VN')} lượt mượn · {studentReviews.length} nhận xét)
+                </span>
               </div>
 
               <div className="flex items-center gap-1 bg-slate-100 px-2.5 py-1 rounded-lg">
@@ -649,7 +646,10 @@ export default function BookDetailPage({
             <div>
               <span className="font-bold block">Vị trí lưu trữ thực tế:</span>
               <span className="text-teal-800 font-medium">
-                {book.location || 'Khu Chuyên Ngành · Kệ A2 · Tầng 2 (Cơ sở 1 UTH)'}
+                {book.location ||
+                  (book.shelfLocation
+                    ? `Khu Chuyên Ngành · ${shelfLabel} · ${getCampusInfo(book.campusCode || book.campus || 'CS1').shortName}`
+                    : 'Khu Chuyên Ngành · Kệ A1 · Cơ sở 1 UTH')}
               </span>
             </div>
           </div>
@@ -679,9 +679,9 @@ export default function BookDetailPage({
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
                 <span>Gia hạn (BR03)</span>
               </div>
-              <strong className="block text-slate-900 font-black">+7 ngày (tối đa 2 lần)</strong>
+              <strong className="block text-slate-900 font-black">+45 ngày (tối đa 2 lần)</strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
-                Gia hạn trực tuyến trước hạn trả 1 ngày.
+                Gia hạn trực tuyến hoặc tại quầy trước khi quá hạn.
               </span>
             </div>
 
@@ -798,14 +798,16 @@ export default function BookDetailPage({
                     <span className="text-slate-400 block">Ngôn ngữ:</span>
                     <strong className="text-slate-800">{book.language || 'Tiếng Việt'}</strong>
                   </div>
-                  <div className="bg-slate-50 p-2 rounded-lg">
-                    <span className="text-slate-400 block">Khổ sách:</span>
-                    <strong className="text-slate-800">16 x 24 cm (Bìa mềm)</strong>
-                  </div>
+                  {(book.format || book.dimensions) && (
+                    <div className="bg-slate-50 p-2 rounded-lg">
+                      <span className="text-slate-400 block">Khổ sách:</span>
+                      <strong className="text-slate-800">{book.format || book.dimensions}</strong>
+                    </div>
+                  )}
                   <div className="bg-slate-50 p-2 rounded-lg">
                     <span className="text-slate-400 block">Lượt mượn tích lũy:</span>
                     <strong className="text-slate-800 font-mono">
-                      {book.borrowCount || 142} lượt
+                      {Number(book.borrowCount ?? 0).toLocaleString('vi-VN')} lượt
                     </strong>
                   </div>
                 </div>
@@ -858,13 +860,11 @@ export default function BookDetailPage({
             ];
             const selectedCopy =
               physicalCopies.find((c) => c.id === selectedCopyId) || physicalCopies[0];
-            const rawShelf = `${selectedCopy?.location || ''} ${book.shelfLocation || ''}`;
-            const bayMatch = rawShelf.match(/\b([A-D][1-3])\b/i) || rawShelf.match(/Kệ\s+([A-Z]\d+)/i);
-            const activeBayCode = bayMatch
-              ? bayMatch[1].toUpperCase()
-              : selectedCopy?.status === 'REFERENCE_ONLY'
-              ? 'A3'
-              : 'A2';
+            const rawShelfText = `${selectedCopy?.location || ''} ${book.shelfLocation || ''}`;
+            const bayMatch =
+              rawShelfText.match(/\b([A-D][1-3])\b/i) ||
+              rawShelfText.match(/Kệ\s+([A-Z]\d+)/i);
+            const activeBayCode = bayMatch ? bayMatch[1].toUpperCase() : 'A1';
             const shelfBays = BASE_SHELF_BAYS.some((b) => b.code === activeBayCode)
               ? BASE_SHELF_BAYS
               : [...BASE_SHELF_BAYS, { code: activeBayCode, label: 'Kệ bổ sung' }];
@@ -958,8 +958,6 @@ export default function BookDetailPage({
                         className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 ${
                           copy.status === 'AVAILABLE'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : copy.status === 'REFERENCE_ONLY'
-                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
                             : 'bg-rose-50 text-rose-700 border border-rose-200'
                         }`}
                       >
@@ -1007,17 +1005,17 @@ export default function BookDetailPage({
               <span>Tài liệu cùng chuyên ngành</span>
             </h3>
 
-            <div className="grid grid-cols-2 gap-3 [&_button+button]:hidden">
+            <div className="grid grid-cols-2 gap-3 items-stretch">
               {relatedBooks.map((relBook) => {
-                const isSelected = cartItems.some((item) => item.id === relBook.id);
+                const isSelected = cartItems.some((item) => String(item.id) === String(relBook.id));
                 const isRelBorrowed = borrowedBookIds.some(
                   (id) => String(id) === String(relBook.id)
                 );
                 return (
-                  <div key={relBook.id} className="relative">
+                  <div key={relBook.id} className="relative h-full">
                     <BookCard
                       book={relBook}
-                      onAddToCart={onAddToCart}
+                      onAddToCart={handleSafeRelatedAddToCart}
                       onViewDetail={(item) => onSelectBook && onSelectBook(item || relBook)}
                       isInCart={isSelected}
                       isAlreadyBorrowed={isRelBorrowed}

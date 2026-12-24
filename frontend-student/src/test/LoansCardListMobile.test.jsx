@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LoansCardListMobile from '../components/responsive/LoansCardListMobile';
 import { borrowApi } from '../services/borrowApi';
+import { getLocalIsoDate } from '../utils/campusStock';
 
 vi.mock('../services/borrowApi', () => ({
   borrowApi: {
@@ -185,7 +186,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(screen.queryByText('Đã chọn 4 tài liệu')).not.toBeInTheDocument();
   });
 
-  it('deletes expired (overdue) loans with Undo, removes single loan, and removes individual book from pending order', async () => {
+  it('does not render client-side delete loan buttons and keeps pending order book removal working', async () => {
     borrowApi.getMyLoans.mockResolvedValueOnce([]);
     borrowApi.getMyFines.mockResolvedValueOnce([]);
 
@@ -197,41 +198,24 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    const overdueQuickBtn = await screen.findByRole('button', { name: /Xóa hết hạn \(1\)/i });
-    fireEvent.click(overdueQuickBtn);
-    const confirmOverdueBtn = screen.getByRole('button', { name: /Xác nhận xóa \(1\)\?/i });
-    fireEvent.click(confirmOverdueBtn);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Quản trị Logistics và Chuỗi cung ứng toàn cầu')
-      ).not.toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Hoàn tác/i }));
     await waitFor(() => {
       expect(
         screen.getByText('Quản trị Logistics và Chuỗi cung ứng toàn cầu')
       ).toBeInTheDocument();
     });
 
+    expect(
+      screen.queryByRole('button', { name: /Xóa hết hạn/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Xóa .* khỏi phiếu mượn/i })
+    ).not.toBeInTheDocument();
+
     const removePendingBookBtn = screen.getByRole('button', {
       name: /Xóa sách Nhập môn Trí tuệ nhân tạo & Học máy khỏi đơn/i,
     });
     fireEvent.click(removePendingBookBtn);
     expect(screen.getByText(/Sẵn sàng nhận \(1 cuốn\)/i)).toBeInTheDocument();
-
-    const removeSingleBtn = screen.getByRole('button', {
-      name: /Xóa Lập trình Python từ cơ bản đến nâng cao khỏi phiếu mượn/i,
-    });
-    fireEvent.click(removeSingleBtn);
-    fireEvent.click(removeSingleBtn);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Lập trình Python từ cơ bản đến nâng cao')
-      ).not.toBeInTheDocument();
-    });
   });
 
   it('hides sample pending order DH-UTH-2026-089 when authenticated user has empty API data', async () => {
@@ -303,9 +287,10 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(screen.getByText('Đã trả: 08/12/2026')).toBeInTheDocument();
   });
 
-  it('batch renews selected eligible active loans without crashing', async () => {
+  it('batch renews selected eligible active loans (+45 ngày) via RenewBooksModal and closes on Escape', async () => {
     localStorage.setItem('token', 'real-jwt-token');
     const onShowToast = vi.fn();
+    const onModalOpenChange = vi.fn();
     borrowApi.getMyLoans.mockResolvedValueOnce([
       {
         borrowDetailId: 11,
@@ -327,19 +312,151 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
         onOpenQrModal={vi.fn()}
         onShowToast={onShowToast}
         onOpenScheduleReturn={vi.fn()}
+        onModalOpenChange={onModalOpenChange}
       />
     );
 
     const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
     fireEvent.click(selectAllBtn);
 
-    const batchRenewBtn = screen.getAllByRole('button', { name: /^Gia hạn$/i })[0];
+    const batchRenewBtn = screen.getByRole('button', { name: /Gia hạn \(\+45 ngày\)/i });
     fireEvent.click(batchRenewBtn);
 
     await waitFor(() => {
       expect(screen.getByText('Chọn hình thức gia hạn sách')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Gia hạn Online \(10\.000đ\/cuốn\)/i })).toBeInTheDocument();
       expect(screen.getAllByText('Sách đang mượn hợp lệ').length).toBeGreaterThanOrEqual(2);
+      expect(onModalOpenChange).toHaveBeenCalledWith(true);
     });
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByText('Chọn hình thức gia hạn sách')).not.toBeInTheDocument();
+      expect(onModalOpenChange).toHaveBeenLastCalledWith(false);
+    });
+  });
+
+  it('opens return schedule modal with accessible label Đặt lịch hẹn trả sách', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 11,
+        bookId: 201,
+        orderCode: 'DH-UTH-2026-201',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Sách đang mượn hợp lệ',
+        documentCode: 'CNTT-201',
+        dueDate: '2099-12-30',
+        borrowDate: '2026-12-01',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    const selectOverdueBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
+    fireEvent.click(selectOverdueBtn);
+
+    const scheduleBtn = await screen.findByRole('button', { name: /Hẹn lịch trả/i });
+    fireEvent.click(scheduleBtn);
+
+    expect(
+      await screen.findByRole('dialog', { name: /Đặt lịch hẹn trả sách/i })
+    ).toBeInTheDocument();
+  });
+
+  it('clamps overdue-only return appointmentDate within [today, today + 3 days] and omits onOpenOverdueFineQr when unpaidFines > 0 without overdueLoans', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    const todayIso = getLocalIsoDate(0);
+    const maxOverdueIso = getLocalIsoDate(3);
+
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 91,
+        bookId: 301,
+        orderCode: 'DH-UTH-2026-301',
+        orderStatus: 'BORROWED',
+        status: 'OVERDUE',
+        title: 'Sách quá hạn cần hẹn trả',
+        documentCode: 'LG-301',
+        dueDate: '2020-01-01',
+        borrowDate: '2019-11-15',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    const { unmount } = render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    const selectOverdueBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
+    fireEvent.click(selectOverdueBtn);
+
+    const scheduleBtn = await screen.findByRole('button', { name: /Hẹn lịch trả/i });
+    fireEvent.click(scheduleBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: /Đặt lịch hẹn trả sách/i });
+    const dateInput = dialog.querySelector('input[type="date"]');
+    expect(dateInput).toHaveAttribute('min', todayIso);
+    expect(dateInput).toHaveAttribute('max', maxOverdueIso);
+    expect(dateInput.value >= todayIso && dateInput.value <= maxOverdueIso).toBe(true);
+
+    unmount();
+
+    // Case 2: unpaidFines > 0 but overdueLoans.length === 0
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 92,
+        bookId: 302,
+        orderCode: 'DH-UTH-2026-302',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Sách trong hạn nhưng tài khoản nợ phạt quầy',
+        documentCode: 'CNTT-302',
+        dueDate: '2099-12-30',
+        borrowDate: '2026-12-01',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([
+      { id: 77, status: 'UNPAID', totalAmount: 30000 },
+    ]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/30\.000 VNĐ/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Gia hạn sách/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Chọn hình thức gia hạn sách')).toBeInTheDocument();
+      expect(
+        screen.getByText(/Bạn đang có sách quá hạn chưa thanh toán phạt/i)
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole('button', { name: /Đóng phạt quá hạn qua QR/i })
+    ).not.toBeInTheDocument();
   });
 });

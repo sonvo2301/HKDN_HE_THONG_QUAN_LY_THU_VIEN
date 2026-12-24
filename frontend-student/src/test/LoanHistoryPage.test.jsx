@@ -124,7 +124,14 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
       { id: 1, status: 'UNPAID', totalAmount: 15000 },
     ]);
 
-    render(<LoanHistoryPage onBorrowAgain={vi.fn()} onShowToast={vi.fn()} />);
+    const onNavigateLoans = vi.fn();
+    render(
+      <LoanHistoryPage
+        onBorrowAgain={vi.fn()}
+        onShowToast={vi.fn()}
+        onNavigateLoans={onNavigateLoans}
+      />
+    );
 
     await waitFor(() => {
       expect(screen.getByText('Mạng máy tính UTH')).toBeInTheDocument();
@@ -133,5 +140,53 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
     expect(
       screen.getByText(/Đang còn khoản phạt chưa thanh toán: 15\.000 VNĐ/i)
     ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở Phiếu mượn/i }));
+    expect(onNavigateLoans).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports IN_PROGRESS status, hides Mượn lại on CANCELLED/IN_PROGRESS, and filters by campus', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    borrowApi.getMyOrders.mockResolvedValueOnce([
+      {
+        id: 'H-88',
+        orderCode: 'DH-UTH-88',
+        status: 'IN_PROGRESS',
+        title: 'Kinh tế Vận tải CS2',
+        code: 'KT-801',
+        author: 'TS. Trần B',
+        campus: 'Cơ sở 2 - Thủ Đức',
+        campusCode: 'CS2',
+        actualReturnDate: '—',
+      },
+      {
+        id: 89,
+        orderCode: 'DH-UTH-89',
+        status: 'CANCELLED',
+        pickupCampus: 'CS1',
+        borrowDetails: [
+          {
+            id: 802,
+            status: 'CANCELLED',
+            book: {
+              id: 9,
+              title: 'Đơn đã hủy CS1',
+              documentCode: 'CB-802',
+              author: 'TS. Lê C',
+            },
+          },
+        ],
+      },
+    ]);
+
+    render(<LoanHistoryPage onBorrowAgain={vi.fn()} onShowToast={vi.fn()} />);
+
+    expect(await screen.findByText('Kinh tế Vận tải CS2')).toBeInTheDocument();
+    expect(screen.getByText('Đang xử lý / Mượn')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mượn lại/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /CS2 · Thủ Đức/i }));
+    expect(screen.getByText('Kinh tế Vận tải CS2')).toBeInTheDocument();
+    expect(screen.queryByText('Đơn đã hủy CS1')).not.toBeInTheDocument();
   });
 });

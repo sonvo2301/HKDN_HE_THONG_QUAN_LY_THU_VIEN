@@ -102,4 +102,51 @@ describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
       });
     });
   });
+
+  it('validates major before password during registration and clears forgotError on modal reopen', async () => {
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <AuthPageMobile initialMode="register" />
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Họ và tên sinh viên/i), {
+      target: { value: 'Nguyễn Minh Khôi' },
+    });
+    fireEvent.change(screen.getByLabelText(/Mã số sinh viên/i), {
+      target: { value: '225112000045' },
+    });
+    fireEvent.change(screen.getByLabelText(/Email sinh viên/i), {
+      target: { value: '225112000045@ut.edu.vn' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu/i), {
+      target: { value: '123' },
+    });
+    const submitRegisterBtn = screen.getByRole('button', {
+      name: /Hoàn tất đăng ký tài khoản/i,
+    });
+    fireEvent.submit(submitRegisterBtn.closest('form'));
+
+    expect(
+      await screen.findByText(/Vui lòng chọn chuyên ngành đào tạo/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Đăng nhập/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Quên mật khẩu/i }));
+
+    const forgotInput = screen.getByLabelText(/Mã số sinh viên hoặc Email UTH/i);
+    fireEvent.change(forgotInput, { target: { value: '   ' } });
+    fireEvent.submit(forgotInput.closest('form'));
+
+    expect(
+      await screen.findByText(/Vui lòng nhập mã số sinh viên hoặc email @ut\.edu\.vn/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng cửa sổ khôi phục/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Quên mật khẩu/i }));
+
+    expect(
+      screen.queryByText(/Vui lòng nhập mã số sinh viên hoặc email @ut\.edu\.vn/i)
+    ).not.toBeInTheDocument();
+  });
 });
