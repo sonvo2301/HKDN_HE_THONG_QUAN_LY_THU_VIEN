@@ -328,7 +328,7 @@ export default function LoansCardListMobile({
     if (!selectedDetailLoanState) return null;
     return loans.find((item) => item.id === selectedDetailLoanState.id) || selectedDetailLoanState;
   }, [loans, selectedDetailLoanState]);
-  const [copiedBarcode, setCopiedBarcode] = useState(false);
+  const [copiedField, setCopiedField] = useState('');
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [confirmCancelTicketId, setConfirmCancelTicketId] = useState(null);
@@ -456,8 +456,72 @@ export default function LoansCardListMobile({
       ticketsPromise,
     ]);
 
+    const docCodeByDetailId = new Map();
+    const docCodeByBookId = new Map();
+    const shelfByDetailId = new Map();
+    const shelfByBookId = new Map();
+    const copyCodeByDetailId = new Map();
+    const stripCopySuffix = (val) =>
+      val ? String(val).trim().replace(/-BC\d+$/i, '') : '';
+    const normalizeShelfCode = (val) => {
+      if (!val) return '';
+      const str = String(val).trim();
+      const match = str.match(/\b([A-D]\d)\b/i);
+      if (match) return match[1].toUpperCase();
+      if (/^[A-Z]\d+$/i.test(str)) return str.toUpperCase();
+      return '';
+    };
+    if (Array.isArray(rawOrders)) {
+      rawOrders.forEach((o) => {
+        const details = Array.isArray(o?.borrowDetails) ? o.borrowDetails : [];
+        details.forEach((d) => {
+          const cleanCode = stripCopySuffix(d?.book?.documentCode || d?.book?.code);
+          const cleanShelf = normalizeShelfCode(d?.book?.shelfLocation);
+          const cleanCopyCode = d?.copyCode ? String(d.copyCode).trim() : '';
+          if (cleanCode) {
+            if (d?.id != null) docCodeByDetailId.set(String(d.id), cleanCode);
+            if (d?.book?.id != null) docCodeByBookId.set(String(d.book.id), cleanCode);
+          }
+          if (cleanShelf) {
+            if (d?.id != null) shelfByDetailId.set(String(d.id), cleanShelf);
+            if (d?.book?.id != null) shelfByBookId.set(String(d.book.id), cleanShelf);
+          }
+          if (cleanCopyCode && d?.id != null) {
+            copyCodeByDetailId.set(String(d.id), cleanCopyCode);
+          }
+        });
+      });
+    }
+
     const mappedLoans = Array.isArray(rawLoans)
-      ? rawLoans.map(mapLoanFromApi).filter(Boolean)
+      ? rawLoans
+          .map(mapLoanFromApi)
+          .filter(Boolean)
+          .map((loan) => {
+            const isFallbackCode = !loan.code || /^UTH-BK-\d+$/i.test(loan.code);
+            const resolvedCode = isFallbackCode
+              ? docCodeByDetailId.get(String(loan.borrowDetailId ?? loan.id)) ||
+                docCodeByBookId.get(String(loan.bookId)) ||
+                stripCopySuffix(loan.code)
+              : stripCopySuffix(loan.code);
+            const resolvedShelf =
+              normalizeShelfCode(loan.shelfLocation) ||
+              shelfByDetailId.get(String(loan.borrowDetailId ?? loan.id)) ||
+              shelfByBookId.get(String(loan.bookId)) ||
+              '—';
+            const resolvedCopyCode =
+              loan.copyCode || copyCodeByDetailId.get(String(loan.borrowDetailId ?? loan.id)) || null;
+            const isFallbackCallNo =
+              !loan.callNumber || /^UTH\s+UTH-BK-\d+$/i.test(loan.callNumber) || /^UTH-BK-\d+$/i.test(loan.callNumber);
+            const finalCode = resolvedCode || loan.code;
+            return {
+              ...loan,
+              code: finalCode,
+              shelfLocation: resolvedShelf,
+              copyCode: resolvedCopyCode,
+              callNumber: isFallbackCallNo ? finalCode : loan.callNumber,
+            };
+          })
       : [];
 
     const nextOrdersMap = {};
@@ -1254,20 +1318,20 @@ export default function LoansCardListMobile({
     setSelectedBookIds([]);
   };
 
-  const handleCopyBarcode = async (barcode) => {
+  const handleCopyCode = async (value, field = 'doc', label = 'mã tài liệu') => {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(barcode);
-        setCopiedBarcode(true);
-        notify(`Đã sao chép mã bản sao: ${barcode}`);
+        await navigator.clipboard.writeText(value);
+        setCopiedField(field);
+        notify(`Đã sao chép ${label}: ${value}`);
         if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => setCopiedBarcode(false), 2000);
+        copyTimerRef.current = setTimeout(() => setCopiedField(''), 2000);
         return;
       }
     } catch {
       // Trình duyệt chặn clipboard trên HTTP LAN
     }
-    notify('Không thể sao chép mã bản sao trên trình duyệt này.');
+    notify(`Không thể sao chép ${label} trên trình duyệt này.`);
   };
 
   return (
@@ -1557,11 +1621,6 @@ export default function LoansCardListMobile({
                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900">
                       Phiếu hẹn trả
                     </span>
-                    {(ticket.totalPayableAmount || 0) > 0 && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">
-                        Thu gộp phạt: {Number(ticket.totalPayableAmount).toLocaleString('vi-VN')} đ
-                      </span>
-                    )}
                   </div>
                   <p className="text-[11px] text-amber-900/80 truncate mt-0.5">
                     {ticket.pickupDate}
@@ -2117,28 +2176,43 @@ export default function LoansCardListMobile({
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">Nhóm tài liệu:</span>
+                  <span className="font-medium text-slate-800 text-right">{selectedDetailLoan.category}</span>
+                </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Mã vạch bản sao:</span>
+                  <span className="text-slate-500">Mã tài liệu:</span>
                   <button
                     type="button"
-                    onClick={() => handleCopyBarcode(selectedDetailLoan.copyBarcode)}
+                    onClick={() => handleCopyCode(selectedDetailLoan.code, 'doc', 'mã tài liệu')}
                     className="inline-flex items-center gap-1 font-mono font-bold text-[#00666b] cursor-pointer"
                   >
-                    <span>{selectedDetailLoan.copyBarcode}</span>
-                    {copiedBarcode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{selectedDetailLoan.code}</span>
+                    {copiedField === 'doc' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                   </button>
                 </div>
+                {detailOrderBorrowed && selectedDetailLoan.copyCode && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Mã bản sao:</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(selectedDetailLoan.copyCode, 'copy', 'mã bản sao')}
+                      className="inline-flex items-center gap-1 font-mono font-bold text-[#00666b] cursor-pointer"
+                    >
+                      <span>{selectedDetailLoan.copyCode}</span>
+                      {copiedField === 'copy' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                )}
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-slate-500 shrink-0">Vị trí kệ:</span>
-                  <span className="font-semibold text-slate-800 text-right">{selectedDetailLoan.shelfLocation}</span>
+                  <span className="font-semibold text-slate-800 text-right">{selectedDetailLoan.shelfLocation || '—'}</span>
                 </div>
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-slate-500 shrink-0">Cơ sở bàn giao:</span>
-                  <span className="font-semibold text-slate-800 text-right">{selectedDetailLoan.campus}</span>
-                </div>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-slate-500 shrink-0">Ký hiệu phân loại:</span>
-                  <span className="font-mono text-slate-800 text-right">{selectedDetailLoan.callNumber}</span>
+                  <span className="text-slate-500 shrink-0">Cơ sở tiếp nhận:</span>
+                  <span className="font-semibold text-slate-800 text-right">
+                    {getCampusInfo(selectedDetailLoan.campusCode || selectedDetailLoan.campus).name}
+                  </span>
                 </div>
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-slate-500 shrink-0 flex items-center gap-1">
@@ -2147,7 +2221,7 @@ export default function LoansCardListMobile({
                   <span className="font-medium text-slate-700 text-right">{selectedDetailLoan.librarian}</span>
                 </div>
                 <p className="text-[11px] text-amber-900 bg-amber-50/70 p-2 rounded-lg border border-amber-200 mt-1">
-                  💡 <em>Lưu ý:</em> Tài liệu bắt buộc phải được hoàn trả tại đúng cơ sở lúc mượn (<strong>{selectedDetailLoan.campus}</strong>).
+                  💡 <em>Lưu ý:</em> Tài liệu bắt buộc phải được hoàn trả tại đúng cơ sở lúc mượn (<strong>{getCampusInfo(selectedDetailLoan.campusCode || selectedDetailLoan.campus).name}</strong>).
                 </p>
               </div>
 
