@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import LoansTableViewPC from '../components/responsive/LoansTableViewPC';
-import LoansCardListMobile from '../components/responsive/LoansCardListMobile';
-import ReturnQrModal from '../components/common/ReturnQrModal';
-import useMediaQuery from '../hooks/useMediaQuery';
-import { Compass, CheckCircle2, X } from 'lucide-react';
+import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import LoansTableViewPC from "../components/responsive/LoansTableViewPC";
+import LoansCardListMobile from "../components/responsive/LoansCardListMobile";
+import ReturnQrModal from "../components/common/ReturnQrModal";
+import useMediaQuery from "../hooks/useMediaQuery";
+import { Compass, CheckCircle2, X } from "lucide-react";
 
 /**
  * ActiveLoansPage – Trang quản lý tài liệu đang mượn & Phiếu mượn cho Sinh viên UTH.
@@ -12,16 +12,16 @@ import { Compass, CheckCircle2, X } from 'lucide-react';
  */
 export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
   const navigate = useNavigate();
-  const isDesktop = useMediaQuery('(min-width: 768px)');
+  const isDesktop = useMediaQuery("(min-width: 768px)");
   const [qrModalOrder, setQrModalOrder] = useState(null);
-  const [toastMsg, setToastMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState("");
 
   const handleShowToast = (msg) => {
     if (onShowToast) {
       onShowToast(msg);
     } else {
       setToastMsg(msg);
-      setTimeout(() => setToastMsg(''), 2500);
+      setTimeout(() => setToastMsg(""), 2500);
     }
   };
 
@@ -29,7 +29,7 @@ export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
     if (onNavigateCatalog) {
       onNavigateCatalog();
     } else {
-      navigate('/books');
+      navigate("/books");
     }
   };
 
@@ -48,12 +48,16 @@ export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
               <CheckCircle2 className="w-4 h-4 stroke-[2.2]" />
             </div>
             <div className="min-w-0 flex-1">
-              <span className="text-[10px] font-black uppercase tracking-widest text-teal-300 block">Thư viện UTH</span>
-              <p className="text-xs sm:text-[13px] font-bold text-white leading-snug mt-0.5">{toastMsg}</p>
+              <span className="text-[10px] font-black uppercase tracking-widest text-teal-300 block">
+                Thư viện UTH
+              </span>
+              <p className="text-xs sm:text-[13px] font-bold text-white leading-snug mt-0.5">
+                {toastMsg}
+              </p>
             </div>
             <button
               type="button"
-              onClick={() => setToastMsg('')}
+              onClick={() => setToastMsg("")}
               className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
               title="Đóng thông báo"
             >
@@ -85,7 +89,8 @@ export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
             </h1>
 
             <p className="text-xs sm:text-sm text-teal-100/90 leading-relaxed font-normal">
-              Quản lý chi tiết hạn hoàn trả các giáo trình đang giữ, gia hạn trực tuyến thêm 7 ngày (BR03) và nhận sách tại quầy Pick & Go.
+              Quản lý chi tiết hạn hoàn trả các giáo trình đang giữ, gia hạn
+              trực tuyến thêm 45 ngày (BR03) và nhận sách tại quầy Pick & Go.
             </p>
 
             <div className="flex items-center gap-4 pt-1 text-xs text-teal-200/90 flex-wrap font-medium">
@@ -95,7 +100,7 @@ export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                Gia hạn online: 2 lần (+7 ngày) (BR03)
+                Gia hạn online: 1 lần (+45 ngày) (BR03)
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />

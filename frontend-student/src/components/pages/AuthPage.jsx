@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
-import authApi from '../../services/authApi';
-import { DEFAULT_UTH_CATEGORIES } from '../../services/bookApi';
+import React, { useEffect, useState } from "react";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import authApi from "../../services/authApi";
+import { DEFAULT_UTH_CATEGORIES } from "../../services/bookApi";
 import {
   BookOpen,
   ArrowLeft,
@@ -20,8 +20,8 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
-  FileText
-} from 'lucide-react';
+  FileText,
+} from "lucide-react";
 
 /**
  * AuthPage - Giao diện Đăng nhập & Đăng ký Thư viện UTH (Desktop Web - TV3)
@@ -32,7 +32,7 @@ import {
  * - Tương phản đạt chuẩn WCAG AA (>= 4.5:1)
  * - Tương tác siêu mượt: kiểm tra mật khẩu thời gian thực, ẩn/hiện mật khẩu, modal quy chế
  */
-export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
+export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -41,51 +41,51 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
   const mode =
     overrideMode ||
-    (location.pathname === '/register'
-      ? 'register'
-      : location.pathname === '/login'
-      ? 'login'
-      : initialMode);
+    (location.pathname === "/register"
+      ? "register"
+      : location.pathname === "/login"
+        ? "login"
+        : initialMode);
 
   const switchMode = (newMode) => {
     setOverrideMode(newMode);
-    setErrorMsg('');
-    navigate(newMode === 'login' ? '/login' : '/register', { replace: true });
+    setErrorMsg("");
+    navigate(newMode === "login" ? "/login" : "/register", { replace: true });
   };
 
   // Form State - Login
   const [loginIdentifier, setLoginIdentifier] = useState(() => {
     try {
-      return localStorage.getItem('uth_remembered_login_id') || '2151053001';
+      return localStorage.getItem("uth_remembered_login_id") || "2151053001";
     } catch {
-      return '2151053001';
+      return "2151053001";
     }
   });
-  const [loginPassword, setLoginPassword] = useState('Matkhau@123');
+  const [loginPassword, setLoginPassword] = useState("Matkhau@123");
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
   // Form State - Register
-  const [regFullName, setRegFullName] = useState('');
-  const [regStudentId, setRegStudentId] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regMajor, setRegMajor] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regConfirmPassword, setRegConfirmPassword] = useState('');
+  const [regFullName, setRegFullName] = useState("");
+  const [regStudentId, setRegStudentId] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regMajor, setRegMajor] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [regConfirmPassword, setRegConfirmPassword] = useState("");
   const [regAgreeTerms, setRegAgreeTerms] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
 
   // Trạng thái xử lý & Modals
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [toastMsg, setToastMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState("");
+  const [toastMsg, setToastMsg] = useState("");
   const [regVerification, setRegVerification] = useState(null);
   const [resendingEmail, setResendingEmail] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotEmail, setForgotEmail] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
 
   // Kiểm tra điều kiện hợp lệ của form Đăng ký theo quy định UTH
@@ -99,7 +99,8 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   const hasRegPwdNumber = /[0-9]/.test(regPassword);
   const isRegPasswordValid =
     hasRegPwdLength && hasRegPwdUpper && hasRegPwdLower && hasRegPwdNumber;
-  const isRegConfirmMatched = regConfirmPassword.length > 0 && regPassword === regConfirmPassword;
+  const isRegConfirmMatched =
+    regConfirmPassword.length > 0 && regPassword === regConfirmPassword;
   const canSubmitRegister =
     isRegFullNameValid &&
     isRegStudentIdValid &&
@@ -112,19 +113,19 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
   // Xử lý tự động khi sinh viên bấm link xác nhận từ email (?verifyToken=...)
   useEffect(() => {
-    const params = new URLSearchParams(location.search || '');
-    const verifyToken = params.get('verifyToken');
+    const params = new URLSearchParams(location.search || "");
+    const verifyToken = params.get("verifyToken");
     if (!verifyToken) return;
 
     let cancelled = false;
-    setOverrideMode('register');
-    setErrorMsg('');
+    setOverrideMode("register");
+    setErrorMsg("");
     setRegVerification({
-      status: 'VERIFYING',
+      status: "VERIFYING",
       token: verifyToken,
-      email: '',
-      username: '',
-      message: 'Đang xác nhận email đăng ký tài khoản...',
+      email: "",
+      username: "",
+      message: "Đang xác nhận email đăng ký tài khoản...",
     });
 
     authApi
@@ -132,25 +133,28 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       .then((res) => {
         if (cancelled) return;
         setRegVerification({
-          status: 'VERIFIED',
+          status: "VERIFIED",
           token: verifyToken,
-          email: res.email || '',
-          username: res.username || '',
-          message: res.message || 'Đăng ký tài khoản thành công! Email của bạn đã được xác nhận.',
+          email: res.email || "",
+          username: res.username || "",
+          message:
+            res.message ||
+            "Đăng ký tài khoản thành công! Email của bạn đã được xác nhận.",
         });
         if (res.username) {
           setLoginIdentifier(res.username);
         }
-        showToast('Đăng ký tài khoản thành công! Bạn có thể đăng nhập ngay.');
+        showToast("Đăng ký tài khoản thành công! Bạn có thể đăng nhập ngay.");
       })
       .catch((err) => {
         if (cancelled) return;
         setRegVerification({
-          status: 'ERROR',
+          status: "ERROR",
           token: verifyToken,
-          email: '',
-          username: '',
-          message: err?.message || 'Liên kết xác nhận không hợp lệ hoặc đã hết hạn.',
+          email: "",
+          username: "",
+          message:
+            err?.message || "Liên kết xác nhận không hợp lệ hoặc đã hết hạn.",
         });
       });
 
@@ -161,7 +165,11 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
   // Tự động kiểm tra trạng thái xác nhận email mỗi 2.5 giây khi đang chờ xác nhận
   useEffect(() => {
-    if (!regVerification || regVerification.status !== 'PENDING' || !regVerification.token) {
+    if (
+      !regVerification ||
+      regVerification.status !== "PENDING" ||
+      !regVerification.token
+    ) {
       return undefined;
     }
     let cancelled = false;
@@ -169,23 +177,25 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       try {
         const res = await authApi.getRegistrationStatus(regVerification.token);
         if (cancelled) return;
-        if (res?.status === 'VERIFIED') {
+        if (res?.status === "VERIFIED") {
           setRegVerification((prev) => ({
             ...prev,
-            status: 'VERIFIED',
-            username: res.username || prev?.username || '',
-            email: res.email || prev?.email || '',
-            message: 'Đăng ký tài khoản thành công! Email của bạn đã được xác nhận.',
+            status: "VERIFIED",
+            username: res.username || prev?.username || "",
+            email: res.email || prev?.email || "",
+            message:
+              "Đăng ký tài khoản thành công! Email của bạn đã được xác nhận.",
           }));
           if (res.username) {
             setLoginIdentifier(res.username);
           }
-          showToast('Đăng ký tài khoản thành công! Email đã được xác nhận.');
-        } else if (res?.status === 'EXPIRED') {
+          showToast("Đăng ký tài khoản thành công! Email đã được xác nhận.");
+        } else if (res?.status === "EXPIRED") {
           setRegVerification((prev) => ({
             ...prev,
-            status: 'ERROR',
-            message: 'Phiên xác nhận email đã hết hạn (quá 30 phút). Vui lòng đăng ký lại.',
+            status: "ERROR",
+            message:
+              "Phiên xác nhận email đã hết hạn (quá 30 phút). Vui lòng đăng ký lại.",
           }));
         }
       } catch {
@@ -202,20 +212,24 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   const handleResendVerificationEmail = async () => {
     if (!regVerification?.token || resendingEmail) return;
     setResendingEmail(true);
-    setErrorMsg('');
+    setErrorMsg("");
     try {
       const res = await authApi.resendRegistrationEmail(regVerification.token);
-      if (res?.status === 'VERIFIED') {
+      if (res?.status === "VERIFIED") {
         setRegVerification((prev) => ({
           ...prev,
-          status: 'VERIFIED',
-          message: 'Đăng ký tài khoản thành công! Email của bạn đã được xác nhận.',
+          status: "VERIFIED",
+          message:
+            "Đăng ký tài khoản thành công! Email của bạn đã được xác nhận.",
         }));
       } else {
-        showToast(res?.message || 'Đã gửi lại email xác nhận. Vui lòng kiểm tra hộp thư của bạn.');
+        showToast(
+          res?.message ||
+            "Đã gửi lại email xác nhận. Vui lòng kiểm tra hộp thư của bạn.",
+        );
       }
     } catch (err) {
-      setErrorMsg(err?.message || 'Không thể gửi lại email xác nhận.');
+      setErrorMsg(err?.message || "Không thể gửi lại email xác nhận.");
     } finally {
       setResendingEmail(false);
     }
@@ -223,12 +237,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
   const showToast = (msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3000);
+    setTimeout(() => setToastMsg(""), 3000);
   };
 
   // Tính độ an toàn mật khẩu
   const calculatePasswordStrength = (pwd) => {
-    if (!pwd) return { score: 0, label: '', color: 'bg-slate-200' };
+    if (!pwd) return { score: 0, label: "", color: "bg-slate-200" };
     let score = 0;
     if (pwd.length >= 8) score += 1;
     if (/[A-Z]/.test(pwd)) score += 1;
@@ -237,15 +251,23 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
     switch (score) {
       case 1:
-        return { score: 1, label: 'Mật khẩu yếu', color: 'bg-red-500' };
+        return { score: 1, label: "Mật khẩu yếu", color: "bg-red-500" };
       case 2:
-        return { score: 2, label: 'Mật khẩu trung bình', color: 'bg-amber-500' };
+        return {
+          score: 2,
+          label: "Mật khẩu trung bình",
+          color: "bg-amber-500",
+        };
       case 3:
-        return { score: 3, label: 'Mật khẩu mạnh', color: 'bg-emerald-500' };
+        return { score: 3, label: "Mật khẩu mạnh", color: "bg-emerald-500" };
       case 4:
-        return { score: 4, label: 'Mật khẩu rất an toàn', color: 'bg-emerald-600' };
+        return {
+          score: 4,
+          label: "Mật khẩu rất an toàn",
+          color: "bg-emerald-600",
+        };
       default:
-        return { score: 0, label: '', color: 'bg-slate-200' };
+        return { score: 0, label: "", color: "bg-slate-200" };
     }
   };
 
@@ -254,14 +276,14 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
   // Xử lý nộp form Đăng nhập (kết nối /api/auth/login + fallback demo khi offline)
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
+    setErrorMsg("");
 
     if (!loginIdentifier.trim()) {
-      setErrorMsg('Vui lòng nhập mã số sinh viên hoặc email UTH.');
+      setErrorMsg("Vui lòng nhập mã số sinh viên hoặc email UTH.");
       return;
     }
     if (!loginPassword) {
-      setErrorMsg('Vui lòng nhập mật khẩu tài khoản.');
+      setErrorMsg("Vui lòng nhập mật khẩu tài khoản.");
       return;
     }
 
@@ -273,9 +295,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       });
       try {
         if (rememberMe) {
-          localStorage.setItem('uth_remembered_login_id', loginIdentifier.trim());
+          localStorage.setItem(
+            "uth_remembered_login_id",
+            loginIdentifier.trim(),
+          );
         } else {
-          localStorage.removeItem('uth_remembered_login_id');
+          localStorage.removeItem("uth_remembered_login_id");
         }
       } catch {
         // Bỏ qua nếu localStorage bị chặn
@@ -284,56 +309,64 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       const user = res?.user || {};
       showToast(
         res?.isOfflineDemo
-          ? 'Đăng nhập chế độ demo (Backend đang offline)...'
-          : 'Đăng nhập thành công! Đang chuyển đến thư viện...'
+          ? "Đăng nhập chế độ demo (Backend đang offline)..."
+          : "Đăng nhập thành công! Đang chuyển đến thư viện...",
       );
       if (onAuthSuccess) {
         onAuthSuccess({
-          name: user.fullName || user.name || 'Nguyễn Văn A',
+          name: user.fullName || user.name || "Nguyễn Văn A",
           studentId: user.studentId || user.username || loginIdentifier,
           email: user.email || `${loginIdentifier}@ut.edu.vn`,
         });
       }
       setTimeout(() => {
-        navigate('/');
+        navigate("/");
       }, 500);
     } catch (err) {
       setIsSubmitting(false);
-      setErrorMsg(err?.message || 'Tên đăng nhập hoặc mật khẩu không chính xác.');
+      setErrorMsg(
+        err?.message || "Tên đăng nhập hoặc mật khẩu không chính xác.",
+      );
     }
   };
 
   // Xử lý nộp form Đăng ký (kết nối /api/auth/register + gửi email xác nhận @ut.edu.vn)
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
+    setErrorMsg("");
 
     if (!isRegFullNameValid || !regStudentId.trim() || !regEmail.trim()) {
-      setErrorMsg('Vui lòng điền đầy đủ các thông tin sinh viên bắt buộc (*).');
+      setErrorMsg("Vui lòng điền đầy đủ các thông tin sinh viên bắt buộc (*).");
       return;
     }
     if (!isRegStudentIdValid) {
-      setErrorMsg('Mã số sinh viên phải gồm đúng 12 chữ số.');
+      setErrorMsg("Mã số sinh viên phải gồm đúng 12 chữ số.");
       return;
     }
     if (!isRegEmailValid) {
-      setErrorMsg('Email sinh viên phải có đuôi @ut.edu.vn (ví dụ: 225112000123@ut.edu.vn).');
+      setErrorMsg(
+        "Email sinh viên phải có đuôi @ut.edu.vn (ví dụ: 225112000123@ut.edu.vn).",
+      );
       return;
     }
     if (!isRegMajorValid) {
-      setErrorMsg('Vui lòng chọn chuyên ngành đào tạo của bạn (*).');
+      setErrorMsg("Vui lòng chọn chuyên ngành đào tạo của bạn (*).");
       return;
     }
     if (!isRegPasswordValid) {
-      setErrorMsg('Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số.');
+      setErrorMsg(
+        "Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số.",
+      );
       return;
     }
     if (!isRegConfirmMatched) {
-      setErrorMsg('Mật khẩu xác nhận không khớp. Vui lòng kiểm tra lại.');
+      setErrorMsg("Mật khẩu xác nhận không khớp. Vui lòng kiểm tra lại.");
       return;
     }
     if (!regAgreeTerms) {
-      setErrorMsg('Vui lòng tích chọn đồng ý với Điều khoản sử dụng và Chính sách bảo mật.');
+      setErrorMsg(
+        "Vui lòng tích chọn đồng ý với Điều khoản sử dụng và Chính sách bảo mật.",
+      );
       return;
     }
 
@@ -349,33 +382,38 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
       setIsSubmitting(false);
       if (res?.requiresEmailVerification) {
         setRegVerification({
-          status: 'PENDING',
+          status: "PENDING",
           token: res.verificationToken,
           email: res.email || regEmail.trim().toLowerCase(),
           username: res.username || regStudentId.trim(),
           message:
             res.message ||
-            'Đã gửi email xác nhận! Vui lòng mở hộp thư email để bấm xác nhận hoàn tất đăng ký.',
+            "Đã gửi email xác nhận! Vui lòng mở hộp thư email để bấm xác nhận hoàn tất đăng ký.",
         });
-        showToast('Đã gửi email xác nhận! Vui lòng kiểm tra hộp thư @ut.edu.vn của bạn.');
+        showToast(
+          "Đã gửi email xác nhận! Vui lòng kiểm tra hộp thư @ut.edu.vn của bạn.",
+        );
         return;
       }
-      showToast('Tạo tài khoản thư viện thành công! Hãy đăng nhập để bắt đầu.');
-      switchMode('login');
+      showToast("Tạo tài khoản thư viện thành công! Hãy đăng nhập để bắt đầu.");
+      switchMode("login");
       setLoginIdentifier(regStudentId);
       setLoginPassword(regPassword);
     } catch (err) {
       setIsSubmitting(false);
-      setErrorMsg(err?.message || 'Không thể đăng ký tài khoản. Vui lòng kiểm tra lại thông tin.');
+      setErrorMsg(
+        err?.message ||
+          "Không thể đăng ký tài khoản. Vui lòng kiểm tra lại thông tin.",
+      );
     }
   };
 
   // Điền nhanh thông tin sinh viên mẫu để trải nghiệm
   const handleFillDemoStudent = () => {
-    setLoginIdentifier('2151053001');
-    setLoginPassword('Matkhau@123');
-    setErrorMsg('');
-    showToast('Đã điền tài khoản mẫu UTH: 2151053001');
+    setLoginIdentifier("2151053001");
+    setLoginPassword("Matkhau@123");
+    setErrorMsg("");
+    showToast("Đã điền tài khoản mẫu UTH: 2151053001");
   };
 
   return (
@@ -413,7 +451,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
             <button
               type="button"
-              onClick={() => setToastMsg('')}
+              onClick={() => setToastMsg("")}
               className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
               title="Đóng thông báo"
             >
@@ -465,28 +503,31 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
             </button>
 
             {/* Vạch phân cách */}
-            <div className="w-px h-5 bg-white/20 hidden sm:block shrink-0" aria-hidden="true" />
+            <div
+              className="w-px h-5 bg-white/20 hidden sm:block shrink-0"
+              aria-hidden="true"
+            />
 
             {/* Segmented Switcher Đăng nhập / Đăng ký dạng Pill Cao Cấp */}
             <div className="bg-black/25 p-1 rounded-xl border border-white/20 backdrop-blur-md flex items-center gap-1 shadow-inner">
               <button
                 type="button"
-                onClick={() => switchMode('login')}
+                onClick={() => switchMode("login")}
                 className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all cursor-pointer ${
-                  mode === 'login'
-                    ? 'bg-white text-[#004e54] shadow-md'
-                    : 'text-teal-100 hover:text-white hover:bg-white/10'
+                  mode === "login"
+                    ? "bg-white text-[#004e54] shadow-md"
+                    : "text-teal-100 hover:text-white hover:bg-white/10"
                 }`}
               >
                 Đăng nhập
               </button>
               <button
                 type="button"
-                onClick={() => switchMode('register')}
+                onClick={() => switchMode("register")}
                 className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all cursor-pointer ${
-                  mode === 'register'
-                    ? 'bg-white text-[#004e54] shadow-md'
-                    : 'text-teal-100 hover:text-white hover:bg-white/10'
+                  mode === "register"
+                    ? "bg-white text-[#004e54] shadow-md"
+                    : "text-teal-100 hover:text-white hover:bg-white/10"
                 }`}
               >
                 Đăng ký
@@ -515,7 +556,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
               <div className="hidden md:flex items-center gap-2 text-xs text-slate-400">
                 <span>/</span>
                 <span className="font-semibold text-slate-700">
-                  {mode === 'login' ? 'Xác thực tài khoản sinh viên' : 'Đăng ký tài khoản bạn đọc'}
+                  {mode === "login"
+                    ? "Xác thực tài khoản sinh viên"
+                    : "Đăng ký tài khoản bạn đọc"}
                 </span>
               </div>
             </div>
@@ -538,7 +581,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   className="w-full h-full object-cover object-center transition-transform duration-700 hover:scale-105"
                   onError={(e) => {
                     e.currentTarget.src =
-                      'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?auto=format&fit=crop&w=1000&q=85';
+                      "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?auto=format&fit=crop&w=1000&q=85";
                   }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-900/40 via-transparent to-transparent pointer-events-none" />
@@ -558,9 +601,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   </h2>
 
                   <p className="text-xs sm:text-sm text-slate-600 leading-relaxed font-normal">
-                    {mode === 'login'
-                      ? 'Trở lại với những cuốn sách hay và tiếp tục hành trình học tập của bạn tại UTH.'
-                      : 'Tạo tài khoản sinh viên để kết nối với kho tri thức và bắt đầu hành trình học tập của bạn.'}
+                    {mode === "login"
+                      ? "Trở lại với những cuốn sách hay và tiếp tục hành trình học tập của bạn tại UTH."
+                      : "Tạo tài khoản sinh viên để kết nối với kho tri thức và bắt đầu hành trình học tập của bạn."}
                   </p>
                 </div>
 
@@ -572,7 +615,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                     </div>
                     <div>
                       <strong className="block text-xs font-bold text-slate-900">
-                        Khám phá <span className="tabular-nums font-bold">916</span> đầu sách
+                        Khám phá{" "}
+                        <span className="tabular-nums font-bold">916</span> đầu
+                        sách
                       </strong>
                       <span className="block text-[11px] text-slate-500 mt-0.5">
                         Giáo trình, tài liệu và nhiều hơn thế.
@@ -626,7 +671,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
               {/* ================================================== */}
               {/* FORM A: ĐĂNG NHẬP (LOGIN)                          */}
               {/* ================================================== */}
-              {mode === 'login' ? (
+              {mode === "login" ? (
                 <div className="space-y-6 animate-in fade-in duration-200">
                   {/* Header Form Đăng nhập chuẩn thiết kế */}
                   <div className="space-y-1.5">
@@ -638,7 +683,8 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                       Chào mừng bạn trở lại!
                     </h1>
                     <p className="text-xs sm:text-sm text-slate-500 font-normal">
-                      Đăng nhập để mượn sách và quản lý tài khoản thư viện của bạn.
+                      Đăng nhập để mượn sách và quản lý tài khoản thư viện của
+                      bạn.
                     </p>
                   </div>
 
@@ -650,7 +696,8 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                         htmlFor="loginIdentifier"
                         className="block text-xs sm:text-[13px] font-bold text-slate-800"
                       >
-                        Mã số sinh viên hoặc email <span className="text-[#00666B] font-bold">*</span>
+                        Mã số sinh viên hoặc email{" "}
+                        <span className="text-[#00666B] font-bold">*</span>
                       </label>
                       <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
                         <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -671,13 +718,14 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                         htmlFor="loginPassword"
                         className="block text-xs sm:text-[13px] font-bold text-slate-800"
                       >
-                        Mật khẩu <span className="text-[#00666B] font-bold">*</span>
+                        Mật khẩu{" "}
+                        <span className="text-[#00666B] font-bold">*</span>
                       </label>
                       <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
                         <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           id="loginPassword"
-                          type={showLoginPassword ? 'text' : 'password'}
+                          type={showLoginPassword ? "text" : "password"}
                           value={loginPassword}
                           onChange={(e) => setLoginPassword(e.target.value)}
                           placeholder="Nhập mật khẩu của bạn"
@@ -685,11 +733,19 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                         />
                         <button
                           type="button"
-                          onClick={() => setShowLoginPassword(!showLoginPassword)}
+                          onClick={() =>
+                            setShowLoginPassword(!showLoginPassword)
+                          }
                           className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer transition-colors"
-                          title={showLoginPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                          title={
+                            showLoginPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"
+                          }
                         >
-                          {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          {showLoginPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -737,7 +793,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                     <span>Chưa có tài khoản? </span>
                     <button
                       type="button"
-                      onClick={() => switchMode('register')}
+                      onClick={() => switchMode("register")}
                       className="text-[#00666B] font-bold hover:underline cursor-pointer"
                     >
                       Đăng ký ngay
@@ -752,7 +808,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 hover:bg-teal-50 text-[11px] font-medium text-slate-600 hover:text-[#00666B] transition-colors cursor-pointer border border-slate-200/80"
                     >
                       <span>Điền nhanh tài khoản mẫu:</span>
-                      <strong className="font-mono text-slate-800">2151053001</strong>
+                      <strong className="font-mono text-slate-800">
+                        2151053001
+                      </strong>
                     </button>
                   </div>
 
@@ -760,7 +818,8 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   <div className="flex items-start gap-2.5 pt-4 text-xs text-slate-500 border-t border-slate-100">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <p className="leading-relaxed">
-                      Sử dụng tài khoản thư viện đã đăng ký. Không chia sẻ mật khẩu để bảo vệ thông tin mượn sách của bạn.
+                      Sử dụng tài khoản thư viện đã đăng ký. Không chia sẻ mật
+                      khẩu để bảo vệ thông tin mượn sách của bạn.
                     </p>
                   </div>
                 </div>
@@ -779,14 +838,15 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                       Tạo tài khoản thư viện
                     </h1>
                     <p className="text-xs sm:text-sm text-slate-500 font-normal">
-                      Một tài khoản, mở ra cả kho tri thức. Điền thông tin sinh viên của bạn để bắt đầu.
+                      Một tài khoản, mở ra cả kho tri thức. Điền thông tin sinh
+                      viên của bạn để bắt đầu.
                     </p>
                   </div>
 
                   {/* Trạng thái chờ xác nhận email / đã xác nhận thành công */}
                   {regVerification ? (
                     <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-6 text-center space-y-4">
-                      {regVerification.status === 'VERIFIED' ? (
+                      {regVerification.status === "VERIFIED" ? (
                         <>
                           <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
                             <CheckCircle2 className="w-8 h-8" />
@@ -800,18 +860,23 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                             </p>
                             {regVerification.email && (
                               <p className="text-xs text-slate-500 mt-1">
-                                Tài khoản: <strong className="font-mono text-slate-800">{regVerification.username}</strong> ({regVerification.email})
+                                Tài khoản:{" "}
+                                <strong className="font-mono text-slate-800">
+                                  {regVerification.username}
+                                </strong>{" "}
+                                ({regVerification.email})
                               </p>
                             )}
                           </div>
                           <button
                             type="button"
                             onClick={() => {
-                              const nextId = regVerification.username || regStudentId;
+                              const nextId =
+                                regVerification.username || regStudentId;
                               setRegVerification(null);
                               if (nextId) setLoginIdentifier(nextId);
                               if (regPassword) setLoginPassword(regPassword);
-                              switchMode('login');
+                              switchMode("login");
                             }}
                             className="w-full h-11 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
                           >
@@ -819,7 +884,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                             <ArrowRight className="w-4 h-4" />
                           </button>
                         </>
-                      ) : regVerification.status === 'VERIFYING' ? (
+                      ) : regVerification.status === "VERIFYING" ? (
                         <div className="py-4 space-y-3">
                           <div className="w-12 h-12 mx-auto rounded-full bg-teal-100 text-[#00666B] flex items-center justify-center animate-pulse">
                             <Mail className="w-6 h-6" />
@@ -827,9 +892,11 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                           <h3 className="text-base font-bold text-slate-800">
                             Đang xác nhận email...
                           </h3>
-                          <p className="text-xs text-slate-500">Vui lòng chờ trong giây lát.</p>
+                          <p className="text-xs text-slate-500">
+                            Vui lòng chờ trong giây lát.
+                          </p>
                         </div>
-                      ) : regVerification.status === 'ERROR' ? (
+                      ) : regVerification.status === "ERROR" ? (
                         <>
                           <div className="w-14 h-14 mx-auto rounded-full bg-red-100 text-red-600 flex items-center justify-center">
                             <AlertCircle className="w-8 h-8" />
@@ -838,13 +905,15 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                             <h3 className="text-base font-extrabold text-red-700">
                               Xác nhận email chưa thành công
                             </h3>
-                            <p className="text-sm text-slate-600 mt-1.5">{regVerification.message}</p>
+                            <p className="text-sm text-slate-600 mt-1.5">
+                              {regVerification.message}
+                            </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => {
                               setRegVerification(null);
-                              navigate('/register', { replace: true });
+                              navigate("/register", { replace: true });
                             }}
                             className="w-full h-11 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white font-bold text-sm cursor-pointer"
                           >
@@ -861,14 +930,19 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                               Vui lòng vào email để xác nhận đăng ký
                             </h3>
                             <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                              Hệ thống đã gửi email xác nhận đến{' '}
-                              <strong className="text-[#00666B]">{regVerification.email}</strong>.
-                              Hãy mở hộp thư (kiểm tra cả mục Spam/Thư rác) và nhấn nút{' '}
+                              Hệ thống đã gửi email xác nhận đến{" "}
+                              <strong className="text-[#00666B]">
+                                {regVerification.email}
+                              </strong>
+                              . Hãy mở hộp thư (kiểm tra cả mục Spam/Thư rác) và
+                              nhấn nút{" "}
                               <strong>Xác nhận đăng ký tài khoản</strong>.
                             </p>
                           </div>
                           <div className="rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-800 font-medium">
-                            Trang này đang tự động kiểm tra — ngay khi bạn bấm xác nhận trong email, hệ thống sẽ tự động báo <strong>Đăng ký thành công</strong>!
+                            Trang này đang tự động kiểm tra — ngay khi bạn bấm
+                            xác nhận trong email, hệ thống sẽ tự động báo{" "}
+                            <strong>Đăng ký thành công</strong>!
                           </div>
                           <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
                             <button
@@ -877,7 +951,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                               onClick={handleResendVerificationEmail}
                               className="flex-1 h-10 rounded-xl border border-[#00666B] text-[#00666B] hover:bg-teal-50 font-bold text-xs cursor-pointer disabled:opacity-50"
                             >
-                              {resendingEmail ? 'Đang gửi lại...' : 'Gửi lại email xác nhận'}
+                              {resendingEmail
+                                ? "Đang gửi lại..."
+                                : "Gửi lại email xác nhận"}
                             </button>
                             <button
                               type="button"
@@ -891,268 +967,328 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                       )}
                     </div>
                   ) : (
-                  /* Form tương tác */
-                  <form onSubmit={handleRegisterSubmit} noValidate className="space-y-3.5">
-                    {/* Hàng 2 cột: Họ và tên & Mã số sinh viên */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="regFullName"
-                          className="block text-xs sm:text-[13px] font-bold text-slate-800"
-                        >
-                          Họ và tên <span className="text-[#00666B] font-bold">*</span>
-                        </label>
-                        <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
-                          <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            id="regFullName"
-                            type="text"
-                            value={regFullName}
-                            onChange={(e) => setRegFullName(e.target.value)}
-                            placeholder="Nhập họ và tên"
-                            className="w-full pl-10 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
+                    /* Form tương tác */
+                    <form
+                      onSubmit={handleRegisterSubmit}
+                      noValidate
+                      className="space-y-3.5"
+                    >
+                      {/* Hàng 2 cột: Họ và tên & Mã số sinh viên */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
                           <label
-                            htmlFor="regStudentId"
+                            htmlFor="regFullName"
                             className="block text-xs sm:text-[13px] font-bold text-slate-800"
                           >
-                            Mã số sinh viên <span className="text-[#00666B] font-bold">*</span>
+                            Họ và tên{" "}
+                            <span className="text-[#00666B] font-bold">*</span>
                           </label>
-                          <span
-                            className={`text-[11px] font-bold tabular-nums ${
-                              isRegStudentIdValid
-                                ? 'text-emerald-600'
-                                : regStudentId.length > 0
-                                ? 'text-amber-600'
-                                : 'text-slate-400'
-                            }`}
-                          >
-                            {regStudentId.length}/12 số
-                          </span>
+                          <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                            <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="regFullName"
+                              type="text"
+                              value={regFullName}
+                              onChange={(e) => setRegFullName(e.target.value)}
+                              placeholder="Nhập họ và tên"
+                              className="w-full pl-10 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
+                            />
+                          </div>
                         </div>
-                        <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
-                          <CreditCard className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            id="regStudentId"
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={12}
-                            value={regStudentId}
-                            onChange={(e) => setRegStudentId(e.target.value.replace(/\D/g, '').slice(0, 12))}
-                            placeholder="Nhập đủ 12 chữ số MSSV"
-                            className="w-full pl-10 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-mono font-medium"
-                          />
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label
+                              htmlFor="regStudentId"
+                              className="block text-xs sm:text-[13px] font-bold text-slate-800"
+                            >
+                              Mã số sinh viên{" "}
+                              <span className="text-[#00666B] font-bold">
+                                *
+                              </span>
+                            </label>
+                            <span
+                              className={`text-[11px] font-bold tabular-nums ${
+                                isRegStudentIdValid
+                                  ? "text-emerald-600"
+                                  : regStudentId.length > 0
+                                    ? "text-amber-600"
+                                    : "text-slate-400"
+                              }`}
+                            >
+                              {regStudentId.length}/12 số
+                            </span>
+                          </div>
+                          <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                            <CreditCard className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="regStudentId"
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={12}
+                              value={regStudentId}
+                              onChange={(e) =>
+                                setRegStudentId(
+                                  e.target.value
+                                    .replace(/\D/g, "")
+                                    .slice(0, 12),
+                                )
+                              }
+                              placeholder="Nhập đủ 12 chữ số MSSV"
+                              className="w-full pl-10 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-mono font-medium"
+                            />
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Trường: Email sinh viên */}
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="regEmail"
-                        className="block text-xs sm:text-[13px] font-bold text-slate-800"
-                      >
-                        Email sinh viên <span className="text-[#00666B] font-bold">*</span>
-                      </label>
-                      <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
-                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="regEmail"
-                          type="email"
-                          value={regEmail}
-                          onChange={(e) => setRegEmail(e.target.value)}
-                          placeholder="VD: 225112000123@ut.edu.vn"
-                          className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
-                        />
-                      </div>
-                      {regEmail.trim().length > 0 && !isRegEmailValid ? (
-                        <span className="block text-[11px] font-semibold text-red-600">
-                          Email bắt buộc phải có đuôi @ut.edu.vn
-                        </span>
-                      ) : (
-                        <span className="block text-[11px] text-slate-500">
-                          Bắt buộc dùng email đuôi <strong>@ut.edu.vn</strong> để xác thực tài khoản và nhận thông báo mượn sách.
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Trường: Chuyên ngành đào tạo */}
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="regMajor"
-                        className="block text-xs sm:text-[13px] font-bold text-slate-800"
-                      >
-                        Chuyên ngành đào tạo <span className="text-[#00666B] font-bold">*</span>
-                      </label>
-                      <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
-                        <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <select
-                          id="regMajor"
-                          value={regMajor}
-                          onChange={(e) => setRegMajor(e.target.value)}
-                          className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-transparent rounded-xl focus:outline-none font-medium cursor-pointer"
-                        >
-                          <option value="">-- Chọn chuyên ngành để nhận đề xuất giáo trình --</option>
-                          {DEFAULT_UTH_CATEGORIES.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Trường: Mật khẩu */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                      {/* Trường: Email sinh viên */}
+                      <div className="space-y-1.5">
                         <label
-                          htmlFor="regPassword"
+                          htmlFor="regEmail"
                           className="block text-xs sm:text-[13px] font-bold text-slate-800"
                         >
-                          Mật khẩu <span className="text-[#00666B] font-bold">*</span>
+                          Email sinh viên{" "}
+                          <span className="text-[#00666B] font-bold">*</span>
                         </label>
-                        {regPassword && (
-                          <span className="text-[11px] font-bold text-[#00666B]">
-                            {pwdStrength.label}
+                        <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="regEmail"
+                            type="email"
+                            value={regEmail}
+                            onChange={(e) => setRegEmail(e.target.value)}
+                            placeholder="VD: 225112000123@ut.edu.vn"
+                            className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
+                          />
+                        </div>
+                        {regEmail.trim().length > 0 && !isRegEmailValid ? (
+                          <span className="block text-[11px] font-semibold text-red-600">
+                            Email bắt buộc phải có đuôi @ut.edu.vn
+                          </span>
+                        ) : (
+                          <span className="block text-[11px] text-slate-500">
+                            Bắt buộc dùng email đuôi <strong>@ut.edu.vn</strong>{" "}
+                            để xác thực tài khoản và nhận thông báo mượn sách.
                           </span>
                         )}
                       </div>
-                      <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
-                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="regPassword"
-                          type={showRegPassword ? 'text' : 'password'}
-                          value={regPassword}
-                          onChange={(e) => setRegPassword(e.target.value)}
-                          placeholder="Tạo mật khẩu"
-                          className="w-full pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowRegPassword(!showRegPassword)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer transition-colors"
-                          title={showRegPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+
+                      {/* Trường: Chuyên ngành đào tạo */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="regMajor"
+                          className="block text-xs sm:text-[13px] font-bold text-slate-800"
                         >
-                          {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
+                          Chuyên ngành đào tạo{" "}
+                          <span className="text-[#00666B] font-bold">*</span>
+                        </label>
+                        <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                          <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            id="regMajor"
+                            value={regMajor}
+                            onChange={(e) => setRegMajor(e.target.value)}
+                            className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-transparent rounded-xl focus:outline-none font-medium cursor-pointer"
+                          >
+                            <option value="">
+                              -- Chọn chuyên ngành để nhận đề xuất giáo trình --
+                            </option>
+                            {DEFAULT_UTH_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
 
-                      {/* Thanh đo độ an toàn mật khẩu */}
-                      {regPassword && (
-                        <div className="pt-1 flex gap-1 h-1.5">
-                          <div className={`flex-1 rounded-full ${pwdStrength.score >= 1 ? pwdStrength.color : 'bg-slate-200'}`} />
-                          <div className={`flex-1 rounded-full ${pwdStrength.score >= 2 ? pwdStrength.color : 'bg-slate-200'}`} />
-                          <div className={`flex-1 rounded-full ${pwdStrength.score >= 3 ? pwdStrength.color : 'bg-slate-200'}`} />
-                          <div className={`flex-1 rounded-full ${pwdStrength.score >= 4 ? pwdStrength.color : 'bg-slate-200'}`} />
+                      {/* Trường: Mật khẩu */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label
+                            htmlFor="regPassword"
+                            className="block text-xs sm:text-[13px] font-bold text-slate-800"
+                          >
+                            Mật khẩu{" "}
+                            <span className="text-[#00666B] font-bold">*</span>
+                          </label>
+                          {regPassword && (
+                            <span className="text-[11px] font-bold text-[#00666B]">
+                              {pwdStrength.label}
+                            </span>
+                          )}
                         </div>
-                      )}
-                      <span
-                        className={`block text-[11px] ${
-                          regPassword && !isRegPasswordValid ? 'text-red-600 font-semibold' : 'text-slate-500'
-                        }`}
-                      >
-                        {regPassword && !isRegPasswordValid
-                          ? 'Mật khẩu chưa đạt yêu cầu: cần ít nhất 8 ký tự, có chữ hoa (A-Z), chữ thường (a-z) và chữ số (0-9).'
-                          : (
+                        <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="regPassword"
+                            type={showRegPassword ? "text" : "password"}
+                            value={regPassword}
+                            onChange={(e) => setRegPassword(e.target.value)}
+                            placeholder="Tạo mật khẩu"
+                            className="w-full pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowRegPassword(!showRegPassword)}
+                            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer transition-colors"
+                            title={
+                              showRegPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"
+                            }
+                          >
+                            {showRegPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+
+                        {/* Thanh đo độ an toàn mật khẩu */}
+                        {regPassword && (
+                          <div className="pt-1 flex gap-1 h-1.5">
+                            <div
+                              className={`flex-1 rounded-full ${pwdStrength.score >= 1 ? pwdStrength.color : "bg-slate-200"}`}
+                            />
+                            <div
+                              className={`flex-1 rounded-full ${pwdStrength.score >= 2 ? pwdStrength.color : "bg-slate-200"}`}
+                            />
+                            <div
+                              className={`flex-1 rounded-full ${pwdStrength.score >= 3 ? pwdStrength.color : "bg-slate-200"}`}
+                            />
+                            <div
+                              className={`flex-1 rounded-full ${pwdStrength.score >= 4 ? pwdStrength.color : "bg-slate-200"}`}
+                            />
+                          </div>
+                        )}
+                        <span
+                          className={`block text-[11px] ${
+                            regPassword && !isRegPasswordValid
+                              ? "text-red-600 font-semibold"
+                              : "text-slate-500"
+                          }`}
+                        >
+                          {regPassword && !isRegPasswordValid ? (
+                            "Mật khẩu chưa đạt yêu cầu: cần ít nhất 8 ký tự, có chữ hoa (A-Z), chữ thường (a-z) và chữ số (0-9)."
+                          ) : (
                             <>
-                              Ít nhất <span className="tabular-nums font-bold">8</span> ký tự, bao gồm chữ hoa, chữ thường và số.
+                              Ít nhất{" "}
+                              <span className="tabular-nums font-bold">8</span>{" "}
+                              ký tự, bao gồm chữ hoa, chữ thường và số.
                             </>
                           )}
-                      </span>
-                    </div>
-
-                    {/* Trường: Xác nhận mật khẩu */}
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="regConfirmPassword"
-                        className="block text-xs sm:text-[13px] font-bold text-slate-800"
-                      >
-                        Xác nhận mật khẩu <span className="text-[#00666B] font-bold">*</span>
-                      </label>
-                      <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
-                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="regConfirmPassword"
-                          type={showRegConfirmPassword ? 'text' : 'password'}
-                          value={regConfirmPassword}
-                          onChange={(e) => setRegConfirmPassword(e.target.value)}
-                          placeholder="Nhập lại mật khẩu"
-                          className="w-full pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowRegConfirmPassword(!showRegConfirmPassword)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer transition-colors"
-                          title={showRegConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                        >
-                          {showRegConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Checkbox Đồng ý điều khoản sử dụng */}
-                    <div className="pt-1">
-                      <div className="flex items-start gap-2.5 text-xs text-slate-600 select-none">
-                        <input
-                          id="reg-agree-terms"
-                          type="checkbox"
-                          checked={regAgreeTerms}
-                          onChange={(e) => setRegAgreeTerms(e.target.checked)}
-                          className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B] shrink-0"
-                        />
-                        <span className="leading-relaxed">
-                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
-                            Tôi đồng ý với
-                          </label>{' '}
-                          <button
-                            type="button"
-                            onClick={() => setShowTermsModal(true)}
-                            className="font-bold text-[#00666B] hover:underline cursor-pointer"
-                          >
-                            Điều khoản sử dụng
-                          </button>{' '}
-                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
-                            và
-                          </label>{' '}
-                          <button
-                            type="button"
-                            onClick={() => setShowTermsModal(true)}
-                            className="font-bold text-[#00666B] hover:underline cursor-pointer"
-                          >
-                            Chính sách bảo mật
-                          </button>{' '}
-                          <label htmlFor="reg-agree-terms" className="cursor-pointer">
-                            của Thư viện UTH.
-                          </label>
                         </span>
                       </div>
-                    </div>
 
-                    {/* Nút Tạo tài khoản (làm mờ & chặn bấm khi chưa đủ thông tin hợp lệ hoặc chưa đồng ý điều khoản) */}
-                    <button
-                      type="submit"
-                      disabled={!canSubmitRegister}
-                      className={`group w-full h-12 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all mt-3 ${
-                        canSubmitRegister
-                          ? 'bg-[#00666B] hover:bg-[#005458] active:bg-[#00474b] text-white shadow-md hover:shadow-lg hover:shadow-teal-950/15 cursor-pointer'
-                          : 'bg-slate-300 text-slate-500 opacity-60 cursor-not-allowed shadow-none'
-                      }`}
-                    >
-                      {isSubmitting ? (
-                        <span>Đang gửi email xác nhận...</span>
-                      ) : (
-                        <>
-                          <span>Tạo tài khoản</span>
-                          <ArrowRight className="w-4.5 h-4.5 transition-transform group-hover:translate-x-1" />
-                        </>
-                      )}
-                    </button>
-                  </form>
+                      {/* Trường: Xác nhận mật khẩu */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="regConfirmPassword"
+                          className="block text-xs sm:text-[13px] font-bold text-slate-800"
+                        >
+                          Xác nhận mật khẩu{" "}
+                          <span className="text-[#00666B] font-bold">*</span>
+                        </label>
+                        <div className="relative rounded-xl border border-slate-200/90 hover:border-slate-300 focus-within:border-[#00666B] focus-within:ring-3 focus-within:ring-[#00666B]/15 transition-all bg-white shadow-2xs">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="regConfirmPassword"
+                            type={showRegConfirmPassword ? "text" : "password"}
+                            value={regConfirmPassword}
+                            onChange={(e) =>
+                              setRegConfirmPassword(e.target.value)
+                            }
+                            placeholder="Nhập lại mật khẩu"
+                            className="w-full pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowRegConfirmPassword(!showRegConfirmPassword)
+                            }
+                            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer transition-colors"
+                            title={
+                              showRegConfirmPassword
+                                ? "Ẩn mật khẩu"
+                                : "Hiện mật khẩu"
+                            }
+                          >
+                            {showRegConfirmPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Checkbox Đồng ý điều khoản sử dụng */}
+                      <div className="pt-1">
+                        <div className="flex items-start gap-2.5 text-xs text-slate-600 select-none">
+                          <input
+                            id="reg-agree-terms"
+                            type="checkbox"
+                            checked={regAgreeTerms}
+                            onChange={(e) => setRegAgreeTerms(e.target.checked)}
+                            className="w-4 h-4 mt-0.5 rounded text-[#00666B] focus:ring-[#00666B] border-slate-300 cursor-pointer accent-[#00666B] shrink-0"
+                          />
+                          <span className="leading-relaxed">
+                            <label
+                              htmlFor="reg-agree-terms"
+                              className="cursor-pointer"
+                            >
+                              Tôi đồng ý với
+                            </label>{" "}
+                            <button
+                              type="button"
+                              onClick={() => setShowTermsModal(true)}
+                              className="font-bold text-[#00666B] hover:underline cursor-pointer"
+                            >
+                              Điều khoản sử dụng
+                            </button>{" "}
+                            <label
+                              htmlFor="reg-agree-terms"
+                              className="cursor-pointer"
+                            >
+                              và
+                            </label>{" "}
+                            <button
+                              type="button"
+                              onClick={() => setShowTermsModal(true)}
+                              className="font-bold text-[#00666B] hover:underline cursor-pointer"
+                            >
+                              Chính sách bảo mật
+                            </button>{" "}
+                            <label
+                              htmlFor="reg-agree-terms"
+                              className="cursor-pointer"
+                            >
+                              của Thư viện UTH.
+                            </label>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Nút Tạo tài khoản (làm mờ & chặn bấm khi chưa đủ thông tin hợp lệ hoặc chưa đồng ý điều khoản) */}
+                      <button
+                        type="submit"
+                        disabled={!canSubmitRegister}
+                        className={`group w-full h-12 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all mt-3 ${
+                          canSubmitRegister
+                            ? "bg-[#00666B] hover:bg-[#005458] active:bg-[#00474b] text-white shadow-md hover:shadow-lg hover:shadow-teal-950/15 cursor-pointer"
+                            : "bg-slate-300 text-slate-500 opacity-60 cursor-not-allowed shadow-none"
+                        }`}
+                      >
+                        {isSubmitting ? (
+                          <span>Đang gửi email xác nhận...</span>
+                        ) : (
+                          <>
+                            <span>Tạo tài khoản</span>
+                            <ArrowRight className="w-4.5 h-4.5 transition-transform group-hover:translate-x-1" />
+                          </>
+                        )}
+                      </button>
+                    </form>
                   )}
 
                   {/* Chuyển đổi sang Đăng nhập */}
@@ -1160,7 +1296,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                     <span>Đã có tài khoản? </span>
                     <button
                       type="button"
-                      onClick={() => switchMode('login')}
+                      onClick={() => switchMode("login")}
                       className="text-[#00666B] font-bold hover:underline cursor-pointer"
                     >
                       Đăng nhập
@@ -1221,7 +1357,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   <h3 className="text-base font-bold text-slate-900">
                     Hướng dẫn mượn sách Thư viện UTH
                   </h3>
-                  <p className="text-xs text-slate-500">Quy trình 3 bước nhận sách tại quầy Pick & Go</p>
+                  <p className="text-xs text-slate-500">
+                    Quy trình 3 bước nhận sách tại quầy Pick & Go
+                  </p>
                 </div>
               </div>
               <button
@@ -1239,9 +1377,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   1
                 </div>
                 <div>
-                  <strong className="block text-slate-900 font-bold">Đăng nhập tài khoản sinh viên</strong>
+                  <strong className="block text-slate-900 font-bold">
+                    Đăng nhập tài khoản sinh viên
+                  </strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
-                    Sử dụng Mã số sinh viên UTH hoặc email trường cấp (@ut.edu.vn) để đăng nhập hệ thống tra cứu.
+                    Sử dụng Mã số sinh viên UTH hoặc email trường cấp
+                    (@ut.edu.vn) để đăng nhập hệ thống tra cứu.
                   </p>
                 </div>
               </div>
@@ -1251,9 +1392,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   2
                 </div>
                 <div>
-                  <strong className="block text-slate-900 font-bold">Tìm sách & Thêm vào giỏ mượn</strong>
+                  <strong className="block text-slate-900 font-bold">
+                    Tìm sách & Thêm vào giỏ mượn
+                  </strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
-                    Lựa chọn tối đa 20 giáo trình cho mỗi đợt học, kiểm tra tình trạng khả dụng tại 3 cơ sở trường.
+                    Lựa chọn tối đa 20 giáo trình cho mỗi đợt học, kiểm tra tình
+                    trạng khả dụng tại 3 cơ sở trường.
                   </p>
                 </div>
               </div>
@@ -1263,9 +1407,12 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                   3
                 </div>
                 <div>
-                  <strong className="block text-slate-900 font-bold">Nhận sách tại quầy Pick & Go</strong>
+                  <strong className="block text-slate-900 font-bold">
+                    Nhận sách tại quầy Pick & Go
+                  </strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
-                    Xuất trình mã QR trên phiếu mượn tại quầy thủ thư để nhận sách. Đơn đặt trước được giữ trong 48h (BR05).
+                    Xuất trình mã QR trên phiếu mượn tại quầy thủ thư để nhận
+                    sách. Đơn đặt trước được giữ trong 48h (BR05).
                   </p>
                 </div>
               </div>
@@ -1318,9 +1465,13 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                 <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <h4 className="text-sm font-bold text-slate-900">Đã gửi hướng dẫn khôi phục</h4>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Đã gửi hướng dẫn khôi phục
+                </h4>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Liên kết đặt lại mật khẩu đã được gửi đến email sinh viên <strong className="text-slate-800">{forgotEmail}</strong>. Vui lòng kiểm tra hộp thư đến.
+                  Liên kết đặt lại mật khẩu đã được gửi đến email sinh viên{" "}
+                  <strong className="text-slate-800">{forgotEmail}</strong>. Vui
+                  lòng kiểm tra hộp thư đến.
                 </p>
                 <button
                   type="button"
@@ -1343,10 +1494,13 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
                 className="space-y-4 text-xs"
               >
                 <p className="text-slate-600 leading-relaxed">
-                  Nhập mã số sinh viên hoặc địa chỉ email trường cấp. Hệ thống thư viện UTH sẽ gửi hướng dẫn xác thực đặt lại mật khẩu.
+                  Nhập mã số sinh viên hoặc địa chỉ email trường cấp. Hệ thống
+                  thư viện UTH sẽ gửi hướng dẫn xác thực đặt lại mật khẩu.
                 </p>
                 <div className="space-y-1.5">
-                  <label className="font-bold text-slate-700 block">Email hoặc Mã số sinh viên</label>
+                  <label className="font-bold text-slate-700 block">
+                    Email hoặc Mã số sinh viên
+                  </label>
                   <input
                     type="text"
                     required
@@ -1410,23 +1564,34 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess }) {
 
             <div className="overflow-y-auto space-y-3.5 text-xs text-slate-600 leading-relaxed pr-2">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
-                <h4 className="font-bold text-slate-900 text-sm">1. Quy định mượn tài liệu (BR01 - BR05)</h4>
+                <h4 className="font-bold text-slate-900 text-sm">
+                  1. Quy định mượn tài liệu (BR01 - BR05)
+                </h4>
                 <p>
-                  Sinh viên được mượn tối đa 20 cuốn giáo trình trong thời hạn 45 ngày (BR02). Được gia hạn trực tuyến tối đa 2 lần, mỗi lần thêm 7 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy trong 48h (BR05).
+                  Sinh viên được mượn tối đa 20 cuốn giáo trình trong thời hạn
+                  45 ngày (BR02). Được gia hạn trực tuyến tối đa 1 lần, mỗi lần
+                  thêm 45 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy
+                  trong 48h (BR05).
                 </p>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
-                <h4 className="font-bold text-slate-900 text-sm">2. Trách nhiệm giữ gìn tài sản chung</h4>
+                <h4 className="font-bold text-slate-900 text-sm">
+                  2. Trách nhiệm giữ gìn tài sản chung
+                </h4>
                 <p>
-                  Sinh viên có trách nhiệm bảo quản nguyên vẹn mã vạch, bìa và trang sách. Phí phạt trả trễ hạn là 5.000đ/cuốn/ngày (BR04).
+                  Sinh viên có trách nhiệm bảo quản nguyên vẹn mã vạch, bìa và
+                  trang sách. Phí phạt trả trễ hạn là 5.000đ/cuốn/ngày (BR04).
                 </p>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
-                <h4 className="font-bold text-slate-900 text-sm">3. Chính sách bảo mật dữ liệu</h4>
+                <h4 className="font-bold text-slate-900 text-sm">
+                  3. Chính sách bảo mật dữ liệu
+                </h4>
                 <p>
-                  Hệ thống cam kết bảo vệ dữ liệu cá nhân, không chia sẻ lịch sử mượn đọc với bên thứ ba dưới bất kỳ hình thức nào.
+                  Hệ thống cam kết bảo vệ dữ liệu cá nhân, không chia sẻ lịch sử
+                  mượn đọc với bên thứ ba dưới bất kỳ hình thức nào.
                 </p>
               </div>
             </div>

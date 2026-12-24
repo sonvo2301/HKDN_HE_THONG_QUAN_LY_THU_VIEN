@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUp,
@@ -20,10 +20,10 @@ import {
   ShieldCheck,
   X,
   Zap,
-} from 'lucide-react';
-import BookCard from '../components/common/BookCard';
-import { bookApi } from '../services/bookApi';
-import { getBookCampusQty, getCampusInfo } from '../utils/campusStock';
+} from "lucide-react";
+import BookCard from "../components/common/BookCard";
+import { bookApi } from "../services/bookApi";
+import { getBookCampusQty, getCampusInfo } from "../utils/campusStock";
 
 /**
  * BookDetailPage - Giao diện Chi tiết giáo trình & Tài liệu học thuật (Mobile Web & Tablet < 1024px - TV2)
@@ -37,7 +37,7 @@ import { getBookCampusQty, getCampusInfo } from '../utils/campusStock';
  * 6. Khối sách cùng chuyên ngành đề xuất (Related Books).
  * 7. NÚT THÊM GIỎ MƯỢN DÍNH ĐÁY (Sticky Bottom Bar) luôn nổi ở đáy màn hình kèm nút Mượn ngay và xem giỏ.
  */
-const BOOKMARKS_KEY = 'uth_mobile_bookmarks';
+const BOOKMARKS_KEY = "uth_mobile_bookmarks";
 
 function readStoredBookmarks() {
   try {
@@ -69,15 +69,26 @@ export default function BookDetailPage({
 }) {
   const [fetchedBook, setFetchedBook] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [bookmarkedIds, setBookmarkedIds] = useState(() => readStoredBookmarks());
-  const [tabState, setTabState] = useState({ bookId: propBook?.id, tab: 'overview' }); // 'overview' | 'toc' | 'copies' | 'reviews'
-  const activeTab = tabState.bookId === propBook?.id ? tabState.tab : 'overview';
+  const [bookmarkedIds, setBookmarkedIds] = useState(() =>
+    readStoredBookmarks(),
+  );
+  const [tabState, setTabState] = useState({
+    bookId: propBook?.id,
+    tab: "overview",
+  }); // 'overview' | 'toc' | 'copies' | 'reviews'
+  const activeTab =
+    tabState.bookId === propBook?.id ? tabState.tab : "overview";
   const setActiveTab = (tab) => setTabState({ bookId: propBook?.id, tab });
 
-  const [copyState, setCopyState] = useState({ bookId: propBook?.id, copyId: 1 });
-  const selectedCopyId = copyState.bookId === propBook?.id ? copyState.copyId : 1;
-  const setSelectedCopyId = (copyId) => setCopyState({ bookId: propBook?.id, copyId });
-  const [toastMsg, setToastMsg] = useState('');
+  const [copyState, setCopyState] = useState({
+    bookId: propBook?.id,
+    copyId: 1,
+  });
+  const selectedCopyId =
+    copyState.bookId === propBook?.id ? copyState.copyId : 1;
+  const setSelectedCopyId = (copyId) =>
+    setCopyState({ bookId: propBook?.id, copyId });
+  const [toastMsg, setToastMsg] = useState("");
   const [showBackToTop, setShowBackToTop] = useState(false);
   const toastTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
@@ -90,17 +101,17 @@ export default function BookDetailPage({
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
+    if (typeof window === "undefined") return undefined;
     const handleScroll = () => {
       setShowBackToTop(window.scrollY > 280);
     };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }, [propBook?.id]);
 
@@ -126,7 +137,7 @@ export default function BookDetailPage({
       ? { ...propBook, ...fetchedBook.data }
       : propBook;
   const isBookmarked = Boolean(
-    book?.id && bookmarkedIds.some((id) => String(id) === String(book.id))
+    book?.id && bookmarkedIds.some((id) => String(id) === String(book.id)),
   );
   const availableQty = Math.max(0, Number(book?.availableQuantity) || 0);
   const isAvailable = availableQty > 0;
@@ -138,7 +149,7 @@ export default function BookDetailPage({
     }
     setToastMsg(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToastMsg(''), 2500);
+    toastTimerRef.current = setTimeout(() => setToastMsg(""), 2500);
   };
 
   if (!book) {
@@ -147,9 +158,12 @@ export default function BookDetailPage({
         <div className="w-16 h-16 rounded-3xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
           <BookOpen className="w-8 h-8" />
         </div>
-        <h2 className="text-lg font-bold text-slate-800">Không tìm thấy tài liệu này</h2>
+        <h2 className="text-lg font-bold text-slate-800">
+          Không tìm thấy tài liệu này
+        </h2>
         <p className="text-xs text-slate-500">
-          Giáo trình có thể đã được cập nhật hoặc không còn trong danh mục tra cứu thư viện.
+          Giáo trình có thể đã được cập nhật hoặc không còn trong danh mục tra
+          cứu thư viện.
         </p>
         <button
           type="button"
@@ -165,7 +179,7 @@ export default function BookDetailPage({
 
   // Sao chép mã tài liệu
   const handleCopyCode = () => {
-    const codeToCopy = book.code || 'UTH-BOOK';
+    const codeToCopy = book.code || "UTH-BOOK";
     navigator.clipboard?.writeText(codeToCopy).catch(() => {});
     setCopiedCode(true);
     showToast(`Đã sao chép mã tài liệu: ${codeToCopy}`);
@@ -177,19 +191,22 @@ export default function BookDetailPage({
   const handleShare = async () => {
     const shareData = {
       title: book.title,
-      text: `Giáo trình "${book.title}" (${book.code || 'UTH'}) - Thư viện Đại học UTH`,
-      url: typeof window !== 'undefined' ? window.location.href : '',
+      text: `Giáo trình "${book.title}" (${book.code || "UTH"}) - Thư viện Đại học UTH`,
+      url: typeof window !== "undefined" ? window.location.href : "",
     };
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function"
+    ) {
       try {
         await navigator.share(shareData);
         return;
       } catch (err) {
-        if (err?.name === 'AbortError') return;
+        if (err?.name === "AbortError") return;
       }
     }
     navigator.clipboard?.writeText(shareData.url).catch(() => {});
-    showToast('Đã sao chép liên kết tài liệu vào bộ nhớ tạm!');
+    showToast("Đã sao chép liên kết tài liệu vào bộ nhớ tạm!");
   };
 
   // Lưu sách quan tâm vào localStorage
@@ -204,13 +221,17 @@ export default function BookDetailPage({
     } catch {
       // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
     }
-    showToast(nextState ? 'Đã lưu vào danh mục sách quan tâm!' : 'Đã bỏ lưu tài liệu.');
+    showToast(
+      nextState ? "Đã lưu vào danh mục sách quan tâm!" : "Đã bỏ lưu tài liệu.",
+    );
   };
 
   // Thêm vào giỏ mượn hoặc hủy chọn nếu đã ở trong giỏ
   const handleAdd = () => {
     if (isAlreadyBorrowed) {
-      showToast('Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể thêm vào giỏ!');
+      showToast(
+        "Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể thêm vào giỏ!",
+      );
       return;
     }
     if (isInCart && onRemoveFromCart) {
@@ -218,12 +239,16 @@ export default function BookDetailPage({
       return;
     }
     if (!isAvailable && !isInCart) {
-      showToast('Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.');
+      showToast("Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.");
       return;
     }
-    if (!isInCart && activeLoansCount > 0 && activeLoansCount + cartCount >= 20) {
+    if (
+      !isInCart &&
+      activeLoansCount > 0 &&
+      activeLoansCount + cartCount >= 20
+    ) {
       showToast(
-        `Lưu ý hạn mức 20 cuốn (BR01): bạn đang giữ ${activeLoansCount} cuốn và giỏ hiện có ${cartCount} cuốn.`
+        `Lưu ý hạn mức 20 cuốn (BR01): bạn đang giữ ${activeLoansCount} cuốn và giỏ hiện có ${cartCount} cuốn.`,
       );
     }
     if (onAddToCart) {
@@ -234,11 +259,13 @@ export default function BookDetailPage({
   // Đặt mượn ngay (thêm giỏ và mở giỏ)
   const handleBorrowNow = () => {
     if (isAlreadyBorrowed) {
-      showToast('Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể mượn thêm!');
+      showToast(
+        "Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này — không thể mượn thêm!",
+      );
       return;
     }
     if (!isAvailable && !isInCart) {
-      showToast('Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.');
+      showToast("Tài liệu này hiện đã tạm hết bản sao tại các cơ sở UTH.");
       return;
     }
     if (!isInCart && onAddToCart) {
@@ -251,25 +278,26 @@ export default function BookDetailPage({
 
   // Tồn kho từng cơ sở UTH đồng bộ qua campusStock.js (tránh lệch số khi chia dư)
   const campusStock = {
-    CS1: getBookCampusQty(book, 'CS1'),
-    CS2: getBookCampusQty(book, 'CS2'),
-    CS3: getBookCampusQty(book, 'CS3'),
+    CS1: getBookCampusQty(book, "CS1"),
+    CS2: getBookCampusQty(book, "CS2"),
+    CS3: getBookCampusQty(book, "CS3"),
   };
-  const rawShelf = String(book.shelfLocation || book.location || 'A1').trim();
+  const rawShelf = String(book.shelfLocation || book.location || "A1").trim();
   const shelfLabel = /^(kệ|khu)/i.test(rawShelf) ? rawShelf : `Kệ ${rawShelf}`;
-  const callPrefix = book.code ? book.code.substring(0, 8) : 'UTH';
-  const physicalCopies = ['CS1', 'CS2', 'CS3'].map((code, idx) => {
+  const callPrefix = book.code ? book.code.substring(0, 8) : "UTH";
+  const physicalCopies = ["CS1", "CS2", "CS3"].map((code, idx) => {
     const info = getCampusInfo(code);
     const qty = Number(campusStock[code]) || 0;
     return {
       id: idx + 1,
       campusCode: code,
-      barcode: `${book.code || 'UTH'}-${code}`,
+      barcode: `${book.code || "UTH"}-${code}`,
       campus: info.fullName,
       location: `${shelfLabel} · ${info.shortName}`,
       qty,
-      status: qty > 0 ? 'AVAILABLE' : 'BORROWED',
-      statusText: qty > 0 ? `Còn ${qty} cuốn sẵn sàng` : 'Tạm hết tại cơ sở này',
+      status: qty > 0 ? "AVAILABLE" : "BORROWED",
+      statusText:
+        qty > 0 ? `Còn ${qty} cuốn sẵn sàng` : "Tạm hết tại cơ sở này",
       callNumber: `${callPrefix} · ${code}`,
       allowBorrow: qty > 0,
     };
@@ -278,53 +306,53 @@ export default function BookDetailPage({
   // Dữ liệu mẫu mục lục bài giảng giáo trình
   const tableOfContents = [
     {
-      chapter: 'Chương 1',
-      title: 'Tổng quan và cơ sở lý thuyết nhập môn',
-      pages: 'Trang 1 - 45',
+      chapter: "Chương 1",
+      title: "Tổng quan và cơ sở lý thuyết nhập môn",
+      pages: "Trang 1 - 45",
       topics: [
-        'Giới thiệu lịch sử phát triển và chuẩn đầu ra môn học',
-        'Các định nghĩa cốt lõi và phạm vi ứng dụng trong kỹ thuật',
-        'Môi trường thiết lập và công cụ thực hành chuyên ngành UTH',
+        "Giới thiệu lịch sử phát triển và chuẩn đầu ra môn học",
+        "Các định nghĩa cốt lõi và phạm vi ứng dụng trong kỹ thuật",
+        "Môi trường thiết lập và công cụ thực hành chuyên ngành UTH",
       ],
     },
     {
-      chapter: 'Chương 2',
-      title: 'Cấu trúc nền tảng và phương pháp phân tích',
-      pages: 'Trang 46 - 118',
+      chapter: "Chương 2",
+      title: "Cấu trúc nền tảng và phương pháp phân tích",
+      pages: "Trang 46 - 118",
       topics: [
-        'Mô hình hóa bài toán kỹ thuật thực tế trong doanh nghiệp',
-        'Các nguyên lý thiết kế và tiêu chuẩn kỹ thuật Việt Nam / Quốc tế',
-        'Phương pháp đo lường, phân loại và đánh giá sai số',
+        "Mô hình hóa bài toán kỹ thuật thực tế trong doanh nghiệp",
+        "Các nguyên lý thiết kế và tiêu chuẩn kỹ thuật Việt Nam / Quốc tế",
+        "Phương pháp đo lường, phân loại và đánh giá sai số",
       ],
     },
     {
-      chapter: 'Chương 3',
-      title: 'Thuật toán xử lý và quy trình tối ưu hóa',
-      pages: 'Trang 119 - 210',
+      chapter: "Chương 3",
+      title: "Thuật toán xử lý và quy trình tối ưu hóa",
+      pages: "Trang 119 - 210",
       topics: [
-        'Quy trình triển khai từng bước có hướng dẫn chi tiết bài tập mẫu',
-        'Các thuật toán trọng tâm phục vụ kỳ thi kết thúc học phần',
-        'Tối ưu hóa tài nguyên và phân tích độ phức tạp thời gian/không gian',
+        "Quy trình triển khai từng bước có hướng dẫn chi tiết bài tập mẫu",
+        "Các thuật toán trọng tâm phục vụ kỳ thi kết thúc học phần",
+        "Tối ưu hóa tài nguyên và phân tích độ phức tạp thời gian/không gian",
       ],
     },
     {
-      chapter: 'Chương 4',
-      title: 'Case study ứng dụng thực tế & Đồ án môn học',
-      pages: 'Trang 211 - 285',
+      chapter: "Chương 4",
+      title: "Case study ứng dụng thực tế & Đồ án môn học",
+      pages: "Trang 211 - 285",
       topics: [
-        'Nghiên cứu dự án giao thông vận tải và công nghệ thông tin thực tế',
-        'Phân tích sự cố thường gặp và bài học kinh nghiệm',
-        'Đề bài tập lớn (Project) mẫu kèm barem hướng dẫn chấm điểm',
+        "Nghiên cứu dự án giao thông vận tải và công nghệ thông tin thực tế",
+        "Phân tích sự cố thường gặp và bài học kinh nghiệm",
+        "Đề bài tập lớn (Project) mẫu kèm barem hướng dẫn chấm điểm",
       ],
     },
     {
-      chapter: 'Phụ lục',
-      title: 'Tài liệu tra cứu, bảng thông số & 5 đề thi mẫu',
-      pages: 'Trang 286 - 320',
+      chapter: "Phụ lục",
+      title: "Tài liệu tra cứu, bảng thông số & 5 đề thi mẫu",
+      pages: "Trang 286 - 320",
       topics: [
-        'Bảng mã tra cứu nhanh và công thức tổng hợp',
-        'Bộ 5 đề thi kết thúc học phần các năm trước kèm lời giải gợi ý',
-        'Thuật ngữ song ngữ Anh - Việt chuyên ngành',
+        "Bảng mã tra cứu nhanh và công thức tổng hợp",
+        "Bộ 5 đề thi kết thúc học phần các năm trước kèm lời giải gợi ý",
+        "Thuật ngữ song ngữ Anh - Việt chuyên ngành",
       ],
     },
   ];
@@ -333,45 +361,49 @@ export default function BookDetailPage({
   const studentReviews = [
     {
       id: 1,
-      studentName: 'Trần Minh Quân',
-      studentClass: 'Kỹ thuật Phần mềm K21 · UTH',
+      studentName: "Trần Minh Quân",
+      studentClass: "Kỹ thuật Phần mềm K21 · UTH",
       rating: 5,
-      date: '02/03/2026',
+      date: "02/03/2026",
       content:
-        'Giáo trình viết rất rõ ràng, ví dụ bám sát nội dung thi kết thúc môn của thầy cô bộ môn. Đề xuất các bạn nên mượn cuốn này ngay từ đầu kỳ!',
+        "Giáo trình viết rất rõ ràng, ví dụ bám sát nội dung thi kết thúc môn của thầy cô bộ môn. Đề xuất các bạn nên mượn cuốn này ngay từ đầu kỳ!",
       helpfulCount: 24,
     },
     {
       id: 2,
-      studentName: 'Lê Thảo My',
-      studentClass: 'Kinh tế Vận tải K22 · UTH',
+      studentName: "Lê Thảo My",
+      studentClass: "Kinh tế Vận tải K22 · UTH",
       rating: 5,
-      date: '28/02/2026',
+      date: "28/02/2026",
       content:
-        'Sách in đẹp, giấy dày dặn, hình vẽ sơ đồ rất trực quan. Các case study ở Chương 4 giải quyết đúng bài tập lớn nhóm mình đang làm.',
+        "Sách in đẹp, giấy dày dặn, hình vẽ sơ đồ rất trực quan. Các case study ở Chương 4 giải quyết đúng bài tập lớn nhóm mình đang làm.",
       helpfulCount: 16,
     },
     {
       id: 3,
-      studentName: 'Nguyễn Văn Đạt',
-      studentClass: 'Logistics & Chuỗi cung ứng K20 · UTH',
+      studentName: "Nguyễn Văn Đạt",
+      studentClass: "Logistics & Chuỗi cung ứng K20 · UTH",
       rating: 4,
-      date: '15/02/2026',
+      date: "15/02/2026",
       content:
-        'Kiến thức chuẩn xác. Phần bài tập có lời giải chi tiết giúp tự học hiệu quả. Thư viện có nhiều bản sao nên đặt mượn rất nhanh.',
+        "Kiến thức chuẩn xác. Phần bài tập có lời giải chi tiết giúp tự học hiệu quả. Thư viện có nhiều bản sao nên đặt mượn rất nhanh.",
       helpfulCount: 9,
     },
   ];
 
   // Lọc sách liên quan cùng chuyên ngành
   const relatedBooks = allBooks
-    .filter((b) => String(b.id) !== String(book.id) && (b.category === book.category || !book.category))
+    .filter(
+      (b) =>
+        String(b.id) !== String(book.id) &&
+        (b.category === book.category || !book.category),
+    )
     .slice(0, 4);
 
   const handleSafeRelatedAddToCart = (relBook) => {
     if (!relBook) return;
     if (Number(relBook.availableQuantity ?? 0) <= 0) {
-      showToast('Sách hiện tạm hết bản khả dụng tại tất cả cơ sở.');
+      showToast("Sách hiện tạm hết bản khả dụng tại tất cả cơ sở.");
       return;
     }
     onAddToCart?.(relBook);
@@ -422,8 +454,8 @@ export default function BookDetailPage({
             onClick={handleToggleBookmark}
             className={`p-2 rounded-xl transition-colors cursor-pointer ${
               isBookmarked
-                ? 'bg-amber-400 text-slate-950 font-bold'
-                : 'bg-white/10 text-white hover:bg-white/20'
+                ? "bg-amber-400 text-slate-950 font-bold"
+                : "bg-white/10 text-white hover:bg-white/20"
             }`}
             title="Lưu sách quan tâm"
             aria-label="Lưu sách quan tâm"
@@ -472,7 +504,7 @@ export default function BookDetailPage({
 
             {/* Bìa sách 3D vật lý */}
             <div
-              style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
+              style={{ backgroundColor: book.coverTheme?.bg || "#00666B" }}
               className="w-36 h-52 sm:w-44 sm:h-64 rounded-r-xl rounded-l-sm text-white p-3 flex flex-col justify-between shadow-2xl relative transition-transform hover:scale-105"
             >
               {/* Gáy sách dập nổi */}
@@ -484,7 +516,7 @@ export default function BookDetailPage({
                   UTH LIBRARY
                 </span>
                 <span className="text-[8px] font-mono opacity-80 block uppercase">
-                  {book.coverTheme?.series || 'TỦ SÁCH CHÍNH QUY'}
+                  {book.coverTheme?.series || "TỦ SÁCH CHÍNH QUY"}
                 </span>
               </div>
 
@@ -496,7 +528,7 @@ export default function BookDetailPage({
 
               <div className="pl-3 flex items-center justify-between text-[8px] font-mono opacity-90 border-t border-white/20 pt-1.5">
                 <span className="truncate max-w-[80px]">{book.author}</span>
-                <span>{book.publishYear || '2024'}</span>
+                <span>{book.publishYear || "2024"}</span>
               </div>
             </div>
           </div>
@@ -506,10 +538,10 @@ export default function BookDetailPage({
             {/* Chips thể loại và chuyên ngành */}
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#00666B] text-white shadow-sm">
-                {book.documentType || book.type || 'Giáo trình chính quy'}
+                {book.documentType || book.type || "Giáo trình chính quy"}
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#00666B] border border-teal-200">
-                {book.category || 'CHUYÊN NGÀNH'}
+                {book.category || "CHUYÊN NGÀNH"}
               </span>
               {book.isNew && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 flex items-center gap-1">
@@ -531,11 +563,17 @@ export default function BookDetailPage({
                 <strong className="text-slate-800">{book.author}</strong>
               </p>
               <p>
-                <span className="text-slate-400 font-medium">Nhà xuất bản: </span>
-                <strong className="text-slate-800">{book.publisher || 'Đại học GTVT TP.HCM'}</strong>
+                <span className="text-slate-400 font-medium">
+                  Nhà xuất bản:{" "}
+                </span>
+                <strong className="text-slate-800">
+                  {book.publisher || "Đại học GTVT TP.HCM"}
+                </strong>
                 <span className="mx-1.5 text-slate-300">·</span>
                 <span className="text-slate-400 font-medium">Năm: </span>
-                <strong className="text-slate-800">{book.publishYear || '2024'}</strong>
+                <strong className="text-slate-800">
+                  {book.publishYear || "2024"}
+                </strong>
               </p>
             </div>
 
@@ -546,16 +584,21 @@ export default function BookDetailPage({
                   <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
                 </div>
                 <strong className="font-bold text-slate-800 font-mono">
-                  {book.rating || '4.9'}
+                  {book.rating || "4.9"}
                 </strong>
                 <span className="text-slate-400 text-[11px]">
-                  ({Number(book.borrowCount || 0).toLocaleString('vi-VN')} lượt mượn · {studentReviews.length} nhận xét)
+                  ({Number(book.borrowCount || 0).toLocaleString("vi-VN")} lượt
+                  mượn · {studentReviews.length} nhận xét)
                 </span>
               </div>
 
               <div className="flex items-center gap-1 bg-slate-100 px-2.5 py-1 rounded-lg">
-                <span className="text-[10px] text-slate-400 font-mono">MÃ:</span>
-                <span className="text-xs font-mono font-bold text-slate-800">{book.code}</span>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  MÃ:
+                </span>
+                <span className="text-xs font-mono font-bold text-slate-800">
+                  {book.code}
+                </span>
                 <button
                   type="button"
                   onClick={handleCopyCode}
@@ -586,57 +629,80 @@ export default function BookDetailPage({
             </span>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-bold">
-                {book.documentType || book.type || 'Giáo trình chính'}
+                {book.documentType || book.type || "Giáo trình chính"}
               </span>
               <div
                 className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
                   isAvailable
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-rose-50 text-rose-700 border-rose-200"
                 }`}
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    isAvailable ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                    isAvailable ? "bg-emerald-500 animate-pulse" : "bg-rose-500"
                   }`}
                 />
-                <span>{isAvailable ? 'Sẵn sàng trên kệ' : 'Tạm hết bản sao'}</span>
+                <span>
+                  {isAvailable ? "Sẵn sàng trên kệ" : "Tạm hết bản sao"}
+                </span>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-              <span className="text-[10px] text-slate-400 block font-medium">Số lượng còn lại:</span>
+              <span className="text-[10px] text-slate-400 block font-medium">
+                Số lượng còn lại:
+              </span>
               <strong className="text-sm font-black text-slate-900 font-mono">
-                {book.availableQuantity || 0} / {book.totalQuantity ?? book.quantity ?? 0} cuốn
+                {book.availableQuantity || 0} /{" "}
+                {book.totalQuantity ?? book.quantity ?? 0} cuốn
               </strong>
             </div>
             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-              <span className="text-[10px] text-slate-400 block font-medium">Hạn mức mượn BR01:</span>
-              <strong className="text-sm font-black text-[#00666B] font-mono">20 cuốn / SV</strong>
+              <span className="text-[10px] text-slate-400 block font-medium">
+                Hạn mức mượn BR01:
+              </span>
+              <strong className="text-sm font-black text-[#00666B] font-mono">
+                20 cuốn / SV
+              </strong>
             </div>
           </div>
 
           {/* Tồn kho 3 cơ sở UTH đồng bộ BookCard */}
           <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
             {[
-              { code: 'CS1', name: 'Bình Thạnh', qty: Number(campusStock.CS1) || 0 },
-              { code: 'CS2', name: 'Thủ Đức', qty: Number(campusStock.CS2) || 0 },
-              { code: 'CS3', name: 'Quận 12', qty: Number(campusStock.CS3) || 0 },
+              {
+                code: "CS1",
+                name: "Bình Thạnh",
+                qty: Number(campusStock.CS1) || 0,
+              },
+              {
+                code: "CS2",
+                name: "Thủ Đức",
+                qty: Number(campusStock.CS2) || 0,
+              },
+              {
+                code: "CS3",
+                name: "Quận 12",
+                qty: Number(campusStock.CS3) || 0,
+              },
             ].map((c) => (
               <div
                 key={c.code}
                 className={`py-1.5 px-2 rounded-xl border font-mono ${
                   c.qty > 0
-                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                    : 'bg-slate-50 border-slate-200/80 text-slate-400'
+                    ? "bg-emerald-50/80 border-emerald-200 text-emerald-900"
+                    : "bg-slate-50 border-slate-200/80 text-slate-400"
                 }`}
               >
                 <span className="block text-[9px] font-sans font-bold uppercase tracking-wider">
                   {c.code} · {c.name}
                 </span>
-                <strong className="text-xs font-black tabular-nums">{c.qty} cuốn</strong>
+                <strong className="text-xs font-black tabular-nums">
+                  {c.qty} cuốn
+                </strong>
               </div>
             ))}
           </div>
@@ -648,8 +714,8 @@ export default function BookDetailPage({
               <span className="text-teal-800 font-medium">
                 {book.location ||
                   (book.shelfLocation
-                    ? `Khu Chuyên Ngành · ${shelfLabel} · ${getCampusInfo(book.campusCode || book.campus || 'CS1').shortName}`
-                    : 'Khu Chuyên Ngành · Kệ A1 · Cơ sở 1 UTH')}
+                    ? `Khu Chuyên Ngành · ${shelfLabel} · ${getCampusInfo(book.campusCode || book.campus || "CS1").shortName}`
+                    : "Khu Chuyên Ngành · Kệ A1 · Cơ sở 1 UTH")}
               </span>
             </div>
           </div>
@@ -668,7 +734,9 @@ export default function BookDetailPage({
                 <Clock className="w-3.5 h-3.5" />
                 <span>Thời hạn (BR02)</span>
               </div>
-              <strong className="block text-slate-900 font-black">45 ngày</strong>
+              <strong className="block text-slate-900 font-black">
+                45 ngày
+              </strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
                 Áp dụng cho mọi giáo trình chính quy.
               </span>
@@ -679,7 +747,9 @@ export default function BookDetailPage({
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
                 <span>Gia hạn (BR03)</span>
               </div>
-              <strong className="block text-slate-900 font-black">+45 ngày (tối đa 2 lần)</strong>
+              <strong className="block text-slate-900 font-black">
+                +45 ngày (tối đa 1 lần)
+              </strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
                 Gia hạn trực tuyến hoặc tại quầy trước khi quá hạn.
               </span>
@@ -690,7 +760,9 @@ export default function BookDetailPage({
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Pick & Go UTH</span>
               </div>
-              <strong className="block text-slate-900 font-black">&lt; 30 giây</strong>
+              <strong className="block text-slate-900 font-black">
+                &lt; 30 giây
+              </strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
                 Nhận sách nhanh tại quầy với mã QR.
               </span>
@@ -701,7 +773,9 @@ export default function BookDetailPage({
                 <Calendar className="w-3.5 h-3.5 text-rose-500" />
                 <span>Phí trễ (BR04)</span>
               </div>
-              <strong className="block text-rose-600 font-black">5.000đ/ngày</strong>
+              <strong className="block text-rose-600 font-black">
+                5.000đ/ngày
+              </strong>
               <span className="text-[10px] text-slate-500 block leading-tight">
                 Tính trên mỗi cuốn sách quá hạn.
               </span>
@@ -715,44 +789,44 @@ export default function BookDetailPage({
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar bg-slate-200/70 p-1 rounded-2xl text-xs">
             <button
               type="button"
-              onClick={() => setActiveTab('overview')}
+              onClick={() => setActiveTab("overview")}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
-                activeTab === 'overview'
-                  ? 'bg-white text-[#00666B] shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                activeTab === "overview"
+                  ? "bg-white text-[#00666B] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Tổng quan
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('toc')}
+              onClick={() => setActiveTab("toc")}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
-                activeTab === 'toc'
-                  ? 'bg-white text-[#00666B] shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                activeTab === "toc"
+                  ? "bg-white text-[#00666B] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Mục lục ({tableOfContents.length})
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('copies')}
+              onClick={() => setActiveTab("copies")}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
-                activeTab === 'copies'
-                  ? 'bg-white text-[#00666B] shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                activeTab === "copies"
+                  ? "bg-white text-[#00666B] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Bản sao ({physicalCopies.length})
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('reviews')}
+              onClick={() => setActiveTab("reviews")}
               className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
-                activeTab === 'reviews'
-                  ? 'bg-white text-[#00666B] shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                activeTab === "reviews"
+                  ? "bg-white text-[#00666B] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Đánh giá ({studentReviews.length})
@@ -760,7 +834,7 @@ export default function BookDetailPage({
           </div>
 
           {/* TAB 1: TỔNG QUAN & THÔNG SỐ */}
-          {activeTab === 'overview' && (
+          {activeTab === "overview" && (
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-4 text-xs">
               <div className="space-y-1.5">
                 <h4 className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
@@ -769,23 +843,27 @@ export default function BookDetailPage({
                 </h4>
                 <p className="text-slate-600 leading-relaxed font-normal">
                   {book.description ||
-                    'Giáo trình cung cấp nền tảng kiến thức học thuật chuyên sâu, bám sát khung chương trình đào tạo của Trường Đại học Giao thông Vận tải TP.HCM. Tài liệu phục vụ hiệu quả cho việc tự học, chuẩn bị bài thi và triển khai đồ án học phần.'}
+                    "Giáo trình cung cấp nền tảng kiến thức học thuật chuyên sâu, bám sát khung chương trình đào tạo của Trường Đại học Giao thông Vận tải TP.HCM. Tài liệu phục vụ hiệu quả cho việc tự học, chuẩn bị bài thi và triển khai đồ án học phần."}
                 </p>
               </div>
 
               <div className="pt-3 border-t border-slate-100">
-                <h4 className="font-bold text-slate-900 mb-2">Thông số kỹ thuật tài liệu:</h4>
+                <h4 className="font-bold text-slate-900 mb-2">
+                  Thông số kỹ thuật tài liệu:
+                </h4>
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div className="bg-slate-50 p-2 rounded-lg">
-                    <span className="text-slate-400 block">Hình thức tài liệu:</span>
+                    <span className="text-slate-400 block">
+                      Hình thức tài liệu:
+                    </span>
                     <strong className="text-[#00666B]">
-                      {book.documentType || book.type || 'Giáo trình chính'}
+                      {book.documentType || book.type || "Giáo trình chính"}
                     </strong>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg">
                     <span className="text-slate-400 block">Chuyên ngành:</span>
                     <strong className="text-slate-800 line-clamp-1">
-                      {book.category || 'Giáo trình UTH'}
+                      {book.category || "Giáo trình UTH"}
                     </strong>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg">
@@ -796,18 +874,25 @@ export default function BookDetailPage({
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg">
                     <span className="text-slate-400 block">Ngôn ngữ:</span>
-                    <strong className="text-slate-800">{book.language || 'Tiếng Việt'}</strong>
+                    <strong className="text-slate-800">
+                      {book.language || "Tiếng Việt"}
+                    </strong>
                   </div>
                   {(book.format || book.dimensions) && (
                     <div className="bg-slate-50 p-2 rounded-lg">
                       <span className="text-slate-400 block">Khổ sách:</span>
-                      <strong className="text-slate-800">{book.format || book.dimensions}</strong>
+                      <strong className="text-slate-800">
+                        {book.format || book.dimensions}
+                      </strong>
                     </div>
                   )}
                   <div className="bg-slate-50 p-2 rounded-lg">
-                    <span className="text-slate-400 block">Lượt mượn tích lũy:</span>
+                    <span className="text-slate-400 block">
+                      Lượt mượn tích lũy:
+                    </span>
                     <strong className="text-slate-800 font-mono">
-                      {Number(book.borrowCount ?? 0).toLocaleString('vi-VN')} lượt
+                      {Number(book.borrowCount ?? 0).toLocaleString("vi-VN")}{" "}
+                      lượt
                     </strong>
                   </div>
                 </div>
@@ -816,7 +901,7 @@ export default function BookDetailPage({
           )}
 
           {/* TAB 2: MỤC LỤC BÀI GIẢNG */}
-          {activeTab === 'toc' && (
+          {activeTab === "toc" && (
             <div className="space-y-2 text-xs">
               {tableOfContents.map((item, idx) => (
                 <div
@@ -827,9 +912,13 @@ export default function BookDetailPage({
                     <span className="font-bold text-[11px] bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
                       {item.chapter}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono">{item.pages}</span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {item.pages}
+                    </span>
                   </div>
-                  <h5 className="font-bold text-slate-900 text-xs">{item.title}</h5>
+                  <h5 className="font-bold text-slate-900 text-xs">
+                    {item.title}
+                  </h5>
                   <ul className="list-disc list-inside text-[11px] text-slate-600 space-y-0.5 pt-1">
                     {item.topics.map((t, tidx) => (
                       <li key={tidx} className="leading-snug">
@@ -843,135 +932,152 @@ export default function BookDetailPage({
           )}
 
           {/* TAB 3: DANH SÁCH BẢN SAO & SƠ ĐỒ KỆ SÁCH TRỰC QUAN (SHELF MAP) */}
-          {activeTab === 'copies' && (() => {
-            const BASE_SHELF_BAYS = [
-              { code: 'A1', label: 'CNTT' },
-              { code: 'A2', label: 'Điện - ĐT' },
-              { code: 'A3', label: 'Cơ khí' },
-              { code: 'B1', label: 'Logistics' },
-              { code: 'B2', label: 'KT Vận tải' },
-              { code: 'B3', label: 'Hàng hải' },
-              { code: 'C1', label: 'Công trình' },
-              { code: 'C2', label: 'KT Xây dựng' },
-              { code: 'C3', label: 'Môi trường' },
-              { code: 'D1', label: 'KH Cơ bản' },
-              { code: 'D2', label: 'Ngoại ngữ' },
-              { code: 'D3', label: 'Chính trị' },
-            ];
-            const selectedCopy =
-              physicalCopies.find((c) => c.id === selectedCopyId) || physicalCopies[0];
-            const rawShelfText = `${selectedCopy?.location || ''} ${book.shelfLocation || ''}`;
-            const bayMatch =
-              rawShelfText.match(/\b([A-D][1-3])\b/i) ||
-              rawShelfText.match(/Kệ\s+([A-Z]\d+)/i);
-            const activeBayCode = bayMatch ? bayMatch[1].toUpperCase() : 'A1';
-            const shelfBays = BASE_SHELF_BAYS.some((b) => b.code === activeBayCode)
-              ? BASE_SHELF_BAYS
-              : [...BASE_SHELF_BAYS, { code: activeBayCode, label: 'Kệ bổ sung' }];
+          {activeTab === "copies" &&
+            (() => {
+              const BASE_SHELF_BAYS = [
+                { code: "A1", label: "CNTT" },
+                { code: "A2", label: "Điện - ĐT" },
+                { code: "A3", label: "Cơ khí" },
+                { code: "B1", label: "Logistics" },
+                { code: "B2", label: "KT Vận tải" },
+                { code: "B3", label: "Hàng hải" },
+                { code: "C1", label: "Công trình" },
+                { code: "C2", label: "KT Xây dựng" },
+                { code: "C3", label: "Môi trường" },
+                { code: "D1", label: "KH Cơ bản" },
+                { code: "D2", label: "Ngoại ngữ" },
+                { code: "D3", label: "Chính trị" },
+              ];
+              const selectedCopy =
+                physicalCopies.find((c) => c.id === selectedCopyId) ||
+                physicalCopies[0];
+              const rawShelfText = `${selectedCopy?.location || ""} ${book.shelfLocation || ""}`;
+              const bayMatch =
+                rawShelfText.match(/\b([A-D][1-3])\b/i) ||
+                rawShelfText.match(/Kệ\s+([A-Z]\d+)/i);
+              const activeBayCode = bayMatch ? bayMatch[1].toUpperCase() : "A1";
+              const shelfBays = BASE_SHELF_BAYS.some(
+                (b) => b.code === activeBayCode,
+              )
+                ? BASE_SHELF_BAYS
+                : [
+                    ...BASE_SHELF_BAYS,
+                    { code: activeBayCode, label: "Kệ bổ sung" },
+                  ];
 
-            return (
-              <div className="space-y-3 text-xs">
-                {/* Sơ đồ kệ sách trực quan (Shelf Map) */}
-                <div className="bg-white rounded-2xl p-3.5 border border-teal-200/80 shadow-sm space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
-                      <MapPin className="w-3.5 h-3.5 text-[#00666B]" />
-                      <span>Sơ đồ kệ sách trực quan (Shelf Map)</span>
+              return (
+                <div className="space-y-3 text-xs">
+                  {/* Sơ đồ kệ sách trực quan (Shelf Map) */}
+                  <div className="bg-white rounded-2xl p-3.5 border border-teal-200/80 shadow-sm space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                        <MapPin className="w-3.5 h-3.5 text-[#00666B]" />
+                        <span>Sơ đồ kệ sách trực quan (Shelf Map)</span>
+                      </div>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200">
+                        Kệ {activeBayCode}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 text-[#00666B] border border-teal-200">
-                      Kệ {activeBayCode}
-                    </span>
-                  </div>
 
-                  <p className="text-[11px] text-slate-600 leading-snug">
-                    Định vị bản sao <strong className="font-mono text-slate-900">{selectedCopy?.barcode}</strong>:{' '}
-                    <span className="text-[#00666B] font-semibold">{selectedCopy?.location}</span>
-                  </p>
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      Định vị bản sao{" "}
+                      <strong className="font-mono text-slate-900">
+                        {selectedCopy?.barcode}
+                      </strong>
+                      :{" "}
+                      <span className="text-[#00666B] font-semibold">
+                        {selectedCopy?.location}
+                      </span>
+                    </p>
 
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200/80">
-                    {shelfBays.map((bay) => {
-                      const isLit = bay.code === activeBayCode;
-                      return (
-                        <div
-                          key={bay.code}
-                          className={`rounded-lg px-1 py-2 border text-center transition-all ${
-                            isLit
-                              ? 'bg-[#00666B] text-white border-[#004e53] shadow-sm ring-2 ring-teal-300/60'
-                              : 'bg-white text-slate-500 border-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-center gap-1 font-mono font-black text-[11px]">
-                            {isLit && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
-                            )}
-                            <span>{bay.code}</span>
-                          </div>
-                          <span
-                            className={`text-[9px] block truncate mt-0.5 ${
-                              isLit ? 'text-teal-100 font-semibold' : 'text-slate-400'
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200/80">
+                      {shelfBays.map((bay) => {
+                        const isLit = bay.code === activeBayCode;
+                        return (
+                          <div
+                            key={bay.code}
+                            className={`rounded-lg px-1 py-2 border text-center transition-all ${
+                              isLit
+                                ? "bg-[#00666B] text-white border-[#004e53] shadow-sm ring-2 ring-teal-300/60"
+                                : "bg-white text-slate-500 border-slate-200"
                             }`}
                           >
-                            {bay.label}
-                          </span>
-                        </div>
-                      );
-                    })}
+                            <div className="flex items-center justify-center gap-1 font-mono font-black text-[11px]">
+                              {isLit && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
+                              )}
+                              <span>{bay.code}</span>
+                            </div>
+                            <span
+                              className={`text-[9px] block truncate mt-0.5 ${
+                                isLit
+                                  ? "text-teal-100 font-semibold"
+                                  : "text-slate-400"
+                              }`}
+                            >
+                              {bay.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                      <span>🚪 Lối vào · Quầy Thủ thư Pick &amp; Go</span>
+                      <span>Chạm thẻ dưới để đổi vị trí kệ</span>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
-                    <span>🚪 Lối vào · Quầy Thủ thư Pick &amp; Go</span>
-                    <span>Chạm thẻ dưới để đổi vị trí kệ</span>
-                  </div>
-                </div>
-
-                {/* Danh sách bản sao */}
-                {physicalCopies.map((copy) => {
-                  const isSelected = selectedCopy?.id === copy.id;
-                  return (
-                    <button
-                      type="button"
-                      key={copy.id}
-                      onClick={() => setSelectedCopyId(copy.id)}
-                      className={`w-full text-left bg-white rounded-2xl p-3.5 border shadow-sm flex items-start justify-between gap-2 transition-all cursor-pointer ${
-                        isSelected
-                          ? 'border-[#00666B] ring-2 ring-[#00666B]/15'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold text-slate-900 text-xs">
-                            {copy.barcode}
-                          </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
-                            {copy.callNumber}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-bold text-[#00666B]">{copy.campus}</p>
-                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-slate-400" />
-                          <span>{copy.location}</span>
-                        </p>
-                      </div>
-
-                      <span
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 ${
-                          copy.status === 'AVAILABLE'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                  {/* Danh sách bản sao */}
+                  {physicalCopies.map((copy) => {
+                    const isSelected = selectedCopy?.id === copy.id;
+                    return (
+                      <button
+                        type="button"
+                        key={copy.id}
+                        onClick={() => setSelectedCopyId(copy.id)}
+                        className={`w-full text-left bg-white rounded-2xl p-3.5 border shadow-sm flex items-start justify-between gap-2 transition-all cursor-pointer ${
+                          isSelected
+                            ? "border-[#00666B] ring-2 ring-[#00666B]/15"
+                            : "border-slate-200 hover:border-slate-300"
                         }`}
                       >
-                        {copy.statusText}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })()}
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-slate-900 text-xs">
+                              {copy.barcode}
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
+                              {copy.callNumber}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-bold text-[#00666B]">
+                            {copy.campus}
+                          </p>
+                          <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-slate-400" />
+                            <span>{copy.location}</span>
+                          </p>
+                        </div>
+
+                        <span
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 ${
+                            copy.status === "AVAILABLE"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : "bg-rose-50 text-rose-700 border border-rose-200"
+                          }`}
+                        >
+                          {copy.statusText}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
           {/* TAB 4: ĐÁNH GIÁ CỦA SINH VIÊN */}
-          {activeTab === 'reviews' && (
+          {activeTab === "reviews" && (
             <div className="space-y-2.5 text-xs">
               {studentReviews.map((rev) => (
                 <div
@@ -980,17 +1086,28 @@ export default function BookDetailPage({
                 >
                   <div className="flex items-center justify-between">
                     <div>
-                      <strong className="block font-bold text-slate-900">{rev.studentName}</strong>
-                      <span className="text-[10px] text-slate-400">{rev.studentClass}</span>
+                      <strong className="block font-bold text-slate-900">
+                        {rev.studentName}
+                      </strong>
+                      <span className="text-[10px] text-slate-400">
+                        {rev.studentClass}
+                      </span>
                     </div>
                     <div className="flex items-center gap-0.5 text-amber-400">
                       {[...Array(rev.rating)].map((_, i) => (
-                        <Star key={i} className="w-3 h-3 fill-amber-400 text-amber-400" />
+                        <Star
+                          key={i}
+                          className="w-3 h-3 fill-amber-400 text-amber-400"
+                        />
                       ))}
                     </div>
                   </div>
-                  <p className="text-slate-700 text-xs leading-relaxed font-normal">{rev.content}</p>
-                  <span className="text-[10px] text-slate-400 block pt-1">{rev.date}</span>
+                  <p className="text-slate-700 text-xs leading-relaxed font-normal">
+                    {rev.content}
+                  </p>
+                  <span className="text-[10px] text-slate-400 block pt-1">
+                    {rev.date}
+                  </span>
                 </div>
               ))}
             </div>
@@ -1007,16 +1124,20 @@ export default function BookDetailPage({
 
             <div className="grid grid-cols-2 gap-3 items-stretch">
               {relatedBooks.map((relBook) => {
-                const isSelected = cartItems.some((item) => String(item.id) === String(relBook.id));
+                const isSelected = cartItems.some(
+                  (item) => String(item.id) === String(relBook.id),
+                );
                 const isRelBorrowed = borrowedBookIds.some(
-                  (id) => String(id) === String(relBook.id)
+                  (id) => String(id) === String(relBook.id),
                 );
                 return (
                   <div key={relBook.id} className="relative h-full">
                     <BookCard
                       book={relBook}
                       onAddToCart={handleSafeRelatedAddToCart}
-                      onViewDetail={(item) => onSelectBook && onSelectBook(item || relBook)}
+                      onViewDetail={(item) =>
+                        onSelectBook && onSelectBook(item || relBook)
+                      }
                       isInCart={isSelected}
                       isAlreadyBorrowed={isRelBorrowed}
                       viewMode="grid"
@@ -1044,7 +1165,7 @@ export default function BookDetailPage({
       {showBackToTop && !hideFloatingActions && (
         <button
           type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           className="fixed bottom-20 right-4 z-30 w-10 h-10 rounded-full bg-[#00666b]/95 hover:bg-[#005155] text-white shadow-lg border border-white/30 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
           aria-label="Lên đầu trang"
           title="Lên đầu trang"
@@ -1058,7 +1179,7 @@ export default function BookDetailPage({
         role="region"
         aria-label="Thanh thao tác mượn sách dính đáy"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-2xl p-3 sm:px-6 select-none"
-        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
         <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
           {/* Cột trái: Tình trạng & Phí mượn */}
@@ -1066,11 +1187,11 @@ export default function BookDetailPage({
             <div className="flex items-center gap-1.5">
               <span
                 className={`w-2 h-2 rounded-full ${
-                  isAvailable ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                  isAvailable ? "bg-emerald-500 animate-pulse" : "bg-rose-500"
                 }`}
               />
               <span className="text-xs font-black text-slate-900 truncate font-mono">
-                {isAvailable ? `Còn ${availableQty} cuốn` : 'Tạm hết bản sao'}
+                {isAvailable ? `Còn ${availableQty} cuốn` : "Tạm hết bản sao"}
               </span>
             </div>
             <span className="text-[10px] font-semibold text-teal-700 block mt-0.5">
@@ -1087,14 +1208,14 @@ export default function BookDetailPage({
               onClick={handleAdd}
               className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm ${
                 isAlreadyBorrowed
-                  ? 'bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed'
+                  ? "bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed"
                   : !isAvailable && !isInCart
-                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                  : isInCart
-                  ? onRemoveFromCart
-                    ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer'
-                    : 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
-                  : 'bg-[#00666b] text-white hover:bg-[#005458] active:scale-95 cursor-pointer'
+                    ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                    : isInCart
+                      ? onRemoveFromCart
+                        ? "bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer"
+                        : "bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                      : "bg-[#00666b] text-white hover:bg-[#005458] active:scale-95 cursor-pointer"
               }`}
             >
               {isAlreadyBorrowed ? (
@@ -1131,11 +1252,11 @@ export default function BookDetailPage({
               onClick={handleBorrowNow}
               className={`px-3.5 py-2.5 rounded-xl font-black text-xs transition-all shadow-sm whitespace-nowrap ${
                 isAlreadyBorrowed || (!isAvailable && !isInCart)
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                  : 'bg-amber-400 hover:bg-amber-500 text-slate-950 active:scale-95 cursor-pointer'
+                  ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                  : "bg-amber-400 hover:bg-amber-500 text-slate-950 active:scale-95 cursor-pointer"
               }`}
             >
-              {isAlreadyBorrowed ? 'Đang giữ' : 'Mượn ngay'}
+              {isAlreadyBorrowed ? "Đang giữ" : "Mượn ngay"}
             </button>
           </div>
         </div>
