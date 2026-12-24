@@ -322,6 +322,7 @@ export function mapLoanFromApi(raw) {
     shelfLocation: normalizeShelfCode(raw.shelfLocation),
     callNumber: raw.callNumber || code,
     coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
+    copyCode: raw.copyCode || null,
     copyBarcode: raw.copyCode || raw.copyBarcode || `UTH-BC-${id}`,
     librarian: raw.librarian || 'Thủ thư trực quầy UTH',
     canRenew:

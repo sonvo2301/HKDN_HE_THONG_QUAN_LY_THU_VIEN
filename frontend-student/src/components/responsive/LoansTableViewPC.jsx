@@ -303,6 +303,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     const categoryByBookId = new Map();
     const shelfByDetailId = new Map();
     const shelfByBookId = new Map();
+    const copyCodeByDetailId = new Map();
     const stripCopySuffix = (val) =>
       val ? String(val).trim().replace(/-BC\d+$/i, '') : '';
     const normalizeShelfCode = (val) => {
@@ -320,6 +321,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           const cleanCode = stripCopySuffix(d?.book?.documentCode || d?.book?.code);
           const cleanCategory = d?.book?.category ? String(d.book.category).trim() : '';
           const cleanShelf = normalizeShelfCode(d?.book?.shelfLocation);
+          const cleanCopyCode = d?.copyCode ? String(d.copyCode).trim() : '';
           if (cleanCode) {
             if (d?.id != null) docCodeByDetailId.set(String(d.id), cleanCode);
             if (d?.book?.id != null) docCodeByBookId.set(String(d.book.id), cleanCode);
@@ -331,6 +333,9 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           if (cleanShelf) {
             if (d?.id != null) shelfByDetailId.set(String(d.id), cleanShelf);
             if (d?.book?.id != null) shelfByBookId.set(String(d.book.id), cleanShelf);
+          }
+          if (cleanCopyCode && d?.id != null) {
+            copyCodeByDetailId.set(String(d.id), cleanCopyCode);
           }
         });
       });
@@ -358,6 +363,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
               shelfByDetailId.get(String(loan.borrowDetailId ?? loan.id)) ||
               shelfByBookId.get(String(loan.bookId)) ||
               '—';
+            const resolvedCopyCode =
+              loan.copyCode || copyCodeByDetailId.get(String(loan.borrowDetailId ?? loan.id)) || null;
             const isFallbackCallNo =
               !loan.callNumber || /^UTH\s+UTH-BK-\d+$/i.test(loan.callNumber) || /^UTH-BK-\d+$/i.test(loan.callNumber);
             const finalCode = resolvedCode || loan.code;
@@ -366,6 +373,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
               code: finalCode,
               category: resolvedCategory,
               shelfLocation: resolvedShelf,
+              copyCode: resolvedCopyCode,
               callNumber: isFallbackCallNo ? finalCode : loan.callNumber,
             };
           })
@@ -438,7 +446,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
   // Modal Chi tiết tài liệu mượn (Dedicated Borrowed Document Detail View)
   const [selectedDetailLoan, setSelectedDetailLoan] = useState(null);
-  const [copiedBarcode, setCopiedBarcode] = useState(false);
+  const [copiedField, setCopiedField] = useState('');
 
   useEffect(() => {
     if (!selectedDetailLoan) return;
@@ -1255,12 +1263,12 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     setSelectedBookIds([]);
   };
 
-  // Sao chép mã tài liệu
-  const handleCopyBarcode = (docCode) => {
-    navigator.clipboard?.writeText(docCode);
-    setCopiedBarcode(true);
-    if (onShowToast) onShowToast(`Đã sao chép mã tài liệu: ${docCode}`);
-    setTimeout(() => setCopiedBarcode(false), 2000);
+  // Sao chép mã tài liệu hoặc mã bản sao
+  const handleCopyCode = (value, field = 'doc', label = 'mã tài liệu') => {
+    navigator.clipboard?.writeText(value);
+    setCopiedField(field);
+    if (onShowToast) onShowToast(`Đã sao chép ${label}: ${value}`);
+    setTimeout(() => setCopiedField(''), 2000);
   };
 
   return (
@@ -2295,7 +2303,24 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       {/* ======================================================== */}
       {/* MODAL / DRAWER CHI TIẾT TÀI LIỆU MƯỢN TOÀN DIỆN */}
       {/* ======================================================== */}
-      {selectedDetailLoan && (
+      {selectedDetailLoan && (() => {
+        const detailOrderStatus =
+          ordersByCode[selectedDetailLoan.orderCode]?.status ||
+          selectedDetailLoan.orderStatus ||
+          'BORROWED';
+        const isDetailBorrowed = getOrderStage(detailOrderStatus) === 'BORROWED';
+        const detailBadgeText =
+          selectedDetailLoan.status === 'RETURNED'
+            ? 'Đã trả'
+            : selectedDetailLoan.status === 'LOST'
+            ? 'Báo mất'
+            : !isDetailBorrowed
+            ? ORDER_STATUS_UI[detailOrderStatus]?.label || 'Chờ nhận tại quầy'
+            : selectedDetailLoan.status === 'OVERDUE'
+            ? `Quá hạn ${selectedDetailLoan.overdueDays || Math.abs(selectedDetailLoan.daysLeft)} ngày`
+            : `Còn ${selectedDetailLoan.daysLeft} ngày`;
+
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
@@ -2304,24 +2329,21 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
 
           <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden z-10 border border-slate-100 flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
             {/* Header Chi Tiết Tài Liệu */}
-            <div className="bg-[#00666B] p-5 text-white flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center">
+            <div className="bg-[#00666B] p-5 text-white flex items-center justify-between shrink-0 gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center shrink-0">
                   <BookOpen className="w-5 h-5 text-teal-200" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-base font-bold">
                     Chi Tiết Hồ Sơ Tài Liệu Mượn
                   </h3>
-                  <p className="text-xs text-teal-100/90 font-mono">
-                    Mã tài liệu: <strong>{selectedDetailLoan.code}</strong> · Thuộc phiếu: {selectedDetailLoan.orderCode}
-                  </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <span
-                  className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                  className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${
                     selectedDetailLoan.status === 'OVERDUE'
                       ? 'bg-rose-500/20 text-rose-100 border-rose-300/40'
                       : selectedDetailLoan.status === 'WARNING'
@@ -2329,11 +2351,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                       : 'bg-emerald-500/20 text-emerald-100 border-emerald-300/40'
                   }`}
                 >
-                  {selectedDetailLoan.status === 'OVERDUE'
-                    ? `Quá hạn ${Math.abs(selectedDetailLoan.daysLeft)} ngày`
-                    : selectedDetailLoan.status === 'WARNING'
-                    ? `Sắp hết hạn (Còn ${selectedDetailLoan.daysLeft} ngày)`
-                    : `Đang mượn an toàn (Còn ${selectedDetailLoan.daysLeft} ngày)`}
+                  {detailBadgeText}
                 </span>
                 <button
                   type="button"
@@ -2363,16 +2381,14 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                 </div>
 
                 <div className="space-y-1.5 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-bold text-[#00666B] bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded">
-                      {selectedDetailLoan.category}
-                    </span>
-                  </div>
                   <h4 className="font-bold text-slate-900 text-base leading-snug">
                     {selectedDetailLoan.title}
                   </h4>
                   <p className="text-slate-600">
                     Tác giả: <strong className="text-slate-800">{selectedDetailLoan.author}</strong>
+                  </p>
+                  <p className="text-slate-500 text-[11px]">
+                    Nhóm tài liệu: <span className="text-slate-700">{selectedDetailLoan.category}</span>
                   </p>
                   <p className="text-slate-500 text-[11px]">
                     Nhà xuất bản: {selectedDetailLoan.publisher} · Năm XB: {selectedDetailLoan.publishYear}
@@ -2381,11 +2397,11 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                   <div className="pt-1 flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => handleCopyBarcode(selectedDetailLoan.code)}
+                      onClick={() => handleCopyCode(selectedDetailLoan.code, 'doc', 'mã tài liệu')}
                       className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 rounded-md font-mono text-[11px] text-slate-700 transition-colors cursor-pointer"
                       title="Sao chép mã tài liệu"
                     >
-                      {copiedBarcode ? (
+                      {copiedField === 'doc' ? (
                         <>
                           <Check className="w-3 h-3 text-emerald-600" />
                           <span className="text-emerald-700 font-bold">Đã chép</span>
@@ -2397,10 +2413,26 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                         </>
                       )}
                     </button>
-                    <span className="text-slate-400">·</span>
-                    <span className="font-mono text-slate-600 text-[11px]">
-                      Call No: {selectedDetailLoan.callNumber}
-                    </span>
+                    {isDetailBorrowed && selectedDetailLoan.copyCode && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCode(selectedDetailLoan.copyCode, 'copy', 'mã bản sao')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50/70 border border-teal-200 hover:bg-teal-100/70 rounded-md font-mono text-[11px] text-[#00666B] transition-colors cursor-pointer"
+                        title="Sao chép mã bản sao"
+                      >
+                        {copiedField === 'copy' ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            <span className="text-emerald-700 font-bold">Đã chép</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3 text-[#00666B]/70" />
+                            <span>Mã bản sao: {selectedDetailLoan.copyCode}</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2674,7 +2706,8 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ======================================================== */}
       {/* MODAL ĐẶT LỊCH HẸN TRẢ SÁCH (BR06) - Đã tách component riêng */}
