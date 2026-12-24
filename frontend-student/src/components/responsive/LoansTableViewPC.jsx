@@ -1891,7 +1891,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                                 <span className="text-[5px] text-center font-mono opacity-80">2026</span>
                               </div>
                               <div className="min-w-0 flex-1 space-y-1">
-                                <span className="text-[10px] font-bold text-[#00666B] uppercase block">{loan.category}</span>
                                 <h3
                                   onClick={() => setSelectedDetailLoan(loan)}
                                   className="font-bold text-slate-900 text-sm leading-snug hover:text-[#00666B] cursor-pointer"
@@ -1901,6 +1900,9 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                                 <p className="text-[11px] text-slate-500">
                                   {loan.author}
                                   {loan.shelfLocation && loan.shelfLocation !== '—' ? ` · Kệ ${loan.shelfLocation}` : ''}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {loan.category}
                                 </p>
                               </div>
                             </div>
@@ -2051,18 +2053,9 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                                       <span className="text-[5px] text-center font-mono opacity-80">2026</span>
                                     </div>
                                     <div className="min-w-0">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="text-[10px] font-bold text-[#00666B] uppercase">
-                                          {loan.category}
-                                        </span>
-                                        <span className="text-[10px] text-slate-400">·</span>
-                                        <span className="text-[10px] text-slate-500 font-mono">
-                                          Mã tài liệu: {loan.code}
-                                        </span>
-                                      </div>
                                       <h3
                                         onClick={() => setSelectedDetailLoan(loan)}
-                                        className="font-bold text-slate-900 text-xs sm:text-sm leading-snug hover:text-[#00666B] cursor-pointer transition-colors mt-0.5"
+                                        className="font-bold text-slate-900 text-xs sm:text-sm leading-snug hover:text-[#00666B] cursor-pointer transition-colors"
                                       >
                                         {loan.title}
                                       </h3>
@@ -2074,6 +2067,13 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                                           </>
                                         )}
                                       </p>
+                                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-slate-500">
+                                        <span>{loan.category}</span>
+                                        <span className="text-slate-300">·</span>
+                                        <span className="font-mono">
+                                          Mã tài liệu: {loan.code}
+                                        </span>
+                                      </div>
                                     </div>
                                   </div>
                                 </td>
