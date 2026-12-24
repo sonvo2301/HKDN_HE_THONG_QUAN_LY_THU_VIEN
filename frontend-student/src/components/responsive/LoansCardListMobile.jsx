@@ -2179,13 +2179,17 @@ export default function LoansCardListMobile({
         const detailPendingTicket = pendingReturnTicketByDetailId.get(
           Number(selectedDetailLoan.borrowDetailId ?? selectedDetailLoan.id)
         );
+        const detailRemainingRenewals = Math.max(
+          0,
+          MAX_RENEWALS_ALLOWED - (Number(selectedDetailLoan.renewCount) || 0)
+        );
         const detailCanRenew =
           !detailCompleted &&
           detailOrderBorrowed &&
           !detailPendingTicket &&
           !stats.hasBlockingOverdue &&
           !detailIsOverdue &&
-          selectedDetailLoan.renewCount < MAX_RENEWALS_ALLOWED;
+          detailRemainingRenewals > 0;
         const detailCanSchedule =
           !detailCompleted && detailOrderBorrowed && !detailPendingTicket;
 
@@ -2346,26 +2350,7 @@ export default function LoansCardListMobile({
               )}
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-slate-50 grid grid-cols-2 sm:flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedDetailLoan(null)}
-                className="py-2.5 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold cursor-pointer"
-              >
-                Đóng
-              </button>
-              {/* Nút QR nhận sách của từng cuốn cụ thể */}
-              <button
-                type="button"
-                onClick={() => {
-                  handleOpenSinglePickupQr(selectedDetailLoan);
-                  setSelectedDetailLoan(null);
-                }}
-                className="py-2.5 px-3 rounded-xl border border-[#00666b] text-[#00666b] bg-teal-50 hover:bg-teal-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <QrCode className="w-3.5 h-3.5 shrink-0" />
-                <span>QR nhận sách</span>
-              </button>
+            <div className="p-4 border-t border-slate-100 bg-slate-50 grid grid-cols-2 gap-2.5">
               {detailIsOverdue ? (
                 <button
                   type="button"
@@ -2374,9 +2359,10 @@ export default function LoansCardListMobile({
                     setSelectedDetailLoan(null);
                     openOverdueFineQrModal([id]);
                   }}
-                  className="py-2.5 px-3 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                  className="py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer transition-colors"
                 >
-                  Đóng phạt QR
+                  <QrCode className="w-3.5 h-3.5 shrink-0" />
+                  <span>Đóng phạt</span>
                 </button>
               ) : (
                 <button
@@ -2388,55 +2374,55 @@ export default function LoansCardListMobile({
                   }}
                   disabled={!detailCanRenew}
                   title={
-                    detailPendingTicket
+                    detailReturned
+                      ? 'Tài liệu đã được trả thành công'
+                      : detailPendingTicket
                       ? `Sách đang nằm trong phiếu hẹn trả ${detailPendingTicket.code} — vui lòng hủy phiếu trước khi gia hạn`
+                      : detailRemainingRenewals <= 0
+                      ? `Đã hết lượt gia hạn (tối đa ${MAX_RENEWALS_ALLOWED} lần)`
                       : undefined
                   }
-                  className={`py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     detailCanRenew
-                      ? 'bg-[#00666b] hover:bg-[#005458] text-white cursor-pointer'
-                      : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                      ? 'bg-[#00666b] hover:bg-[#005458] text-white shadow-sm cursor-pointer'
+                      : 'bg-slate-200/80 text-slate-400 opacity-60 cursor-not-allowed'
                   }`}
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {detailReturned
-                      ? 'Đã hoàn trả'
-                      : detailLost
-                      ? 'Đã báo mất'
-                      : detailPendingTicket
-                      ? 'Đang hẹn trả'
-                      : !detailOrderBorrowed
-                      ? 'Chờ nhận sách'
-                      : stats.hasBlockingOverdue
-                      ? 'Khóa quá hạn'
-                      : selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
-                      ? 'Đã hết lượt'
-                      : 'Gia hạn (+45 ngày)'}
-                  </span>
+                  <span>Gia hạn (còn {detailRemainingRenewals} lượt)</span>
                 </button>
               )}
-              {!detailCompleted && (
-                <button
-                  type="button"
-                  disabled={!detailCanSchedule}
-                  onClick={() => {
-                    const targetId = selectedDetailLoan.id;
-                    setSelectedDetailLoan(null);
-                    handleOpenScheduleModal([targetId]);
-                  }}
-                  className="py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white disabled:bg-slate-200 disabled:text-slate-400 cursor-pointer disabled:cursor-not-allowed"
-                >
+              <button
+                type="button"
+                disabled={!detailCanSchedule}
+                onClick={() => {
+                  const targetId = selectedDetailLoan.id;
+                  setSelectedDetailLoan(null);
+                  handleOpenScheduleModal([targetId]);
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  detailCanSchedule
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer'
+                    : 'bg-slate-200/80 text-slate-400 opacity-60 cursor-not-allowed'
+                }`}
+              >
+                {detailReturned ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
                   <Calendar className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {detailPendingTicket
-                      ? 'Đang hẹn trả'
-                      : !detailOrderBorrowed
-                      ? 'Chờ nhận sách'
-                      : 'Hẹn trả'}
-                  </span>
-                </button>
-              )}
+                )}
+                <span>
+                  {detailReturned
+                    ? 'Đã trả sách'
+                    : detailLost
+                    ? 'Đã báo mất'
+                    : detailPendingTicket
+                    ? 'Đang hẹn trả'
+                    : !detailOrderBorrowed
+                    ? 'Chờ nhận sách'
+                    : 'Hẹn trả'}
+                </span>
+              </button>
             </div>
           </div>
         </div>

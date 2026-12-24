@@ -2666,6 +2666,34 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           selectedDetailLoan.orderStatus ||
           'BORROWED';
         const isDetailBorrowed = getOrderStage(detailOrderStatus) === 'BORROWED';
+        const detailReturned = selectedDetailLoan.status === 'RETURNED';
+        const detailLost = selectedDetailLoan.status === 'LOST';
+        const detailCompleted = detailReturned || detailLost;
+        const detailInGrace =
+          (selectedDetailLoan.status === 'GRACE_24H' || selectedDetailLoan.overdueGraceActive) &&
+          (!selectedDetailLoan.overdueGraceUntilTs || selectedDetailLoan.overdueGraceUntilTs > nowTick);
+        const detailIsOverdue =
+          !detailCompleted &&
+          isDetailBorrowed &&
+          !detailInGrace &&
+          (selectedDetailLoan.status === 'OVERDUE' ||
+            (selectedDetailLoan.overdueGraceUntilTs > 0 && selectedDetailLoan.overdueGraceUntilTs <= nowTick));
+        const detailRemainingRenewals = Math.max(
+          0,
+          MAX_RENEWALS_ALLOWED - (Number(selectedDetailLoan.renewCount) || 0)
+        );
+        const detailPendingTicket = pendingReturnTicketByDetailId.get(
+          Number(selectedDetailLoan.borrowDetailId ?? selectedDetailLoan.id)
+        );
+        const detailRenewDisabled =
+          detailCompleted ||
+          !isDetailBorrowed ||
+          Boolean(detailPendingTicket) ||
+          detailRemainingRenewals <= 0 ||
+          detailIsOverdue ||
+          stats.hasBlockingOverdue;
+        const canScheduleDetail =
+          !detailCompleted && returnableLoans.some((l) => l.id === selectedDetailLoan.id);
         const detailBadgeText =
           selectedDetailLoan.status === 'RETURNED'
             ? 'Đã trả'
@@ -3020,8 +3048,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
               </span>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                {selectedDetailLoan.status === "OVERDUE" &&
-                !selectedDetailLoan.overdueGraceActive ? (
+                {detailIsOverdue ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -3033,108 +3060,80 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                     }}
                     className="flex-1 sm:flex-initial px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 text-xs cursor-pointer"
                   >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>Đóng phạt QR</span>
+                    <QrCode className="w-3.5 h-3.5 shrink-0" />
+                    <span>Đóng phạt</span>
                   </button>
                 ) : (
-                  (() => {
-                    const detailPendingTicket =
-                      pendingReturnTicketByDetailId.get(
-                        Number(
-                          selectedDetailLoan.borrowDetailId ??
-                            selectedDetailLoan.id,
-                        ),
-                      );
-                    const detailRenewDisabled =
-                      selectedDetailLoan.status === "RETURNED" ||
-                      selectedDetailLoan.status === "LOST" ||
-                      Boolean(detailPendingTicket) ||
-                      selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED ||
-                      (selectedDetailLoan.status === "OVERDUE" &&
-                        !selectedDetailLoan.overdueGraceActive);
-                    return (
-                      <button
-                        type="button"
-                        disabled={detailRenewDisabled}
-                        onClick={() => {
-                          setSelectedDetailLoan(null);
-                          setIsRenewModalOpen(true);
-                        }}
-                        className={`flex-1 sm:flex-initial px-4 py-2 font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 text-xs ${
-                          detailRenewDisabled
-                            ? "bg-slate-100 text-slate-400 cursor-not-allowed"
-                            : "bg-[#00666B] hover:bg-[#005458] text-white shadow-xs cursor-pointer"
-                        }`}
-                        title={
-                          selectedDetailLoan.status === "RETURNED"
-                            ? "Tài liệu đã được trả thành công"
-                            : detailPendingTicket
-                              ? `Sách đang nằm trong phiếu hẹn trả ${detailPendingTicket.code} — vui lòng hủy phiếu trước khi gia hạn`
-                              : selectedDetailLoan.renewCount >=
-                                  MAX_RENEWALS_ALLOWED
-                                ? "Đã hết lượt gia hạn (tối đa 1 lần)"
-                                : "Mở chọn hình thức gia hạn (+45 ngày)"
-                        }
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>
-                          {selectedDetailLoan.renewCount >= MAX_RENEWALS_ALLOWED
-                            ? "Đã hết lượt"
-                            : "Gia hạn (+45 ngày)"}
-                        </span>
-                      </button>
-                    );
-                  })()
+                  <button
+                    type="button"
+                    disabled={detailRenewDisabled}
+                    onClick={() => {
+                      setSelectedDetailLoan(null);
+                      setIsRenewModalOpen(true);
+                    }}
+                    className={`flex-1 sm:flex-initial px-4 py-2 font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 text-xs ${
+                      detailRenewDisabled
+                        ? "bg-slate-200/80 text-slate-400 opacity-60 cursor-not-allowed"
+                        : "bg-[#00666B] hover:bg-[#005458] text-white shadow-xs cursor-pointer"
+                    }`}
+                    title={
+                      detailReturned
+                        ? "Tài liệu đã được trả thành công"
+                        : detailPendingTicket
+                          ? `Sách đang nằm trong phiếu hẹn trả ${detailPendingTicket.code} — vui lòng hủy phiếu trước khi gia hạn`
+                          : detailRemainingRenewals <= 0
+                            ? `Đã hết lượt gia hạn (tối đa ${MAX_RENEWALS_ALLOWED} lần)`
+                            : "Mở chọn hình thức gia hạn (+45 ngày)"
+                    }
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Gia hạn (còn {detailRemainingRenewals} lượt)</span>
+                  </button>
                 )}
-
-                {(() => {
-                  const detailPendingTicket = pendingReturnTicketByDetailId.get(
-                    Number(
-                      selectedDetailLoan.borrowDetailId ??
-                        selectedDetailLoan.id,
-                    ),
-                  );
-                  const canScheduleDetail = returnableLoans.some(
-                    (l) => l.id === selectedDetailLoan.id,
-                  );
-                  return (
-                    <button
-                      type="button"
-                      disabled={!canScheduleDetail}
-                      onClick={() => {
-                        const targetLoan = selectedDetailLoan;
-                        setSelectedBookIds([targetLoan.id]);
-                        setAppointmentDate(
-                          computeDefaultReturnDate([targetLoan]),
-                        );
-                        setSelectedDetailLoan(null);
-                        setIsScheduleModalOpen(true);
-                      }}
-                      className="flex-1 sm:flex-initial px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 text-xs cursor-pointer"
-                      title={
-                        detailPendingTicket
-                          ? `Cuốn sách đang nằm trong phiếu hẹn trả ${detailPendingTicket.code}`
-                          : canScheduleDetail
-                            ? "Đặt lịch hẹn trả cuốn sách này"
-                            : "Chỉ có thể hẹn trả sau khi đã nhận sách tại quầy (đang mượn)"
-                      }
-                    >
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>
-                        {detailPendingTicket
-                          ? `Đang hẹn trả (${detailPendingTicket.code})`
-                          : "Hẹn lịch trả sách"}
-                      </span>
-                    </button>
-                  );
-                })()}
 
                 <button
                   type="button"
-                  onClick={() => setSelectedDetailLoan(null)}
-                  className="px-3.5 py-2 border border-slate-300 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors text-xs cursor-pointer"
+                  disabled={!canScheduleDetail}
+                  onClick={() => {
+                    const targetLoan = selectedDetailLoan;
+                    setSelectedBookIds([targetLoan.id]);
+                    setAppointmentDate(
+                      computeDefaultReturnDate([targetLoan]),
+                    );
+                    setSelectedDetailLoan(null);
+                    setIsScheduleModalOpen(true);
+                  }}
+                  className={`flex-1 sm:flex-initial px-4 py-2 font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 text-xs ${
+                    canScheduleDetail
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer"
+                      : "bg-slate-200/80 text-slate-400 opacity-60 cursor-not-allowed"
+                  }`}
+                  title={
+                    detailReturned
+                      ? "Tài liệu đã được trả thành công"
+                      : detailPendingTicket
+                        ? `Cuốn sách đang nằm trong phiếu hẹn trả ${detailPendingTicket.code}`
+                        : canScheduleDetail
+                          ? "Đặt lịch hẹn trả cuốn sách này"
+                          : "Chỉ có thể hẹn trả sau khi đã nhận sách tại quầy (đang mượn)"
+                  }
                 >
-                  Đóng
+                  {detailReturned ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {detailReturned
+                      ? "Đã trả sách"
+                      : detailLost
+                        ? "Đã báo mất"
+                        : detailPendingTicket
+                          ? `Đang hẹn trả (${detailPendingTicket.code})`
+                          : !isDetailBorrowed
+                            ? "Chờ nhận sách"
+                            : "Hẹn trả"}
+                  </span>
                 </button>
               </div>
             </div>
