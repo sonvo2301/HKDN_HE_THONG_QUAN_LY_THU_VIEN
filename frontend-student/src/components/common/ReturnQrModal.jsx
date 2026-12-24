@@ -257,7 +257,6 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
 
           <div>
             <p className="text-sm font-bold text-slate-900">{current.campus}</p>
-            <p className="text-xs text-slate-500 font-mono mt-0.5">{currentCode}</p>
           </div>
 
           <button
@@ -352,14 +351,8 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
                   renderQrSvg(currentCode, ui.themeColor)
                 )}
               </div>
-              <div className="mt-2">
-                <span className="inline-block bg-white px-2.5 py-0.5 text-[10px] font-mono font-bold tracking-wider text-slate-800 border border-slate-200 rounded">
-                  {currentCode}
-                </span>
-              </div>
-
               {/* Hàng thao tác dưới mã QR: Phóng to + Copy mã */}
-              <div className="flex items-center justify-center gap-2 mt-2.5">
+              <div className="flex items-center justify-center gap-2 mt-3">
                 <button
                   type="button"
                   onClick={handleCopyCode}
@@ -463,45 +456,42 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
                         : 'Phí phạt phiếu trả & nợ tài khoản (có thể thu gộp tại quầy)'}
                     </span>
                   </div>
-                  {returnData.ticketLateFee === 0 && returnData.accountFineAmount > 0 && (
-                    <p className="text-[11px] text-amber-900 leading-snug">
-                      Các sách trong phiếu trả đều đúng hạn. Thủ thư có thể tích chọn đóng gộp các sách quá hạn còn lại trên tài khoản tại quầy:
-                    </p>
-                  )}
-                  <div className="space-y-1 text-[11px]">
-                    <div className="flex items-center justify-between text-slate-700">
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 text-slate-700">
                       <span>Phí trễ hạn phiếu này:</span>
-                      <strong className="text-slate-900">
+                      <span className="text-xs font-bold tabular-nums whitespace-nowrap shrink-0 text-slate-900">
                         {returnData.ticketLateFee.toLocaleString('vi-VN')} đ
-                      </strong>
+                      </span>
                     </div>
                     {returnData.accountFineAmount > 0 && (
-                      <div className="flex items-center justify-between text-amber-800">
+                      <div className="flex items-center justify-between gap-2 text-amber-800">
                         <span>Sách quá hạn còn lại trên tài khoản:</span>
-                        <strong>{returnData.accountFineAmount.toLocaleString('vi-VN')} đ</strong>
+                        <span className="text-xs font-bold tabular-nums whitespace-nowrap shrink-0 text-amber-900">
+                          {returnData.accountFineAmount.toLocaleString('vi-VN')} đ
+                        </span>
                       </div>
                     )}
                     {returnData.accountFineItems.length > 0 && (
-                      <ul className="pl-3 pt-1 space-y-0.5 text-[10.5px] text-amber-900 border-t border-rose-200/70">
+                      <ul className="pl-3 pt-1.5 space-y-1 text-[11px] text-amber-900 border-t border-rose-200/70">
                         {returnData.accountFineItems.map((fi, idx) => (
                           <li key={idx} className="flex items-center justify-between gap-2">
                             <span className="truncate">
                               • {fi.label || fi.bookTitle || fi.note}
                             </span>
-                            <span className="font-semibold shrink-0">
+                            <span className="text-xs font-bold tabular-nums whitespace-nowrap shrink-0 text-amber-900">
                               {Number(fi.amount || 0).toLocaleString('vi-VN')} đ
                             </span>
                           </li>
                         ))}
                       </ul>
                     )}
-                    <div className="flex items-center justify-between pt-1.5 border-t border-rose-200 font-bold text-rose-800">
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-rose-200 font-bold text-rose-800">
                       <span>
                         {returnData.ticketLateFee === 0 && returnData.accountFineAmount > 0
                           ? 'Tổng nợ quá hạn còn lại:'
                           : 'Tổng dự kiến (nếu đóng gộp toàn bộ):'}
                       </span>
-                      <span className="text-sm text-rose-700">
+                      <span className="text-xs font-bold tabular-nums whitespace-nowrap shrink-0 text-rose-700">
                         {returnData.totalPayableAmount.toLocaleString('vi-VN')} đ
                       </span>
                     </div>
