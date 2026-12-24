@@ -23,25 +23,40 @@ export default function RecommendationControls({
 }) {
   if (isAuthenticated && userMajor) {
     return (
-      <div className={`flex items-center flex-wrap gap-2 py-0.5 ${compact ? 'w-full' : ''}`}>
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-2 gap-1.5 w-full py-0.5'
+            : 'flex items-center flex-wrap gap-2 py-0.5'
+        }
+      >
         {/* Tab duy nhất cho chuyên ngành hiện tại của sinh viên */}
         <button
           type="button"
           onClick={() => onSelectTopic('')}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            compact ? 'min-w-0 w-full justify-center px-2.5 py-1.5' : 'px-3.5 py-1.5'
+          } ${
             !selectedTopic
               ? 'bg-[#00666B] text-white shadow-xs'
               : 'bg-white text-slate-700 hover:text-slate-900 border border-slate-200 hover:bg-slate-50'
           }`}
+          title={`Ngành của bạn: ${userMajor}`}
         >
           <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-          <span>Ngành của bạn: {userMajor}</span>
+          <span className="truncate">Ngành của bạn: {userMajor}</span>
         </button>
 
         {/* Nút chọn chủ đề khác để khám phá thêm */}
-        <div className="relative inline-flex items-center">
+        <div
+          className={
+            compact
+              ? 'relative flex items-center min-w-0 w-full'
+              : 'relative inline-flex items-center'
+          }
+        >
           <Compass
-            className={`w-3.5 h-3.5 absolute left-3 pointer-events-none ${
+            className={`w-3.5 h-3.5 absolute ${compact ? 'left-2.5' : 'left-3'} pointer-events-none ${
               selectedTopic ? 'text-[#00666B]' : 'text-slate-500'
             }`}
           />
@@ -49,7 +64,9 @@ export default function RecommendationControls({
             aria-label="Chọn chủ đề khác"
             value={selectedTopic}
             onChange={(e) => onSelectTopic(e.target.value)}
-            className={`pl-8 pr-7 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00666B]/25 ${
+            className={`${
+              compact ? 'w-full min-w-0 truncate pl-7 pr-6 py-1.5' : 'pl-8 pr-7 py-1.5'
+            } rounded-lg text-xs font-semibold transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00666B]/25 ${
               selectedTopic
                 ? 'bg-[#e6f4f4] text-[#005559] border border-[#00666B]/40'
                 : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'

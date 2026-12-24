@@ -2,13 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
   Eye,
   Filter,
   GraduationCap,
   LayoutGrid,
   List,
-  MapPin,
   Mic,
   MicOff,
   Plus,
@@ -30,7 +33,6 @@ import {
   removeVietnameseAccents,
 } from '../services/aiSearchService';
 import {
-  UTH_CAMPUSES,
   getBookCampusQty,
   getCampusInfo,
 } from '../utils/campusStock';
@@ -496,10 +498,10 @@ export default function BookListPage({
     return sortBooks(matched, sortBy);
   }, [books, selectedCategory, selectedType, selectedCampus, onlyAvailable, searchQuery, sortBy]);
 
-  // Phân trang tải thêm (Load More) theo lô 12 cuốn giúp cuộn mượt trên điện thoại
+  // Phân trang số (Pagination) theo lô 12 cuốn giống bản PC
   const filterSignature = `${searchQuery}|${selectedCategory}|${onlyAvailable}|${selectedType}|${selectedCampus}|${sortBy}`;
-  const [pagination, setPagination] = useState({ sig: '', count: PAGE_SIZE });
-  const visibleCount = pagination.sig === filterSignature ? pagination.count : PAGE_SIZE;
+  const [pagination, setPagination] = useState({ sig: '', page: 1 });
+  const currentPage = pagination.sig === filterSignature ? pagination.page : 1;
 
   // Đồng bộ truy vấn động trên toàn bộ kho 2.000 đầu sách từ Backend Spring Boot
   useEffect(() => {
@@ -511,7 +513,7 @@ export default function BookListPage({
       selectedCampus === 'ALL' &&
       !onlyAvailable &&
       sortBy === 'default' &&
-      visibleCount === PAGE_SIZE;
+      currentPage === 1;
     // Tránh gọi trùng API khi MobileApp đang tải lô sách khởi tạo cho cấu hình mặc định
     if (isLoadingBooks && isDefaultQuery && retryTick === 0) {
       return undefined;
@@ -541,8 +543,8 @@ export default function BookListPage({
           onlyAvailable,
           sortBy: apiSort.sortBy,
           sortDir: apiSort.sortDir,
-          page: 0,
-          size: Math.max(PAGE_SIZE, visibleCount),
+          page: Math.max(0, currentPage - 1),
+          size: PAGE_SIZE,
         })
         .then((res) => {
           if (cancelled) return;
@@ -553,7 +555,12 @@ export default function BookListPage({
             if (isDefaultQuery && list.length > 0) {
               setInternalBooks(list);
             }
-            setLiveQuery({ items: list, total: res.totalElements, sig: filterSignature });
+            setLiveQuery({
+              items: list,
+              total: res.totalElements,
+              sig: filterSignature,
+              page: currentPage,
+            });
             setIsFallbackSearch(false);
           } else {
             if (isDefaultQuery && list && list.length > 0) {
@@ -604,35 +611,53 @@ export default function BookListPage({
     selectedCampus,
     onlyAvailable,
     sortBy,
-    visibleCount,
+    currentPage,
     filterSignature,
     retryTick,
   ]);
 
-  const usingLiveServer = !propBooks && liveQuery !== null && liveQuery.sig === filterSignature;
+  const usingLiveServer =
+    !propBooks &&
+    liveQuery !== null &&
+    liveQuery.sig === filterSignature &&
+    liveQuery.page === currentPage;
   const keepPreviousLiveWhileFetching = !propBooks && isFetching && liveQuery !== null;
-  const displayedBooks = useMemo(() => {
-    if (usingLiveServer) {
-      return liveQuery.items;
-    }
-    if (keepPreviousLiveWhileFetching) {
-      return liveQuery.items;
-    }
-    return filteredBooks.slice(0, visibleCount);
-  }, [usingLiveServer, keepPreviousLiveWhileFetching, liveQuery, filteredBooks, visibleCount]);
   const totalResultsCount =
     usingLiveServer || keepPreviousLiveWhileFetching ? liveQuery.total : filteredBooks.length;
-  const remainingBooksCount = Math.max(0, totalResultsCount - displayedBooks.length);
+  const totalPages = Math.max(1, Math.ceil(totalResultsCount / PAGE_SIZE));
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const displayedBooks = useMemo(() => {
+    if (usingLiveServer || keepPreviousLiveWhileFetching) {
+      return liveQuery.items;
+    }
+    const startIdx = (safeCurrentPage - 1) * PAGE_SIZE;
+    return filteredBooks.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [usingLiveServer, keepPreviousLiveWhileFetching, liveQuery, filteredBooks, safeCurrentPage]);
 
-  const campusChips = [
-    { key: 'ALL', label: 'Tất cả cơ sở' },
-    ...(Array.isArray(filterStats?.campuses) && filterStats.campuses.length > 0
-      ? filterStats.campuses.filter((c) => c.key !== 'ALL')
-      : UTH_CAMPUSES.map((c) => ({
-          key: c.code,
-          label: `${c.code} · ${c.shortName}`,
-        }))),
-  ];
+  const handlePageChange = (nextPage) => {
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    if (clamped === safeCurrentPage) return;
+    setPagination({ sig: filterSignature, page: clamped });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const getPageNumbers = () => {
+    const pages = [];
+    if (totalPages <= 5) {
+      for (let i = 1; i <= totalPages; i += 1) pages.push(i);
+      return pages;
+    }
+    pages.push(1);
+    if (safeCurrentPage > 3) pages.push('...');
+    const start = Math.max(2, safeCurrentPage - 1);
+    const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+    for (let i = start; i <= end; i += 1) pages.push(i);
+    if (safeCurrentPage < totalPages - 2) pages.push('...');
+    pages.push(totalPages);
+    return pages;
+  };
 
   const handleSafeAddToCart = (book) => {
     if (!book) return;
@@ -867,185 +892,152 @@ export default function BookListPage({
         </div>
       )}
 
-      {/* 3. DẢI CHIP CHUYÊN NGÀNH CUỘN NGANG (Horizontal Category Chips) */}
-      <section aria-label="Lọc theo chuyên ngành đào tạo" className="space-y-1.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 text-xs">
-          {categories.map((cat) => {
-            const isSelected = selectedCategory === cat.id;
-            return (
-              <button
-                type="button"
-                key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3 py-1.5 rounded-full font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                  isSelected
-                    ? 'bg-[#00666b] text-white shadow-sm'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <span>{cat.label}</span>
-                {cat.count !== undefined && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                      isSelected ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {cat.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+      {/* 3. KHUNG TRẠNG THÁI BỘ LỌC DUY NHẤT (không trượt ngang) */}
+      <section
+        aria-label="Trạng thái bộ lọc đang áp dụng"
+        className="flex flex-wrap items-center gap-1.5 p-2.5 bg-teal-50/70 rounded-xl border border-teal-200/70 text-xs"
+      >
+        <span className="font-bold text-[#00666B] text-[10px] uppercase tracking-wider flex items-center gap-1 shrink-0 mr-0.5">
+          <Filter className="w-3 h-3" />
+          <span>{hasActiveFilters ? 'Đang lọc:' : 'Bộ lọc:'}</span>
+        </span>
 
-        {/* Dải chip lọc nhanh 3 cơ sở UTH 1 chạm */}
-        <div
-          aria-label="Lọc nhanh theo cơ sở UTH"
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 text-[11px]"
-        >
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 uppercase shrink-0 pr-0.5">
-            <MapPin className="w-3 h-3 text-[#00666b]" />
-            <span>Cơ sở:</span>
+        {/* 1. Tình trạng sách */}
+        {onlyAvailable ? (
+          <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-900 border border-emerald-300 px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-sm">
+            <span>Còn sẵn trong kho</span>
+            <button
+              type="button"
+              onClick={() => setOnlyAvailable(false)}
+              className="hover:text-rose-600 cursor-pointer p-0.5"
+              aria-label="Bỏ lọc còn sẵn"
+            >
+              <X className="w-3 h-3" />
+            </button>
           </span>
-          {campusChips.map((camp) => {
-            const isSelected = selectedCampus === camp.key;
-            return (
-              <button
-                key={camp.key}
-                type="button"
-                onClick={() => setSelectedCampus(camp.key)}
-                className={`px-2.5 py-1 rounded-full font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 flex items-center gap-1 border ${
-                  isSelected
-                    ? 'bg-teal-50 text-[#00666b] border-[#00666b] font-bold shadow-sm'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <span>{camp.label}</span>
-                {camp.count !== undefined && (
-                  <span
-                    className={`text-[9px] px-1.5 py-0.5 rounded-full font-mono ${
-                      isSelected ? 'bg-[#00666b] text-white' : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {camp.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsFilterOpen(true)}
+            className="inline-flex items-center bg-white border border-slate-200 text-slate-600 hover:border-[#00666b] hover:text-[#00666b] px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+          >
+            Tất cả sách
+          </button>
+        )}
 
-      {/* 4. DẢI TAG CÁC TIÊU CHÍ LỌC ĐANG HOẠT ĐỘNG (Active Filter Badges) */}
-      {hasActiveFilters && (
-        <section
-          aria-label="Các tiêu chí lọc đang áp dụng"
-          className="flex flex-wrap items-center gap-1.5 p-2.5 bg-teal-50/80 rounded-xl border border-teal-200/70 text-xs"
-        >
-          <span className="font-bold text-[#00666B] text-[10px] uppercase tracking-wider flex items-center gap-1 shrink-0">
-            <Filter className="w-3 h-3" />
-            <span>Đang lọc:</span>
+        {/* 2. Chuyên ngành */}
+        {selectedCategory !== 'ALL' ? (
+          <span className="inline-flex items-center gap-1 bg-white border border-[#00666b] text-[#00666b] px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-sm">
+            <span className="max-w-[160px] truncate">{selectedCategory}</span>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('ALL')}
+              className="hover:text-rose-600 cursor-pointer p-0.5"
+              aria-label="Bỏ lọc chuyên ngành"
+            >
+              <X className="w-3 h-3" />
+            </button>
           </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsFilterOpen(true)}
+            className="inline-flex items-center bg-white border border-slate-200 text-slate-600 hover:border-[#00666b] hover:text-[#00666b] px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+          >
+            Tất cả chuyên ngành
+          </button>
+        )}
 
-          {searchQuery.trim() && (
-            <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span className="max-w-[120px] truncate">"{searchQuery.trim()}"</span>
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="hover:text-rose-600 cursor-pointer p-0.5"
-                title="Bỏ tìm từ khóa"
-              >
-                <X className="w-3 h-3" />
-              </button>
+        {/* 3. Cơ sở */}
+        {selectedCampus !== 'ALL' ? (
+          <span className="inline-flex items-center gap-1 bg-white border border-[#00666b] text-[#00666b] px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-sm">
+            <span>{getCampusInfo(selectedCampus).name}</span>
+            <button
+              type="button"
+              onClick={() => setSelectedCampus('ALL')}
+              className="hover:text-rose-600 cursor-pointer p-0.5"
+              aria-label="Bỏ lọc cơ sở"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsFilterOpen(true)}
+            className="inline-flex items-center bg-white border border-slate-200 text-slate-600 hover:border-[#00666b] hover:text-[#00666b] px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+          >
+            Tất cả cơ sở
+          </button>
+        )}
+
+        {/* 4. Loại tài liệu */}
+        {selectedType !== 'ALL' ? (
+          <span className="inline-flex items-center gap-1 bg-white border border-[#00666b] text-[#00666b] px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-sm">
+            <span className="max-w-[140px] truncate">{selectedType}</span>
+            <button
+              type="button"
+              onClick={() => setSelectedType('ALL')}
+              className="hover:text-rose-600 cursor-pointer p-0.5"
+              aria-label="Bỏ lọc loại tài liệu"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsFilterOpen(true)}
+            className="inline-flex items-center bg-white border border-slate-200 text-slate-600 hover:border-[#00666b] hover:text-[#00666b] px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+          >
+            Tất cả loại tài liệu
+          </button>
+        )}
+
+        {searchQuery.trim() && (
+          <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-sm">
+            <span className="max-w-[120px] truncate">&quot;{searchQuery.trim()}&quot;</span>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="hover:text-rose-600 cursor-pointer p-0.5"
+              aria-label="Bỏ từ khóa tìm kiếm"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        )}
+
+        {sortBy !== 'default' && (
+          <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-sm">
+            <span>
+              {sortBy === 'newest' && 'Mới xuất bản'}
+              {sortBy === 'available' && 'Còn nhiều bản'}
+              {sortBy === 'borrowCount' && 'Mượn nhiều'}
+              {sortBy === 'title' && 'Tên A-Z'}
             </span>
-          )}
+            <button
+              type="button"
+              onClick={() => setSortBy('default')}
+              className="hover:text-rose-600 cursor-pointer p-0.5"
+              aria-label="Bỏ sắp xếp"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        )}
 
-          {selectedCategory !== 'ALL' && (
-            <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span className="max-w-[120px] truncate">{selectedCategory}</span>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('ALL')}
-                className="hover:text-rose-600 cursor-pointer p-0.5"
-                title="Bỏ lọc ngành"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-
-          {selectedType !== 'ALL' && (
-            <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span>{selectedType}</span>
-              <button
-                type="button"
-                onClick={() => setSelectedType('ALL')}
-                className="hover:text-rose-600 cursor-pointer p-0.5"
-                title="Bỏ lọc loại hình"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-
-          {selectedCampus !== 'ALL' && (
-            <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span>{getCampusInfo(selectedCampus).displayName}</span>
-              <button
-                type="button"
-                onClick={() => setSelectedCampus('ALL')}
-                className="hover:text-rose-600 cursor-pointer p-0.5"
-                title="Bỏ lọc cơ sở"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-
-          {onlyAvailable && (
-            <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span>Còn sẵn trong kho</span>
-              <button
-                type="button"
-                onClick={() => setOnlyAvailable(false)}
-                className="hover:text-rose-600 cursor-pointer p-0.5"
-                title="Bỏ lọc sẵn có"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-
-          {sortBy !== 'default' && (
-            <span className="inline-flex items-center gap-1 bg-white border border-teal-300 text-teal-900 px-2 py-0.5 rounded-full text-[11px] font-medium shadow-sm">
-              <span>
-                {sortBy === 'newest' && 'Mới xuất bản'}
-                {sortBy === 'available' && 'Còn nhiều bản'}
-                {sortBy === 'borrowCount' && 'Mượn nhiều'}
-                {sortBy === 'title' && 'Tên A-Z'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSortBy('default')}
-                className="hover:text-rose-600 cursor-pointer p-0.5"
-                title="Bỏ sắp xếp"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-
+        {hasActiveFilters && (
           <button
             type="button"
             onClick={handleResetFilters}
-            className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+            className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-full transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Xóa tất cả</span>
           </button>
-        </section>
-      )}
+        )}
+      </section>
 
       {/* 5. THANH CÔNG CỤ KẾT QUẢ & CHUYỂN ĐỔI CHẾ ĐỘ HIỂN THỊ (Result & View Toolbar) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-b border-slate-200/80 pb-2">
@@ -1214,17 +1206,6 @@ export default function BookListPage({
                   isAlreadyBorrowed={isAlreadyBorrowed}
                   viewMode="grid"
                 />
-                {isSelected && !isAlreadyBorrowed && onRemoveFromCart && (
-                  <button
-                    type="button"
-                    onClick={() => onRemoveFromCart(book)}
-                    className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
-                    aria-label={`Hủy chọn ${book.title}`}
-                  >
-                    <X className="w-3 h-3" />
-                    <span>Hủy chọn</span>
-                  </button>
-                )}
               </div>
             );
           })}
@@ -1315,50 +1296,39 @@ export default function BookListPage({
                     <Eye className="w-3.5 h-3.5" />
                     <span>Chi tiết</span>
                   </button>
-                  {isSelected && !isAlreadyBorrowed && onRemoveFromCart ? (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveFromCart(book)}
-                      className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Hủy chọn</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={isOutOfStock || isAlreadyBorrowed || isSelected}
-                      onClick={() => handleSafeAddToCart(book)}
-                      className={`px-3.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
-                        isAlreadyBorrowed
-                          ? 'bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed'
-                          : isOutOfStock
-                          ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-                          : isSelected
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
-                          : 'bg-[#00666b] hover:bg-[#005458] text-white shadow-sm cursor-pointer active:scale-95'
-                      }`}
-                    >
-                      {isAlreadyBorrowed ? (
-                        <>
-                          <BookOpen className="w-3.5 h-3.5" />
-                          <span>Đang mượn / Đã đặt</span>
-                        </>
-                      ) : isOutOfStock ? (
-                        <span>Hết bản khả dụng</span>
-                      ) : isSelected ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Đã trong giỏ</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Thêm vào giỏ</span>
-                        </>
-                      )}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={isOutOfStock || isAlreadyBorrowed || isSelected}
+                    onClick={() => handleSafeAddToCart(book)}
+                    className={`px-3.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                      isAlreadyBorrowed
+                        ? 'bg-amber-50 text-amber-800 border border-amber-300 cursor-not-allowed'
+                        : isOutOfStock
+                        ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                        : isSelected
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
+                        : 'bg-[#00666b] hover:bg-[#005458] text-white shadow-sm cursor-pointer active:scale-95'
+                    }`}
+                  >
+                    {isAlreadyBorrowed ? (
+                      <>
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Đang mượn / Đã đặt</span>
+                      </>
+                    ) : isOutOfStock ? (
+                      <span>Hết bản khả dụng</span>
+                    ) : isSelected ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Đã trong giỏ</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Thêm vào giỏ</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             );
@@ -1366,39 +1336,86 @@ export default function BookListPage({
         </div>
       )}
 
-      {/* Thanh Xem thêm (Load More) cho kho sách lớn */}
-      {!isLoading && totalResultsCount > PAGE_SIZE && (
-        <div className="pt-2 flex flex-col items-center gap-2">
-          <span className="text-[11px] font-medium text-slate-500 tabular-nums">
-            Đang hiển thị {displayedBooks.length} / {totalResultsCount.toLocaleString('vi-VN')} tài liệu
-          </span>
-          {remainingBooksCount > 0 ? (
+      {/* Thanh phân trang chuẩn Mobile (Pagination) */}
+      {!isLoading && totalPages > 1 && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-sm flex flex-col items-center gap-2.5">
+          <div className="text-[11px] text-slate-500 font-medium tabular-nums">
+            Trang <strong className="text-slate-800 font-bold">{safeCurrentPage}</strong> /{' '}
+            <strong>{totalPages}</strong> · Tổng{' '}
+            <strong>{totalResultsCount.toLocaleString('vi-VN')}</strong> tài liệu
+          </div>
+
+          <div className="flex items-center justify-center gap-1 flex-wrap" aria-label="Điều hướng phân trang">
             <button
               type="button"
-              disabled={isFetching}
-              onClick={() =>
-                setPagination({ sig: filterSignature, count: visibleCount + PAGE_SIZE })
-              }
-              className="px-5 py-2.5 rounded-xl bg-white hover:bg-teal-50 text-[#00666b] border border-teal-200 font-bold text-xs shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+              onClick={() => handlePageChange(1)}
+              disabled={safeCurrentPage === 1 || isFetching}
+              className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-teal-50 hover:text-[#00666b] hover:border-teal-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              aria-label="Về trang đầu"
+              title="Về trang đầu"
             >
-              {isFetching
-                ? 'Đang tải thêm tài liệu...'
-                : `Xem thêm (+${Math.min(PAGE_SIZE, remainingBooksCount)} tài liệu)`}
+              <ChevronsLeft className="w-4 h-4" />
             </button>
-          ) : (
+
             <button
               type="button"
-              onClick={() => {
-                setPagination({ sig: filterSignature, count: PAGE_SIZE });
-                if (typeof window !== 'undefined') {
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }
-              }}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs transition-colors cursor-pointer"
+              onClick={() => handlePageChange(safeCurrentPage - 1)}
+              disabled={safeCurrentPage === 1 || isFetching}
+              className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-teal-50 hover:text-[#00666b] hover:border-teal-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              aria-label="Trang trước"
+              title="Trang trước"
             >
-              Thu gọn danh sách
+              <ChevronLeft className="w-4 h-4" />
             </button>
-          )}
+
+            {getPageNumbers().map((pageNum, idx) =>
+              pageNum === '...' ? (
+                <span
+                  key={`ellipsis-${idx}`}
+                  className="w-7 h-8 flex items-center justify-center text-slate-400 font-bold text-xs select-none"
+                >
+                  ...
+                </span>
+              ) : (
+                <button
+                  key={pageNum}
+                  type="button"
+                  disabled={isFetching}
+                  onClick={() => handlePageChange(pageNum)}
+                  className={`min-w-[32px] h-8 px-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer tabular-nums disabled:opacity-60 ${
+                    pageNum === safeCurrentPage
+                      ? 'bg-[#00666b] text-white shadow-sm'
+                      : 'border border-slate-200 text-slate-700 hover:bg-teal-50 hover:text-[#00666b] hover:border-teal-200'
+                  }`}
+                  aria-current={pageNum === safeCurrentPage ? 'page' : undefined}
+                >
+                  {pageNum}
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => handlePageChange(safeCurrentPage + 1)}
+              disabled={safeCurrentPage === totalPages || isFetching}
+              className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-teal-50 hover:text-[#00666b] hover:border-teal-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              aria-label="Trang sau"
+              title="Trang sau"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handlePageChange(totalPages)}
+              disabled={safeCurrentPage === totalPages || isFetching}
+              className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-teal-50 hover:text-[#00666b] hover:border-teal-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              aria-label="Đến trang cuối"
+              title="Đến trang cuối"
+            >
+              <ChevronsRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

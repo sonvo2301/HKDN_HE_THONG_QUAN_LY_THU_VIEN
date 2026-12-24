@@ -8,7 +8,7 @@ export default function AcademicServicesSection() {
   return (
     <section className="space-y-4" aria-labelledby="heading-services">
       <div className="pb-1">
-        <h2 id="heading-services" className="text-2xl font-black text-slate-900 font-heading tracking-tight">
+        <h2 id="heading-services" className="text-lg sm:text-2xl font-black text-slate-900 font-heading tracking-tight">
           Hệ sinh thái dịch vụ học thuật UTH
         </h2>
         <p className="text-xs sm:text-sm text-slate-600 font-medium mt-0.5">

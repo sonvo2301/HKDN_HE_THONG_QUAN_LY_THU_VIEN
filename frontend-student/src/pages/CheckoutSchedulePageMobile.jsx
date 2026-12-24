@@ -1506,16 +1506,19 @@ export default function CheckoutSchedulePageMobile({
               <Calendar className="w-3.5 h-3.5 text-[#00666b]" />
               Ngày hẹn:
             </label>
-            <input
-              id="checkout-schedule-date"
-              type="date"
-              value={effectivePickupDate}
-              min={todayIso}
-              max={isReturn ? maxReturnDateInfo.iso || undefined : maxPickupIso}
-              onChange={(e) => setPickupDate(e.target.value)}
-              required
-              className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#00666b] focus:ring-2 focus:ring-[#00666b]/20 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-semibold cursor-pointer transition-all"
-            />
+            <div className="relative">
+              <input
+                id="checkout-schedule-date"
+                type="date"
+                value={effectivePickupDate}
+                min={todayIso}
+                max={isReturn ? maxReturnDateInfo.iso || undefined : maxPickupIso}
+                onChange={(e) => setPickupDate(e.target.value)}
+                required
+                className="uth-date-input w-full min-h-[42px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#00666b] focus:ring-2 focus:ring-[#00666b]/20 rounded-xl px-3.5 pr-10 py-2.5 text-left text-sm text-slate-900 font-semibold cursor-pointer transition-all"
+              />
+              <Calendar className="w-4 h-4 text-slate-600 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+            </div>
             {!isReturn ? (
               <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
                 <Info className="w-3 h-3 shrink-0" />

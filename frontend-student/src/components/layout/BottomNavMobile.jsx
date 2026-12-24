@@ -106,7 +106,7 @@ export default function BottomNavMobile({
     },
     {
       id: 'search',
-      label: 'Danh mục',
+      label: 'Kho sách',
       icon: (active) => (
         <Compass
           className={`w-5 h-5 sm:w-6 sm:h-6 transition-all duration-200 ${

@@ -6,6 +6,7 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_PID: "Express"
       MSSQL_SA_PASSWORD: "${DB_PASSWORD:-Library@2026!}"
+      TZ: Asia/Ho_Chi_Minh
     ports:
       - "${DB_PORT:-1433}:1433"
     volumes:
@@ -52,6 +53,7 @@ services:
         condition: service_completed_successfully
     environment:
       PORT: 8080
+      TZ: Asia/Ho_Chi_Minh
       DB_HOST: db
       DB_PORT: 1433
       DB_NAME: "${DB_NAME:-library_db}"

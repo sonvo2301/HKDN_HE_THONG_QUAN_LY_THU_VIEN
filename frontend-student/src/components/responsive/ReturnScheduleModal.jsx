@@ -373,15 +373,18 @@ export default function ReturnScheduleModal({
               <label className="text-xs font-semibold text-slate-700 block mb-1">
                 Ngày hẹn trả:
               </label>
-              <input
-                type="date"
-                value={appointmentDate}
-                min={todayIso}
-                max={maxAllowedDateIso}
-                onChange={(e) => setAppointmentDate(e.target.value)}
-                className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#00666B]/30 focus:border-[#00666B] outline-none"
-                required
-              />
+              <div className="relative">
+                <input
+                  type="date"
+                  value={appointmentDate}
+                  min={todayIso}
+                  max={maxAllowedDateIso}
+                  onChange={(e) => setAppointmentDate(e.target.value)}
+                  className="uth-date-input w-full min-h-[42px] text-xs text-left p-2.5 pr-10 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#00666B]/30 focus:border-[#00666B] outline-none"
+                  required
+                />
+                <Calendar className="w-4 h-4 text-slate-600 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+              </div>
               {maxAllowedDueDate && (
                 <span className="text-[10px] text-amber-700 block mt-1 font-medium">
                   • BR06: Tối đa đến {maxAllowedDueDate.toLocaleDateString('vi-VN')}

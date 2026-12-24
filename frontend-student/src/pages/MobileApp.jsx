@@ -6,17 +6,12 @@ import {
   Award,
   BookOpen,
   Bookmark,
-  Menu,
   Plus,
   X,
   ShoppingBag,
   MapPin,
   Phone,
   Headphones,
-  Home,
-  Compass,
-  BookMarked,
-  History,
   QrCode,
   RefreshCw,
   ChevronRight,
@@ -182,7 +177,6 @@ export default function MobileApp({ onLogout } = {}) {
   const activeTab = resolveMobileTabFromPath(location.pathname);
   const routeBookId = extractBookIdFromPath(location.pathname);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isMenuSheetOpen, setIsMenuSheetOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isCatalogFilterOpen, setIsCatalogFilterOpen] = useState(false);
   const [isSubModalOpen, setIsSubModalOpen] = useState(false);
@@ -270,7 +264,17 @@ export default function MobileApp({ onLogout } = {}) {
     if (location.pathname !== targetPath) {
       navigate(targetPath);
     }
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
   };
+
+  // Tự động cuộn lên đầu trang khi đổi route hoặc tab trên Mobile (nhấn Xem tất cả / nhóm chuyên ngành...)
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+  }, [location.pathname, activeTab]);
 
   // Tải chi tiết sách bất đồng bộ nếu deep-link /books/:id chưa có trong danh sách local
   useEffect(() => {
@@ -598,8 +602,7 @@ export default function MobileApp({ onLogout } = {}) {
 
   // Khóa cuộn nền & đóng nhanh các Sheet / Ngăn kéo / Modal bằng phím Escape
   useEffect(() => {
-    const hasOverlay =
-      isMenuSheetOpen || isDrawerOpen || isNotifOpen || isRulesModalOpen;
+    const hasOverlay = isDrawerOpen || isNotifOpen || isRulesModalOpen;
     if (!hasOverlay) return undefined;
 
     const prevOverflow =
@@ -610,7 +613,6 @@ export default function MobileApp({ onLogout } = {}) {
 
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
-        setIsMenuSheetOpen(false);
         setIsDrawerOpen(false);
         setIsNotifOpen(false);
         setIsRulesModalOpen(false);
@@ -623,7 +625,7 @@ export default function MobileApp({ onLogout } = {}) {
       }
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isMenuSheetOpen, isDrawerOpen, isNotifOpen, isRulesModalOpen]);
+  }, [isDrawerOpen, isNotifOpen, isRulesModalOpen]);
 
   // Đồng bộ hồ sơ sinh viên thật qua authApi.getMe() nếu có JWT hợp lệ
   useEffect(() => {
@@ -1061,7 +1063,6 @@ export default function MobileApp({ onLogout } = {}) {
           type="button"
           onClick={() => {
             setActiveTab("home");
-            setIsMenuSheetOpen(false);
             setIsDrawerOpen(false);
             setIsCartOpen(false);
             setIsNotifOpen(false);
@@ -1093,7 +1094,6 @@ export default function MobileApp({ onLogout } = {}) {
             type="button"
             onClick={() => {
               setIsNotifOpen((prev) => !prev);
-              setIsMenuSheetOpen(false);
               setIsDrawerOpen(false);
               setIsCartOpen(false);
             }}
@@ -1113,35 +1113,11 @@ export default function MobileApp({ onLogout } = {}) {
             )}
           </button>
 
-          {/* VỊ TRÍ 3 TỪ PHẢI: Nút Menu ☰ – Mở thanh điều hướng */}
-          <button
-            type="button"
-            onClick={() => {
-              setIsMenuSheetOpen((prev) => !prev);
-              setIsDrawerOpen(false);
-              setIsNotifOpen(false);
-            }}
-            className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer border ${
-              isMenuSheetOpen
-                ? "bg-white text-[#00666b] border-white shadow-md scale-95"
-                : "bg-white/10 hover:bg-white/20 text-white border-white/20"
-            }`}
-            aria-label="Thanh điều hướng"
-            title="Thanh điều hướng"
-          >
-            {isMenuSheetOpen ? (
-              <X className="w-[18px] h-[18px]" />
-            ) : (
-              <Menu className="w-[18px] h-[18px]" />
-            )}
-          </button>
-
           {/* VỊ TRÍ 2 TỪ PHẢI: Nút giỏ sách mượn */}
           <button
             type="button"
             onClick={() => {
               setIsCartOpen(true);
-              setIsMenuSheetOpen(false);
               setIsDrawerOpen(false);
               setIsNotifOpen(false);
             }}
@@ -1163,7 +1139,6 @@ export default function MobileApp({ onLogout } = {}) {
             onClick={() => {
               setBookmarkedIds(readMobileBookmarks());
               setIsDrawerOpen((prev) => !prev);
-              setIsMenuSheetOpen(false);
               setIsNotifOpen(false);
             }}
             className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold transition-all cursor-pointer border ${
@@ -1318,7 +1293,7 @@ export default function MobileApp({ onLogout } = {}) {
                 <ul className="space-y-1.5">
                   {[
                     { label: "Trang chủ", tab: "home" },
-                    { label: "Danh mục sách", tab: "search" },
+                    { label: "Kho sách", tab: "search" },
                     { label: "Phiếu mượn", tab: "loans" },
                     { label: "Lịch sử mượn", tab: "history" },
                   ].map((link) => (
@@ -1398,223 +1373,6 @@ export default function MobileApp({ onLogout } = {}) {
           </div>
         </footer>
       )}
-
-      {/* BACKDROP mờ khi sheet mở */}
-      <div
-        onClick={() => setIsMenuSheetOpen(false)}
-        className={`fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm transition-opacity duration-300 ${
-          isMenuSheetOpen
-            ? "opacity-100 pointer-events-auto"
-            : "opacity-0 pointer-events-none"
-        }`}
-        aria-hidden
-      />
-
-      {/* BOTTOM SHEET – trượt lên từ dưới */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Thanh điều hướng hệ thống"
-        aria-hidden={!isMenuSheetOpen}
-        className={`fixed inset-x-0 bottom-0 z-50 max-w-lg mx-auto bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 transform transition-transform duration-300 ease-out ${
-          isMenuSheetOpen
-            ? "translate-y-0 visible pointer-events-auto"
-            : "translate-y-full invisible pointer-events-none"
-        }`}
-        style={{
-          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
-        }}
-      >
-        {/* Handle kéo */}
-        <div
-          className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 mb-1 cursor-pointer"
-          onClick={() => setIsMenuSheetOpen(false)}
-        />
-
-        {/* Tiêu đề Thanh Điều Hướng */}
-        <div className="px-5 pb-3 flex items-center justify-between border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#00666b]" />
-            <h2 className="text-base font-bold text-slate-800">
-              Thanh điều hướng hệ thống
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsMenuSheetOpen(false)}
-            className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-all cursor-pointer"
-            aria-label="Đóng"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Lưới 4 nút điều hướng chính */}
-        <div className="px-4 pt-3.5 pb-2">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-            Các chuyên mục chính
-          </p>
-          <div className="grid grid-cols-2 gap-2.5">
-            {[
-              {
-                id: "home",
-                icon: Home,
-                label: "Trang chủ",
-                desc: "Kho sách, sách mới & nổi bật",
-                color: "bg-teal-50 text-teal-700 border-teal-200/60",
-                activeBg: "bg-[#00666b] text-white border-[#00666b]",
-              },
-              {
-                id: "search",
-                icon: Compass,
-                label: "Danh mục sách",
-                desc: "Tìm kiếm, lọc môn học UTH",
-                color: "bg-blue-50 text-blue-700 border-blue-200/60",
-                activeBg: "bg-blue-600 text-white border-blue-600",
-              },
-              {
-                id: "loans",
-                icon: BookMarked,
-                label: "Phiếu mượn",
-                desc:
-                  activeLoansCount > 0
-                    ? `${activeLoansCount} phiếu đang theo dõi`
-                    : "Xem hạn trả & gia hạn",
-                color: "bg-amber-50 text-amber-700 border-amber-200/60",
-                activeBg: "bg-amber-600 text-white border-amber-600",
-                badge: activeLoansCount,
-              },
-              {
-                id: "history",
-                icon: History,
-                label: "Lịch sử & Phạt",
-                desc: "Nhật ký mượn & đối soát phạt",
-                color: "bg-purple-50 text-purple-700 border-purple-200/60",
-                activeBg: "bg-purple-600 text-white border-purple-600",
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    setIsMenuSheetOpen(false);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }}
-                  className={`relative p-3.5 rounded-2xl border text-left transition-all active:scale-95 cursor-pointer flex flex-col justify-between ${
-                    isActive ? item.activeBg + " shadow-md" : item.color
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center ${isActive ? "bg-white/20 text-white" : "bg-white shadow-sm"}`}
-                    >
-                      <Icon className="w-5 h-5" />
-                    </span>
-                    {item.badge > 0 && (
-                      <span className="min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                        {item.badge > 9 ? "9+" : item.badge}
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold leading-tight">
-                      {item.label}
-                    </div>
-                    <div
-                      className={`text-[10px] mt-0.5 line-clamp-1 ${isActive ? "text-teal-100" : "text-slate-500"}`}
-                    >
-                      {item.desc}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Lối tắt tiện ích nhanh */}
-        <div className="px-4 pt-1 pb-2 space-y-2">
-          <button
-            type="button"
-            onClick={() => {
-              setIsMenuSheetOpen(false);
-              if (!latestPendingOrder && hasValidAuthToken()) {
-                setActiveTab("loans");
-                showMobileToast(
-                  "Hiện chưa có đơn chờ nhận tại quầy — xem mục Phiếu mượn.",
-                );
-                return;
-              }
-              setMobileQrOrder(
-                latestPendingOrder || {
-                  code: "DH-UTH-2026-089",
-                  campus: "Cơ sở 1 - Võ Oanh (Bình Thạnh)",
-                  pickupDate: "Hôm nay (07:30 - 20:30)",
-                  books: [
-                    {
-                      title: "Nhập môn Trí tuệ nhân tạo & Học máy",
-                      code: "CNTT-AI-005",
-                    },
-                    {
-                      title: "Khai phá dữ liệu lớn với Spark",
-                      code: "CNTT-BD-006",
-                    },
-                  ],
-                  status: "READY_FOR_PICKUP",
-                },
-              );
-            }}
-            className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm active:scale-95 transition-all cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center text-white shrink-0">
-                <QrCode className="w-5 h-5" />
-              </span>
-              <div className="text-left min-w-0">
-                <div className="text-xs font-bold leading-tight flex items-center gap-1.5 flex-wrap">
-                  <span>Mã QR đơn mượn Pick &amp; Go</span>
-                  <span className="text-[9px] bg-amber-400 text-slate-900 font-extrabold px-1.5 py-0.5 rounded-full">
-                    &lt; 30s
-                  </span>
-                  {pendingOrders.length > 1 && (
-                    <span className="text-[9px] bg-white/25 text-white font-bold px-1.5 py-0.5 rounded-full">
-                      {pendingOrders.length} đơn
-                    </span>
-                  )}
-                </div>
-                <div className="text-[10px] text-teal-100 mt-0.5 truncate">
-                  {latestPendingOrder
-                    ? `${latestPendingOrder.orderCode || latestPendingOrder.code} · ${latestPendingOrder.pickupDate}`
-                    : "Mở sẵn mã QR để quét nhận sách tại quầy"}
-                </div>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-white/80 shrink-0" />
-          </button>
-
-          {pendingOrders.length > 1 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-              {pendingOrders.slice(0, 4).map((ord) => (
-                <button
-                  key={ord.orderCode || ord.code}
-                  type="button"
-                  onClick={() => {
-                    setIsMenuSheetOpen(false);
-                    setMobileQrOrder({ mode: "pickup", ...ord });
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  QR {ord.orderCode || ord.code}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
 
       {/* ============================================================
           2. THÔNG TIN SINH VIÊN & ĐĂNG XUẤT (Khi ấn Avatar User "NL")
@@ -2291,7 +2049,6 @@ export default function MobileApp({ onLogout } = {}) {
       {/* Nút cuộn nhanh lên đầu trang (Back-to-Top) trên Mobile */}
       {showBackToTop &&
         !isDrawerOpen &&
-        !isMenuSheetOpen &&
         !isNotifOpen &&
         !isCartOpen &&
         !isCatalogFilterOpen &&
@@ -2311,7 +2068,6 @@ export default function MobileApp({ onLogout } = {}) {
       {/* Trợ lý ảo Chatbot AI trên Mobile – Tự động ẩn khi đang mở Giỏ sách hoặc Bottom Sheet tránh che nút CTA */}
       {!isCartOpen &&
         !isDrawerOpen &&
-        !isMenuSheetOpen &&
         !isNotifOpen &&
         !mobileQrOrder &&
         !isCatalogFilterOpen &&
@@ -2348,7 +2104,6 @@ export default function MobileApp({ onLogout } = {}) {
       <BottomNavMobile
         activeTab={activeTab}
         onTabChange={(tab) => {
-          setIsMenuSheetOpen(false);
           setIsDrawerOpen(false);
           setIsNotifOpen(false);
           setActiveTab(tab);
@@ -2360,7 +2115,6 @@ export default function MobileApp({ onLogout } = {}) {
         onDrawerOpen={() => {
           setBookmarkedIds(readMobileBookmarks());
           setIsDrawerOpen(true);
-          setIsMenuSheetOpen(false);
           setIsNotifOpen(false);
         }}
         onDrawerClose={() => setIsDrawerOpen(false)}
