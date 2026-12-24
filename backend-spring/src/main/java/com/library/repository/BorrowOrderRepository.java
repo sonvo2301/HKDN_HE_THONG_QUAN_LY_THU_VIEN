@@ -23,17 +23,17 @@ import java.util.Optional;
 @Repository
 public interface BorrowOrderRepository extends JpaRepository<BorrowOrder, Long> {
 
-    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book"})
+    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book", "borrowDetails.bookCopy"})
     Optional<BorrowOrder> findByOrderCode(String orderCode);
 
     boolean existsByOrderCode(String orderCode);
 
-    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book"})
+    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book", "borrowDetails.bookCopy"})
     List<BorrowOrder> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     Page<BorrowOrder> findByUserId(Long userId, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book"})
+    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book", "borrowDetails.bookCopy"})
     List<BorrowOrder> findByStatusOrderByCreatedAtDesc(BorrowOrderStatus status);
 
     Page<BorrowOrder> findByStatus(BorrowOrderStatus status, Pageable pageable);
@@ -44,13 +44,13 @@ public interface BorrowOrderRepository extends JpaRepository<BorrowOrder, Long> 
      * Phục vụ Cronjob: Tìm các đơn ở trạng thái READY_FOR_PICKUP đã quá hạn giữ chỗ 48h
      * để tự động chuyển sang CANCELLED và hoàn lại availableQuantity vào kho sách
      */
-    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book"})
+    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book", "borrowDetails.bookCopy"})
     List<BorrowOrder> findByStatusAndUpdatedAtBefore(BorrowOrderStatus status, LocalDateTime threshold);
 
     /**
      * Tìm các đơn chưa tới nhận sách khi đã quá ngày hẹn lấy (pickupDate)
      */
-    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book"})
+    @EntityGraph(attributePaths = {"user", "borrowDetails", "borrowDetails.book", "borrowDetails.bookCopy"})
     List<BorrowOrder> findByStatusInAndPickupDateBefore(Collection<BorrowOrderStatus> statuses, LocalDate date);
 
     /**

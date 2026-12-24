@@ -77,16 +77,16 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
      * Phục vụ Cronjob: Tìm các cuốn sách đang mượn (BORROWING) nhưng hạn trả (dueDate) < hôm nay
      * để tự động chuyển trạng thái sang OVERDUE và tính tiền phạt trễ hạn (5.000đ/ngày)
      */
-    @EntityGraph(attributePaths = {"book", "borrowOrder", "borrowOrder.user"})
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder", "borrowOrder.user"})
     List<BorrowDetail> findByStatusAndDueDateBefore(BorrowDetailStatus status, LocalDate today);
 
     /**
      * Phục vụ Cronjob gửi Email nhắc hạn trả trước 1-2 ngày
      */
-    @EntityGraph(attributePaths = {"book", "borrowOrder", "borrowOrder.user"})
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder", "borrowOrder.user"})
     List<BorrowDetail> findByStatusAndDueDate(BorrowDetailStatus status, LocalDate targetDate);
 
-    @EntityGraph(attributePaths = {"book", "borrowOrder", "borrowOrder.user"})
+    @EntityGraph(attributePaths = {"book", "bookCopy", "borrowOrder", "borrowOrder.user"})
     @Query("SELECT bd FROM BorrowDetail bd " +
            "WHERE bd.borrowOrder.status = :orderStatus " +
            "AND bd.status IN :detailStatuses " +

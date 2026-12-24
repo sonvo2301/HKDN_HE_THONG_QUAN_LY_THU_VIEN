@@ -21,18 +21,18 @@ import java.util.Optional;
 @Repository
 public interface FineRepository extends JpaRepository<Fine, Long> {
 
-    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "borrowDetail.bookCopy", "returnTicket"})
     Optional<Fine> findByFineCode(String fineCode);
 
     boolean existsByFineCode(String fineCode);
 
-    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "borrowDetail.bookCopy", "returnTicket"})
     List<Fine> findByUserIdOrderByCreatedAtDesc(Long userId);
 
-    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "borrowDetail.bookCopy", "returnTicket"})
     List<Fine> findByUserIdAndStatus(Long userId, FineStatus status);
 
-    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "borrowDetail.bookCopy", "returnTicket"})
     List<Fine> findByReturnTicketId(Long returnTicketId);
 
     /**
@@ -48,7 +48,7 @@ public interface FineRepository extends JpaRepository<Fine, Long> {
     /**
      * Tìm kiếm biên lai phạt cho màn hình Quản lý tiền phạt của Thủ thư
      */
-    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "returnTicket"})
+    @EntityGraph(attributePaths = {"user", "borrowDetail", "borrowDetail.book", "borrowDetail.bookCopy", "returnTicket"})
     @Query("SELECT f FROM Fine f WHERE " +
            "(:keyword IS NULL OR :keyword = '' OR " +
            "LOWER(f.fineCode) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +

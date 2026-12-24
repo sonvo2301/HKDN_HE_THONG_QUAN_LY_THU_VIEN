@@ -44,6 +44,8 @@ class CopyLifecycleFlowTest {
         @Mock
         private QrService qrService;
         @Mock
+        private EmailService emailService;
+        @Mock
         private SimpMessagingTemplate messagingTemplate;
 
         private BorrowService borrowService;
@@ -71,6 +73,7 @@ class CopyLifecycleFlowTest {
                                 fineRepository,
                                 bookService,
                                 qrService,
+                                emailService,
                                 messagingTemplate);
         }
 

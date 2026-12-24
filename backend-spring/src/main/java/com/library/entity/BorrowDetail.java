@@ -8,6 +8,7 @@ import com.library.enums.BorrowDetailStatus;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
+import org.hibernate.Hibernate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -122,25 +123,33 @@ public class BorrowDetail {
     @Transient
     @JsonProperty("bookCopyId")
     public Long getBookCopyId() {
-        return this.bookCopy != null ? this.bookCopy.getId() : null;
+        return (this.bookCopy != null && Hibernate.isInitialized(this.bookCopy))
+                ? this.bookCopy.getId()
+                : null;
     }
 
     @Transient
     @JsonProperty("copyCode")
     public String getCopyCode() {
-        return this.bookCopy != null ? this.bookCopy.getCopyCode() : null;
+        return (this.bookCopy != null && Hibernate.isInitialized(this.bookCopy))
+                ? this.bookCopy.getCopyCode()
+                : null;
     }
 
     @Transient
     @JsonProperty("copyNumber")
     public Integer getCopyNumber() {
-        return this.bookCopy != null ? this.bookCopy.getCopyNumber() : null;
+        return (this.bookCopy != null && Hibernate.isInitialized(this.bookCopy))
+                ? this.bookCopy.getCopyNumber()
+                : null;
     }
 
     @Transient
     @JsonProperty("copyCampus")
     public String getCopyCampus() {
-        return this.bookCopy != null ? this.bookCopy.getCampus() : null;
+        return (this.bookCopy != null && Hibernate.isInitialized(this.bookCopy))
+                ? this.bookCopy.getCampus()
+                : null;
     }
 
     public boolean isOverdueByDate(LocalDate today) {
