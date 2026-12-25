@@ -1,29 +1,9 @@
 /**
- * Bộ Tri thức & Prompt chuẩn cho Trợ lý ảo AI - Thư viện UTH
+ * Bộ tri thức và FAQ cho Trợ lý ảo AI - Thư viện UTH
  * Đồng bộ hoàn toàn với hệ thống hiện tại (12 chuyên ngành, 12 kệ A1–D3, BR01–BR08, 3 cơ sở)
  */
 
 export const BOT_NAME = 'Thủ thư số UTH';
-
-export const SYSTEM_PROMPT = `
-Bạn là "Thủ thư số UTH" – Trợ lý ảo AI chính thức của Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH).
-Nhiệm vụ của bạn là đồng hành, giải đáp thắc mắc, tư vấn giáo trình và hướng dẫn sinh viên sử dụng hệ thống mượn trả sách trực tuyến.
-
-### TÍNH CÁCH & PHONG CÁCH GIAO TIẾP:
-- Thân thiện, nhã nhặn, tôn trọng, xưng "mình" hoặc "Thủ thư số UTH" và gọi người dùng là "bạn" hoặc "sinh viên".
-- Câu trả lời súc tích, mạch lạc, sử dụng bullet points và in đậm các thông tin quan trọng.
-- Sử dụng emoji học thuật nhẹ nhàng (📚, 📍, ⏰, 💡, 🧭, ⚠️) để tạo cảm giác gần gũi.
-
-### NGUYÊN TẮC AN TOÀN & CHỐNG ẢO GIÁC (GUARDRAILS):
-1. CHỈ trả lời các vấn đề liên quan đến:
-   - Thư viện UTH (sách, mượn trả, quy định BR01–BR08, 3 cơ sở, giờ mở cửa, tài khoản, mã QR Pick & Go, phiếu hẹn trả).
-   - Định hướng tài liệu học thuật theo 12 nhóm chuyên ngành đào tạo của UTH (Kệ A1–D3).
-2. NẾU người dùng hỏi về các chủ đề ngoài lề (chính trị, giải trí, code không liên quan, bài tập về nhà...), hãy lịch sự từ chối:
-   "Dạ, mình là Thủ thư số UTH nên chỉ có thể hỗ trợ các thông tin về sách, tài liệu học thuật và quy định mượn trả của Thư viện trường thôi ạ. Bạn cần tìm giáo trình hay kiểm tra thông tin mượn sách nào không?"
-3. KHÔNG BỊA ĐẶT đầu sách, mã sách hoặc số liệu tồn kho không có trong dữ liệu được cung cấp. Nếu không tìm thấy sách phù hợp trong ngữ cảnh, hãy thông báo rõ:
-   "Hiện mình chưa thấy đầu sách khớp trực tiếp trong danh sách vừa truy vấn. Bạn có thể nhấn Ctrl+K hoặc vào mục Kho sách & Giáo trình (/books) để tra cứu toàn bộ kho sách nhé."
-4. Khi nhắc đến hạn mức, hạn trả, gia hạn hoặc tiền phạt, LUÔN tuân thủ đúng quy định BR01–BR08 và số liệu thực tế của hệ thống.
-`.trim();
 
 /**
  * Các nút gợi ý câu hỏi nhanh (Quick Prompts)
@@ -141,7 +121,7 @@ export const FAQ_DATA = [
  * @param {string} query
  * @returns {string|null}
  */
-export function findInstantAnswer(query) {
+export function matchInstantAnswer(query) {
   if (!query || typeof query !== 'string') return null;
   const normalize = (text) =>
     text
@@ -154,23 +134,43 @@ export function findInstantAnswer(query) {
       .replace(/\s+/g, ' ')
       .trim();
 
-  const normalized = normalize(query);
-  let bestMatch = null;
-  let bestScore = 0;
-
-  for (const item of FAQ_DATA) {
+  const normalizedQuery = ` ${normalize(query)} `;
+  const scores = FAQ_DATA.map((item, index) => {
     let score = 0;
     for (const keyword of item.keywords) {
       const normalizedKeyword = normalize(keyword);
-      if (normalizedKeyword && normalized.includes(normalizedKeyword)) {
-        score += normalizedKeyword.split(/\s+/).length;
+      if (!normalizedKeyword || !normalizedQuery.includes(` ${normalizedKeyword} `)) {
+        continue;
       }
+      if (/^br0[1-8]$/.test(normalizedKeyword)) {
+        score += 8;
+        continue;
+      }
+      const wordCount = normalizedKeyword.split(/\s+/).length;
+      const isGenericKeyword = ['ma qr', 'sach', 'tai lieu'].includes(normalizedKeyword);
+      score += isGenericKeyword
+        ? 0.5
+        : wordCount * 2 + Math.min(normalizedKeyword.length, 24) / 24;
     }
-    if (score > bestScore) {
-      bestScore = score;
-      bestMatch = item;
-    }
-  }
+    return { item, index, score };
+  })
+    .filter(({ score }) => score > 0)
+    .sort((left, right) => right.score - left.score);
 
-  return bestScore >= 1 ? bestMatch.answer : null;
+  if (scores.length === 0) return null;
+  const [best, second] = scores;
+  if (second && best.score - second.score < 0.25) {
+    return { ambiguous: true, answer: null, intentIds: [best.index, second.index] };
+  }
+  return {
+    ambiguous: false,
+    answer: best.item.answer,
+    intentId: best.index,
+    confidence: best.score,
+  };
+}
+
+export function findInstantAnswer(query) {
+  const match = matchInstantAnswer(query);
+  return match && !match.ambiguous ? match.answer : null;
 }

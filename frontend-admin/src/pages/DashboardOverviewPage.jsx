@@ -21,6 +21,7 @@ import {
 } from 'chart.js'
 import { Bar, Doughnut } from 'react-chartjs-2'
 import MetricCard from '../components/MetricCard'
+import aiApi from '../services/aiApi'
 import statsApi from '../services/statsApi'
 
 /* Đăng ký các mô-đun cần thiết của Chart.js để vẽ biểu đồ */
@@ -46,6 +47,7 @@ export default function DashboardOverviewPage() {
   const [activityPeriod, setActivityPeriod] = useState('week')
   const [categoryShare, setCategoryShare] = useState(null)
   const [recentOrders, setRecentOrders] = useState([])
+  const [chatFeedbackMetrics, setChatFeedbackMetrics] = useState(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -70,6 +72,22 @@ export default function DashboardOverviewPage() {
     }
 
     loadDashboardData()
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    aiApi.getChatFeedbackMetrics()
+      .then((data) => {
+        if (active) setChatFeedbackMetrics(data)
+      })
+      .catch((error) => {
+        if (error?.response?.status !== 403 && active) {
+          console.warn('Không thể tải chỉ số phản hồi chatbot:', error?.message || error)
+        }
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   const activityChart = useMemo(
@@ -199,6 +217,47 @@ export default function DashboardOverviewPage() {
           color="violet"
         />
       </section>
+
+      {chatFeedbackMetrics && (
+        <section
+          className="panel"
+          style={{ marginTop: '16px' }}
+          aria-label="Chất lượng chatbot"
+        >
+          <div className="panel__header">
+            <div>
+              <h2>Phản hồi chatbot</h2>
+              <p>Tổng hợp 30 ngày gần nhất · Không lưu nội dung câu hỏi</p>
+            </div>
+          </div>
+          <div className="metric-grid">
+            <MetricCard
+              title="Lượt đánh giá"
+              value={Number(chatFeedbackMetrics.totalVotes || 0).toLocaleString('vi-VN')}
+              change="Chatbot Thủ thư số"
+              changeLabel="· phản hồi đã ghi nhận"
+              icon={ClipboardList}
+              color="blue"
+            />
+            <MetricCard
+              title="Hữu ích"
+              value={`${Number(chatFeedbackMetrics.helpfulRatePercent || 0).toLocaleString('vi-VN')}%`}
+              change={`${Number(chatFeedbackMetrics.helpfulVotes || 0).toLocaleString('vi-VN')} lượt`}
+              changeLabel="· đánh giá tích cực"
+              icon={CheckCircle2}
+              color="green"
+            />
+            <MetricCard
+              title="Chưa hữu ích"
+              value={Number(chatFeedbackMetrics.notHelpfulVotes || 0).toLocaleString('vi-VN')}
+              change="Cần cải thiện"
+              changeLabel="· đánh giá tiêu cực"
+              icon={AlertCircle}
+              color="violet"
+            />
+          </div>
+        </section>
+      )}
 
       {/* Khu vực 2 biểu đồ Chart.js */}
       <section className="dashboard-grid" style={{ marginTop: '16px' }} aria-label="Biểu đồ thống kê">
