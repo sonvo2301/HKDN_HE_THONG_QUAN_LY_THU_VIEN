@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  DEFAULT_STUDENT_PROFILE,
   getInitials,
   getStoredStudentProfile,
   saveAuthSession,
@@ -17,11 +16,12 @@ describe('studentSession helpers (TV2 & TV3 Sync)', () => {
     localStorage.clear();
   });
 
-  it('trả về profile mặc định thống nhất khi chưa đăng nhập', () => {
+  it('không gán tài khoản mẫu khi chưa đăng nhập', () => {
     const profile = getStoredStudentProfile();
-    expect(profile.fullName).toBe(DEFAULT_STUDENT_PROFILE.fullName);
-    expect(profile.studentId).toBe(DEFAULT_STUDENT_PROFILE.studentId);
-    expect(profile.initials).toBe('VA');
+    expect(profile.fullName).toBe('Sinh viên');
+    expect(profile.studentId).toBe('');
+    expect(profile.initials).toBe('SV');
+    expect(profile.username).toBe('');
   });
 
   it('lưu và đọc đúng phiên đăng nhập từ localStorage', () => {
@@ -39,7 +39,7 @@ describe('studentSession helpers (TV2 & TV3 Sync)', () => {
 
     clearAuthSession();
     expect(localStorage.getItem('token')).toBeNull();
-    expect(getStoredStudentProfile().studentId).toBe(DEFAULT_STUDENT_PROFILE.studentId);
+    expect(getStoredStudentProfile().studentId).toBe('');
   });
 
   it('đồng bộ giỏ mượn giữa key chung và key legacy tv3', () => {
@@ -48,6 +48,17 @@ describe('studentSession helpers (TV2 & TV3 Sync)', () => {
 
     expect(loadCartItems([])).toEqual(sampleCart);
     expect(JSON.parse(localStorage.getItem('uth_library_cart_tv3'))).toEqual(sampleCart);
+  });
+
+  it('xóa đúng cặp sách mẫu đã được lưu từ phiên bản giỏ hàng cũ', () => {
+    localStorage.setItem(
+      'uth_library_cart',
+      JSON.stringify([{ id: 1, title: 'Sách mẫu 1' }, { id: 2, title: 'Sách mẫu 2' }])
+    );
+
+    expect(loadCartItems([], [1, 2])).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('uth_library_cart'))).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('uth_library_cart_tv3'))).toEqual([]);
   });
 
   it('chuẩn hóa dữ liệu sách đang mượn từ Backend BorrowService', () => {

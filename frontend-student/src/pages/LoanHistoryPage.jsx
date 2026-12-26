@@ -21,7 +21,6 @@ import {
 import { borrowApi } from '../services/borrowApi';
 import {
   getStoredStudentProfile,
-  hasValidAuthToken,
   mapReturnedHistoryItemsFromOrders,
 } from '../utils/studentSession';
 import { normalizeCampusCode } from '../utils/campusStock';
@@ -32,90 +31,6 @@ import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
  * LoanHistoryPage - Trang Lịch sử mượn trả & Đối soát tiền phạt cho Mobile/Tablet (TV2)
  * Đồng bộ quy tắc nghiệp vụ UTH (BR02 45 ngày, BR04 phạt 5.000đ/ngày) và bảng màu #00666b.
  */
-const INITIAL_HISTORY = [
-  {
-    id: 'H-01',
-    orderCode: 'PM-UTH-2026-061',
-    receiptCode: 'BL-UTH-26-8812',
-    title: 'Giải tích 1 - Giáo trình Đại học GTVT',
-    code: 'CB-GT1-012',
-    author: 'TS. Đặng Văn Minh',
-    category: 'CƠ BẢN',
-    borrowDate: '10/10/2026',
-    dueDate: '24/10/2026',
-    actualReturnDate: '23/10/2026',
-    campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-    librarian: 'Nguyễn Thị Mai (TT-04)',
-    bookCondition: 'Nguyên vẹn tem mã vạch',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'ON_TIME', // ON_TIME | LATE | CANCELLED
-    note: 'Tình trạng sách nguyên vẹn khi trả tại quầy Pick & Go.',
-  },
-  {
-    id: 'H-02',
-    orderCode: 'PM-UTH-2026-048',
-    receiptCode: 'BL-UTH-26-8204',
-    title: 'Cơ sở dữ liệu phân tán & SQL Server',
-    code: 'CNTT-DB-009',
-    author: 'ThS. Hoàng Anh Tuấn',
-    category: 'CÔNG NGHỆ THÔNG TIN',
-    borrowDate: '22/09/2026',
-    dueDate: '06/10/2026',
-    actualReturnDate: '09/10/2026',
-    campus: 'Cơ sở 1 - Võ Oanh (Bình Thạnh)',
-    librarian: 'Trần Văn Hùng (TT-02)',
-    bookCondition: 'Tốt, sạch sẽ',
-    overdueDays: 3,
-    fineAmount: 15000, // 3 ngày * 5.000đ (BR04)
-    finePaid: true,
-    paymentMethod: 'Chuyển khoản QR',
-    status: 'LATE',
-    note: 'Trễ 3 ngày theo quy định BR04 (5.000đ/ngày), đã hoàn tất đối soát.',
-  },
-  {
-    id: 'H-03',
-    orderCode: 'PM-UTH-2026-035',
-    receiptCode: 'BL-UTH-26-7641',
-    title: 'Vận tải đa phương thức và Cảng biển',
-    code: 'LG-VT-015',
-    author: 'PGS.TS Nguyễn Hữu Phước',
-    category: 'LOGISTICS',
-    borrowDate: '05/09/2026',
-    dueDate: '19/09/2026',
-    actualReturnDate: '18/09/2026',
-    campus: 'Cơ sở 2 - Thủ Đức',
-    librarian: 'Lê Hoàng Yến (TT-07)',
-    bookCondition: 'Nguyên bản',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'ON_TIME',
-    note: 'Trả đúng hạn tại quầy tiếp nhận Cơ sở 2.',
-  },
-  {
-    id: 'H-04',
-    orderCode: 'DH-UTH-2026-029',
-    receiptCode: '—',
-    title: 'Kinh tế vận tải biển quốc tế',
-    code: 'KT-VTB-007',
-    author: 'TS. Vũ Thị Lan',
-    category: 'KINH TẾ',
-    borrowDate: '28/08/2026',
-    dueDate: '—',
-    actualReturnDate: '—',
-    campus: 'Cơ sở 3 - Quận 12',
-    librarian: '—',
-    bookCondition: '—',
-    overdueDays: 0,
-    fineAmount: 0,
-    finePaid: true,
-    status: 'CANCELLED',
-    note: 'Sinh viên hủy đơn đặt trước giờ hẹn lấy tại quầy.',
-  },
-];
-
 const HISTORY_FILTERS = [
   { id: 'ALL', label: 'Tất cả' },
   { id: 'ON_TIME', label: 'Đúng hạn' },
@@ -161,7 +76,7 @@ export default function LoanHistoryPage({
   onNavigateLoans,
 }) {
   const studentProfile = getStoredStudentProfile();
-  const [history, setHistory] = useState(INITIAL_HISTORY);
+  const [history, setHistory] = useState([]);
   const [unpaidFineTotal, setUnpaidFineTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [dataLoadError, setDataLoadError] = useState(false);
@@ -211,7 +126,7 @@ export default function LoanHistoryPage({
           if (cancelled) return;
           setDataLoadError(false);
           const mapped = mapReturnedHistoryItemsFromOrders(data);
-          setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
+          setHistory(mapped);
           if (Array.isArray(finesData)) {
             const totalUnpaid = finesData
               .filter((f) => f?.status === 'UNPAID')
@@ -223,7 +138,7 @@ export default function LoanHistoryPage({
         .catch(() => {
           if (!cancelled) {
             setDataLoadError(true);
-            setHistory(hasValidAuthToken() ? [] : INITIAL_HISTORY);
+            setHistory([]);
             setUnpaidFineTotal(0);
             setIsLoading(false);
           }
@@ -244,7 +159,7 @@ export default function LoanHistoryPage({
       .then(([data, finesData]) => {
         setDataLoadError(false);
         const mapped = mapReturnedHistoryItemsFromOrders(data);
-        setHistory(mapped.length > 0 || hasValidAuthToken() ? mapped : INITIAL_HISTORY);
+        setHistory(mapped);
         if (Array.isArray(finesData)) {
           const totalUnpaid = finesData
             .filter((f) => f?.status === 'UNPAID')
@@ -256,7 +171,7 @@ export default function LoanHistoryPage({
       })
       .catch(() => {
         setDataLoadError(true);
-        setHistory(hasValidAuthToken() ? [] : INITIAL_HISTORY);
+        setHistory([]);
         setUnpaidFineTotal(0);
         setIsLoading(false);
         if (onShowToast) onShowToast('Không thể tải lịch sử mượn trả, vui lòng thử lại!');

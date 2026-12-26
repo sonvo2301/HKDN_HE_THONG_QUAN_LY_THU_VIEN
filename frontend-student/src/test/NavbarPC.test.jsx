@@ -1,8 +1,13 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, it, expect, vi } from 'vitest';
 import NavbarPC from '../components/layout/NavbarPC';
+
+function CurrentPath() {
+  const { pathname } = useLocation();
+  return <span data-testid="current-path">{pathname}</span>;
+}
 
 describe('NavbarPC Component (TV3 Desktop Web)', () => {
   it('hiển thị logo Thư viện UTH và các liên kết điều hướng chính', () => {
@@ -53,6 +58,20 @@ describe('NavbarPC Component (TV3 Desktop Web)', () => {
     fireEvent.click(catalogBtn);
 
     expect(setActiveTab).toHaveBeenCalledWith('catalog');
+  });
+
+  it('đưa người chưa đăng nhập đến màn hình đăng nhập khi bấm tài khoản', () => {
+    localStorage.clear();
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <NavbarPC activeTab="home" setActiveTab={vi.fn()} />
+        <CurrentPath />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Tài khoản sinh viên UTH/i }));
+
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/login');
   });
 
   it('cho phép nhập từ khóa tìm kiếm và xóa từ khóa', () => {

@@ -22,28 +22,10 @@ import {
   FileText,
   Loader2,
   MapPin,
-  Sparkles,
   LogIn,
   UserPlus,
   Check,
 } from 'lucide-react';
-
-const DEMO_ACCOUNTS = [
-  {
-    id: '2151053001',
-    label: 'Nguyễn Văn A',
-    code: '2151053001',
-    password: 'Matkhau@123',
-    major: 'CNTT',
-  },
-  {
-    id: 'sv2026',
-    label: 'Võ Hoàng Phúc',
-    code: 'sv2026',
-    password: 'Matkhau@123',
-    major: 'Logistics',
-  },
-];
 
 const REMEMBER_LOGIN_ID_KEY = 'uth_remembered_login_id';
 
@@ -96,10 +78,10 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
 
   // State - Đăng nhập (ưu tiên dữ liệu vừa đăng ký chuyển sang từ /register hoặc MSSV đã ghi nhớ)
   const [loginIdentifier, setLoginIdentifier] = useState(
-    () => routeState.registeredIdentifier || readRememberedLoginId() || '2151053001'
+    () => routeState.registeredIdentifier || readRememberedLoginId()
   );
   const [loginPassword, setLoginPassword] = useState(
-    () => routeState.registeredPassword || 'Matkhau@123'
+    () => routeState.registeredPassword || ''
   );
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -438,7 +420,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
       );
       if (onAuthSuccess) {
         onAuthSuccess({
-          name: user.fullName || user.name || 'Nguyễn Văn A',
+          name: user.fullName || user.name || 'Sinh viên',
           studentId: user.studentId || user.username || cleanId,
           email: user.email || `${cleanId}@ut.edu.vn`,
         });
@@ -536,13 +518,6 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         err?.message || 'Không thể đăng ký tài khoản lúc này. Vui lòng kiểm tra lại thông tin.'
       );
     }
-  };
-
-  const handleSelectDemoAccount = (account) => {
-    setLoginIdentifier(account.code);
-    setLoginPassword(account.password);
-    setErrorMsg('');
-    showToast(`Đã điền tài khoản mẫu: ${account.label} (${account.code})`);
   };
 
   const openForgotPassword = () => {
@@ -957,48 +932,6 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                       )}
                     </button>
                   </form>
-
-                  {/* Điền nhanh tài khoản mẫu 1 chạm */}
-                  <div className="rounded-2xl bg-[#f4f8f7] border border-teal-200/70 p-3.5 space-y-2.5 select-none">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#00666b]">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Điền nhanh tài khoản mẫu UTH</span>
-                      </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-[#00666b]">
-                        Tài khoản mẫu sinh viên
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
-                      {DEMO_ACCOUNTS.map((acc) => {
-                        const isSelected = loginIdentifier.trim() === acc.code;
-                        return (
-                          <button
-                            key={acc.id}
-                            type="button"
-                            onClick={() => handleSelectDemoAccount(acc)}
-                            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-white border-[#00666b] ring-2 ring-[#00666b]/15 shadow-sm'
-                                : 'bg-white/80 hover:bg-white border-slate-200/90 hover:border-teal-300'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <span className="block text-xs font-bold text-slate-800 truncate">
-                                {acc.label}
-                              </span>
-                              <span className="block text-[11px] font-mono text-slate-500 tabular-nums">
-                                {acc.code} · {acc.major}
-                              </span>
-                            </div>
-                            {isSelected && (
-                              <CheckCircle2 className="w-4 h-4 text-[#00666b] shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
 
                   <div className="space-y-3.5 pt-0.5">
                     <div className="text-center text-xs sm:text-[13px] text-slate-600">
