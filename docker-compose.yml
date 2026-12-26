@@ -67,6 +67,8 @@ services:
       MAIL_USERNAME: "${MAIL_USERNAME:-}"
       MAIL_PASSWORD: "${MAIL_PASSWORD:-}"
       APP_STUDENT_URL: "${APP_STUDENT_URL:-https://uth-library-student.vercel.app}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-2.0-flash-lite}"
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     restart: unless-stopped

@@ -23,15 +23,22 @@ vi.mock('../services/returnApi', () => ({
   },
 }));
 
+vi.mock('../services/axiosClient', () => ({
+  default: {
+    post: vi.fn(),
+  },
+}));
+
 import bookApi from '../services/bookApi';
 import borrowApi from '../services/borrowApi';
 import returnApi from '../services/returnApi';
-import { sendMessageToAI, clearChatServiceCache } from '../services/aiChatService';
+import axiosClient from '../services/axiosClient';
+import { sendMessageToAI } from '../services/aiChatService';
 
 describe('aiChatService (Đồng bộ RAG & Hệ thống UTH)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    clearChatServiceCache();
+    axiosClient.post.mockRejectedValue(new Error('AI backend unavailable'));
     localStorage.clear();
 
     bookApi.getFilterStats.mockResolvedValue({
@@ -76,6 +83,15 @@ describe('aiChatService (Đồng bộ RAG & Hệ thống UTH)', () => {
       totalElements: 1,
       isFallback: false,
     });
+    axiosClient.post.mockResolvedValueOnce({
+      data: {
+        requestId: 'chat-301',
+        text: 'Có sách Quản trị chuỗi cung ứng toàn cầu.',
+        matchedBooks: [logisticsBook],
+        source: 'ai',
+        generatedAt: '2026-12-25T10:00:00',
+      },
+    });
 
     const result = await sendMessageToAI([], 'Tìm giúp mình sách logistics');
 
@@ -89,6 +105,11 @@ describe('aiChatService (Đồng bộ RAG & Hệ thống UTH)', () => {
     expect(result.text).toContain('CS1: 3, CS2: 3, CS3: 1');
     expect(result.matchedBooks).toHaveLength(1);
     expect(result.matchedBooks[0].id).toBe(301);
+    expect(axiosClient.post).toHaveBeenCalledWith('/ai/chat', {
+      message: 'Tìm giúp mình sách logistics',
+      history: [],
+      bookIds: [301],
+    });
   });
 
   it('yêu cầu đăng nhập khi hỏi thông tin cá nhân lúc chưa đăng nhập', async () => {
@@ -97,6 +118,8 @@ describe('aiChatService (Đồng bộ RAG & Hệ thống UTH)', () => {
     const result = await sendMessageToAI([], 'Sách của tôi đang mượn là gì?');
 
     expect(result.text).toContain('/login');
+    expect(result.isPrivate).toBe(true);
+    expect(axiosClient.post).not.toHaveBeenCalled();
   });
 
   it('hiển thị đúng dữ liệu cá nhân (sách đang mượn, đơn Pick & Go, phiếu hẹn trả, nợ phạt) khi đã đăng nhập', async () => {
@@ -150,6 +173,8 @@ describe('aiChatService (Đồng bộ RAG & Hệ thống UTH)', () => {
     expect(loansReply.text).toContain('1/20 cuốn');
     expect(loansReply.text).toContain('An toàn và bảo mật thông tin');
     expect(loansReply.text).toContain('/loans');
+    expect(loansReply.isPrivate).toBe(true);
+    expect(axiosClient.post).not.toHaveBeenCalled();
 
     const orderReply = await sendMessageToAI([], 'Đơn đặt mượn của tôi');
     expect(orderReply.text).toContain('OD-20261205-2026');

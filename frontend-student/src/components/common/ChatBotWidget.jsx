@@ -6,12 +6,28 @@ import {
   BookOpen,
   ChevronDown,
   ArrowRight,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
-import { sendMessageToAI } from '../../services/aiChatService';
+import {
+  sendMessageToAI,
+  submitChatFeedback,
+} from '../../services/aiChatService';
 import { QUICK_SUGGESTIONS, BOT_NAME } from '../../data/chatbotKnowledge';
 
 const BUTTON_SIZE = 58; // Đường kính nút tròn (px)
 const PADDING = 20; // Khoảng cách an toàn so với mép màn hình
+const SOURCE_LABELS = {
+  ai: 'AI dựa trên danh mục đã xác minh',
+  instant: 'Kho tri thức thư viện',
+  personal: 'Dữ liệu tài khoản đã đăng nhập',
+  fallback: 'Chế độ dự phòng',
+  guardrail: 'Phạm vi hỗ trợ thư viện',
+};
+
+const createLocalRequestId = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 const createWelcomeMessage = () => ({
   id: 'welcome',
@@ -210,16 +226,30 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
       const conversationHistory = messages.map((m) => ({
         role: m.role,
         text: m.text,
-      }));
+        isPrivate: m.isPrivate,
+      })).filter((message) => !message.isPrivate);
 
       const response = await sendMessageToAI(conversationHistory, text);
+      if (response.isPrivate) {
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === userMsg.id
+              ? { ...message, isPrivate: true }
+              : message,
+          ),
+        );
+      }
 
       const aiMsg = {
         id: `ai-${Date.now()}`,
+        requestId: response.requestId || createLocalRequestId(),
         role: 'model',
         text: response.text,
         matchedBooks: response.matchedBooks,
         isFallback: response.isFallback,
+        isPrivate: response.isPrivate,
+        source: response.source,
+        generatedAt: response.generatedAt,
         timestamp: new Date(),
       };
 
@@ -229,8 +259,10 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
         ...prev,
         {
           id: `error-${Date.now()}`,
+          requestId: createLocalRequestId(),
           role: 'model',
           text: 'Xin lỗi bạn, có sự cố tạm thời khi xử lý tin nhắn. Bạn thử lại giúp mình nhé! 🙏',
+          source: 'fallback',
           timestamp: new Date(),
         },
       ]);
@@ -241,6 +273,37 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
 
   const handleResetChat = () => {
     setMessages([createWelcomeMessage()]);
+  };
+
+  const handleMessageFeedback = async (message, helpful) => {
+    if (!message.requestId || ['sending', 'sent'].includes(message.feedbackStatus)) {
+      return;
+    }
+    setMessages((current) =>
+      current.map((item) =>
+        item.id === message.id ? { ...item, feedbackStatus: 'sending' } : item,
+      ),
+    );
+    try {
+      await submitChatFeedback({
+        requestId: message.requestId,
+        helpful,
+        source: message.source || 'fallback',
+      });
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id
+            ? { ...item, feedbackStatus: 'sent', helpful }
+            : item,
+        ),
+      );
+    } catch {
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id ? { ...item, feedbackStatus: 'error' } : item,
+        ),
+      );
+    }
   };
 
   const renderFormattedText = (text) => {
@@ -456,6 +519,53 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
                             <ArrowRight className="w-3 h-3" />
                           </button>
                         ))}
+                      </div>
+                    )}
+
+                    {!isUser && msg.id !== 'welcome' && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-100">
+                        <p className="text-[9px] text-slate-500">
+                          Nguồn: {SOURCE_LABELS[msg.source] || 'Trợ lý thư viện'}
+                          {msg.source === 'ai' && msg.generatedAt
+                            ? ` · ${new Date(msg.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                            : ''}
+                        </p>
+                        {msg.feedbackStatus === 'sent' ? (
+                          <p className="mt-1 text-[10px] text-emerald-700" role="status">
+                            Cảm ơn bạn đã đánh giá câu trả lời.
+                          </p>
+                        ) : (
+                          <div className="mt-1 flex items-center gap-2">
+                            <span className="text-[10px] text-slate-500">
+                              Câu trả lời này hữu ích?
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Phản hồi hữu ích"
+                              title="Câu trả lời hữu ích"
+                              disabled={msg.feedbackStatus === 'sending'}
+                              onClick={() => handleMessageFeedback(msg, true)}
+                              className="p-1 text-slate-500 hover:text-emerald-700 disabled:opacity-50"
+                            >
+                              <ThumbsUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Phản hồi chưa hữu ích"
+                              title="Câu trả lời chưa hữu ích"
+                              disabled={msg.feedbackStatus === 'sending'}
+                              onClick={() => handleMessageFeedback(msg, false)}
+                              className="p-1 text-slate-500 hover:text-rose-700 disabled:opacity-50"
+                            >
+                              <ThumbsDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                        {msg.feedbackStatus === 'error' && (
+                          <p className="text-[10px] text-rose-700" role="alert">
+                            Chưa gửi được phản hồi. Bạn có thể thử lại.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

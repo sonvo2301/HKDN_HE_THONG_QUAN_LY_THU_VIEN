@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import axiosClient from '../services/axiosClient';
 import {
   UTH_CATEGORIES,
   removeVietnameseAccents,
@@ -10,7 +11,17 @@ import {
   expandQueryWithAI,
 } from '../services/aiSearchService';
 
+vi.mock('../services/axiosClient', () => ({
+  default: {
+    post: vi.fn(),
+  },
+}));
+
 describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)', () => {
+  beforeEach(() => {
+    axiosClient.post.mockRejectedValue(new Error('AI backend unavailable'));
+  });
+
   const sampleBook = {
     id: 1,
     title: 'Lập trình Python từ cơ bản đến nâng cao',
@@ -108,6 +119,27 @@ describe('aiSearchService (Tìm kiếm Thông minh Bằng AI & Fuzzy Matching)',
   });
 
   describe('6. Mở rộng câu truy vấn bằng AI (expandQueryWithAI)', () => {
+    it('gửi ý định tìm kiếm tới API backend và chuẩn hóa kết quả', async () => {
+      axiosClient.post.mockResolvedValueOnce({
+        data: {
+          success: true,
+          correctedQuery: 'Quy hoạch cảng biển',
+          keywords: ['cảng biển'],
+          category: 'Hàng hải & Khoa học hàng hải',
+          explanation: 'Tìm sách hàng hải',
+          aiGenerated: true,
+        },
+      });
+
+      const result = await expandQueryWithAI('quy hoạch cảng biển nâng cao');
+
+      expect(axiosClient.post).toHaveBeenCalledWith('/ai/search-intent', {
+        query: 'quy hoạch cảng biển nâng cao',
+      });
+      expect(result.category).toBe('Hàng hải & Khoa học hàng hải');
+      expect(result.isAiGenerated).toBe(true);
+    });
+
     it('suy diễn ý định khi tìm "sách làm web" đúng chuyên ngành UTH mới', async () => {
       const aiResult = await expandQueryWithAI('sach hoc lam web cho nguoi moi');
       expect(aiResult.success).toBe(true);
