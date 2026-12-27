@@ -3,7 +3,6 @@ package com.library.controller;
 import com.library.common.response.ApiResponse;
 import com.library.entity.User;
 import com.library.enums.BookCondition;
-import com.library.enums.BookCopyStatus;
 import com.library.service.BookCopyService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +29,7 @@ public class BookCopyController {
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getCopiesByBook(
             @PathVariable Long bookId,
             @RequestParam(required = false) String campus,
-            @RequestParam(required = false) BookCopyStatus status,
+            @RequestParam(required = false) String status,
             @AuthenticationPrincipal User currentUser
     ) {
         List<Map<String, Object>> copies = bookCopyService.getCopiesByBook(bookId, campus, status, currentUser);

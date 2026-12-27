@@ -44,19 +44,25 @@ export default function UserProfilePage({
   onShowToast,
   onBack,
   initialTab = "card",
+  passwordOnly = false,
   onAddToCart,
   onViewDetail,
   cartItems = [],
   borrowedBookIds = [],
 }) {
   const allowedTabs = ["card", "bookmarks", "profile", "password"];
-  const safeInitial = allowedTabs.includes(initialTab) ? initialTab : "card";
+  const safeInitial = passwordOnly
+    ? "password"
+    : allowedTabs.includes(initialTab)
+      ? initialTab
+      : "card";
   const [activeTab, setActiveTab] = useState(safeInitial); // 'card' | 'bookmarks' | 'profile' | 'password'
+  const effectiveTab = passwordOnly ? "password" : activeTab;
   useEffect(() => {
-    if (allowedTabs.includes(initialTab)) {
+    if (!passwordOnly && allowedTabs.includes(initialTab)) {
       setActiveTab(initialTab);
     }
-  }, [initialTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initialTab, passwordOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   const [profile, setProfile] = useState(() => getStoredStudentProfile());
   const [loadingProfile, setLoadingProfile] = useState(false);
 
@@ -280,51 +286,57 @@ export default function UserProfilePage({
   return (
     <div className="space-y-6 animate-in fade-in duration-150 max-w-5xl mx-auto">
       {/* Header Banner */}
-      <div className="relative rounded-3xl overflow-hidden shadow-xl border border-teal-800/40 bg-gradient-to-r from-[#00383b] via-[#004e53] to-[#00282b] text-white p-6 sm:p-8">
+      <div className={`relative rounded-3xl overflow-hidden shadow-xl border border-teal-800/40 bg-gradient-to-r from-[#00383b] via-[#004e53] to-[#00282b] text-white ${passwordOnly ? "p-4 sm:p-6" : "p-6 sm:p-8"}`}>
         <div className="absolute -top-20 -right-20 w-72 h-72 bg-teal-400/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-1 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="w-16 h-16 rounded-2xl bg-white text-[#00666B] flex items-center justify-center font-heading font-black text-xl shadow-lg shrink-0 ring-4 ring-white/15">
+        <div className={`relative z-1 flex items-center justify-between gap-4 ${passwordOnly ? "flex-row" : "flex-col sm:flex-row sm:items-center gap-5"}`}>
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className={`${passwordOnly ? "w-12 h-12 text-base" : "w-16 h-16 text-xl"} rounded-2xl bg-white text-[#00666B] flex items-center justify-center font-heading font-black shadow-lg shrink-0 ring-4 ring-white/15`}>
               {profile.initials}
             </div>
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white truncate">
-                  {profile.fullName || "Sinh viên UTH"}
-                </h1>
-                <span
-                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                    isLocked
-                      ? "bg-rose-500/20 text-rose-200 border-rose-300/40"
-                      : "bg-emerald-500/20 text-emerald-200 border-emerald-300/40"
-                  }`}
-                >
-                  {isLocked ? "Tài khoản bị khóa" : "Thẻ bạn đọc hoạt động"}
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-teal-100/90 font-mono">
-                MSSV: <strong className="text-white">{studentIdDisplay}</strong>
-                {profile.email && (
-                  <>
-                    <span className="mx-2 text-teal-400/60">·</span>
-                    <span className="font-sans">{profile.email}</span>
-                  </>
-                )}
-              </p>
-              {profile.major && (
-                <p className="text-xs text-teal-200/90 flex items-center gap-1.5">
-                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{profile.major}</span>
+            {passwordOnly ? (
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-white truncate">
+                {profile.fullName || "Sinh viên UTH"}
+              </h1>
+            ) : (
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white truncate">
+                    {profile.fullName || "Sinh viên UTH"}
+                  </h1>
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                      isLocked
+                        ? "bg-rose-500/20 text-rose-200 border-rose-300/40"
+                        : "bg-emerald-500/20 text-emerald-200 border-emerald-300/40"
+                    }`}
+                  >
+                    {isLocked ? "Tài khoản bị khóa" : "Thẻ bạn đọc hoạt động"}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-teal-100/90 font-mono">
+                  MSSV: <strong className="text-white">{studentIdDisplay}</strong>
+                  {profile.email && (
+                    <>
+                      <span className="mx-2 text-teal-400/60">·</span>
+                      <span className="font-sans">{profile.email}</span>
+                    </>
+                  )}
                 </p>
-              )}
-            </div>
+                {profile.major && (
+                  <p className="text-xs text-teal-200/90 flex items-center gap-1.5">
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{profile.major}</span>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer self-start sm:self-center shrink-0 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer self-center shrink-0 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Quay lại</span>
@@ -335,63 +347,65 @@ export default function UserProfilePage({
 
       {/* Tabs chuyển đổi */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="p-2 border-b border-slate-200 bg-slate-100/80 flex flex-wrap gap-1.5 text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => setActiveTab("card")}
-            className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
-              activeTab === "card"
-                ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
-          >
-            <QrCode className="w-4 h-4" />
-            <span>Thẻ bạn đọc (Mã QR)</span>
-          </button>
+        {!passwordOnly && (
+          <div className="p-2 border-b border-slate-200 bg-slate-100/80 flex flex-wrap gap-1.5 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setActiveTab("card")}
+              className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
+                effectiveTab === "card"
+                  ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+              }`}
+            >
+              <QrCode className="w-4 h-4" />
+              <span>Thẻ bạn đọc (Mã QR)</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("bookmarks")}
-            className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
-              activeTab === "bookmarks"
-                ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
-          >
-            <Bookmark className="w-4 h-4" />
-            <span>Sách quan tâm ({savedIds.length})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("bookmarks")}
+              className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
+                effectiveTab === "bookmarks"
+                  ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+              }`}
+            >
+              <Bookmark className="w-4 h-4" />
+              <span>Sách quan tâm ({savedIds.length})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("profile")}
-            className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
-              activeTab === "profile"
-                ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
-          >
-            <UserRound className="w-4 h-4" />
-            <span>Thông tin cá nhân</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("profile")}
+              className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
+                effectiveTab === "profile"
+                  ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+              }`}
+            >
+              <UserRound className="w-4 h-4" />
+              <span>Thông tin cá nhân</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("password")}
-            className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
-              activeTab === "password"
-                ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
-          >
-            <KeyRound className="w-4 h-4" />
-            <span>Đổi mật khẩu</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab("password")}
+              className={`px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer transition-all ${
+                effectiveTab === "password"
+                  ? "bg-white text-[#00666B] shadow-2xs border border-slate-200/80"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+              }`}
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>Đổi mật khẩu</span>
+            </button>
+          </div>
+        )}
 
         <div className="p-6 sm:p-8">
           {/* TAB 1: THẺ BẠN ĐỌC & MÃ QR SINH VIÊN */}
-          {activeTab === "card" && (
+          {effectiveTab === "card" && (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
               <div className="md:col-span-7 space-y-4">
                 <div className="rounded-3xl bg-gradient-to-br from-[#00383b] via-[#00666B] to-[#004246] text-white p-6 shadow-xl border border-teal-500/30 space-y-5 relative overflow-hidden">
@@ -505,7 +519,7 @@ export default function UserProfilePage({
           )}
 
           {/* TAB 2: SÁCH QUAN TÂM ĐÃ LƯU */}
-          {activeTab === "bookmarks" && (
+          {effectiveTab === "bookmarks" && (
             <div className="space-y-4">
               {loadingSaved ? (
                 <div className="py-12 flex flex-col items-center gap-2 text-slate-500 text-xs">
@@ -623,7 +637,7 @@ export default function UserProfilePage({
           )}
 
           {/* TAB 3: THAY ĐỔI THÔNG TIN CÁ NHÂN */}
-          {activeTab === "profile" && (
+          {effectiveTab === "profile" && (
             <form onSubmit={handleSaveProfile} className="max-w-2xl space-y-5">
               {loadingProfile && (
                 <div className="text-xs text-slate-500 flex items-center gap-2">
@@ -747,7 +761,7 @@ export default function UserProfilePage({
           )}
 
           {/* TAB 3: ĐỔI MẬT KHẨU */}
-          {activeTab === "password" && (
+          {effectiveTab === "password" && (
             <form onSubmit={handleChangePassword} className="max-w-lg space-y-4">
               {pwError && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">

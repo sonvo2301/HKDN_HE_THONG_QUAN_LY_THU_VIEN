@@ -23,6 +23,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -308,11 +309,52 @@ public class DashboardService {
             book.setAvailableQuantity(request.getAvailableCopies() != null ? request.getAvailableCopies() : request.getAvailableQuantity());
         }
 
+        boolean hasCampusAddDelta = request.getAddCs1() != null
+                || request.getAddCs2() != null
+                || request.getAddCs3() != null;
+
         boolean explicitCampusQty = request.getCs1Quantity() != null
                 || request.getCs2Quantity() != null
                 || request.getCs3Quantity() != null;
 
-        if (explicitCampusQty) {
+        if (hasCampusAddDelta) {
+            int a1 = Objects.requireNonNullElse(request.getAddCs1(), 0);
+            int a2 = Objects.requireNonNullElse(request.getAddCs2(), 0);
+            int a3 = Objects.requireNonNullElse(request.getAddCs3(), 0);
+            if (a1 < 0 || a2 < 0 || a3 < 0) {
+                throw new BadRequestException("Số lượng phân bổ từng cơ sở không được là số âm");
+            }
+            int allocSum = a1 + a2 + a3;
+            int newTotal = book.getTotalQuantity() != null ? book.getTotalQuantity() : oldTotal;
+            int totalDelta = newTotal - oldTotal;
+            if (allocSum <= 0 || totalDelta <= 0) {
+                throw new BadRequestException("Số lượng nhập kho phải lớn hơn 0");
+            }
+            if (allocSum > totalDelta) {
+                throw new BadRequestException(String.format(
+                        "Tổng phân bổ 3 cơ sở (%d) không được vượt quá tổng số lượng nhập kho mới (%d)",
+                        allocSum, totalDelta
+                ));
+            }
+            if (allocSum != totalDelta) {
+                throw new BadRequestException(String.format(
+                        "Tổng phân bổ 3 cơ sở (%d) phải bằng đúng tổng số lượng nhập kho mới (%d)",
+                        allocSum, totalDelta
+                ));
+            }
+            if (currentUser != null && currentUser.getRole() == Role.LIBRARIAN) {
+                String librarianCampus = CampusCode.resolveOrDefault(currentUser.getCampus(), null);
+                boolean hasOtherCampus = (!"CS1".equals(librarianCampus) && a1 > 0)
+                        || (!"CS2".equals(librarianCampus) && a2 > 0)
+                        || (!"CS3".equals(librarianCampus) && a3 > 0);
+                if (hasOtherCampus) {
+                    throw new BadRequestException("Thủ thư chỉ được phép phân bổ sách nhập kho vào cơ sở của mình (" + CampusCode.getLabel(librarianCampus) + ")");
+                }
+            }
+            book.setCs1Quantity(oldCs1 + a1);
+            book.setCs2Quantity(oldCs2 + a2);
+            book.setCs3Quantity(oldCs3 + a3);
+        } else if (explicitCampusQty) {
             if (request.getCs1Quantity() != null) book.setCs1Quantity(Math.max(0, request.getCs1Quantity()));
             if (request.getCs2Quantity() != null) book.setCs2Quantity(Math.max(0, request.getCs2Quantity()));
             if (request.getCs3Quantity() != null) book.setCs3Quantity(Math.max(0, request.getCs3Quantity()));
@@ -644,6 +686,9 @@ public class DashboardService {
         private Integer cs1Quantity;
         private Integer cs2Quantity;
         private Integer cs3Quantity;
+        private Integer addCs1;
+        private Integer addCs2;
+        private Integer addCs3;
         private String stockCampus;
     }
 
