@@ -50,6 +50,7 @@ public class BookCopyBootstrap implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         migrateLegacyCopyCodes();
         generateMissingBookCopies();
+        reconcileLegacyActiveBorrows();
     }
 
     /**
@@ -249,6 +250,137 @@ public class BookCopyBootstrap implements ApplicationRunner {
                     inserted, missingBooks, elapsed);
         } catch (Exception ex) {
             log.error("BookCopyBootstrap: Không thể tự động sinh bản sao vật lý: {}", ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Đối soát và đồng bộ các đơn đang mượn cũ (borrow_orders.status = 'BORROWED')
+     * chưa gắn book_copy_id hoặc bản sao vẫn còn trạng thái AVAILABLE.
+     * Chạy idempotent mỗi lần khởi động Backend.
+     */
+    private void reconcileLegacyActiveBorrows() {
+        long startMs = System.currentTimeMillis();
+        try {
+            // Pass 1: Ghép 1-1 theo (book_id, campus) với các bản sao AVAILABLE chưa bị gắn vào đơn BORROWED nào khác
+            String bindByCampusSql = """
+                    WITH UnboundDetails AS (
+                        SELECT
+                            bd.id AS detail_id,
+                            bd.book_id,
+                            UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bo.pickup_campus)), ''), 'CS1')) AS campus,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY bd.book_id, UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bo.pickup_campus)), ''), 'CS1'))
+                                ORDER BY bd.id ASC
+                            ) AS rn
+                        FROM dbo.borrow_details bd
+                        INNER JOIN dbo.borrow_orders bo ON bo.id = bd.borrow_order_id
+                        WHERE bd.book_copy_id IS NULL
+                          AND bd.status IN ('BORROWING', 'OVERDUE')
+                          AND bo.status = 'BORROWED'
+                    ),
+                    FreeCopies AS (
+                        SELECT
+                            bc.id AS copy_id,
+                            bc.book_id,
+                            UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bc.campus)), ''), 'CS1')) AS campus,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY bc.book_id, UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bc.campus)), ''), 'CS1'))
+                                ORDER BY bc.copy_number ASC, bc.id ASC
+                            ) AS rn
+                        FROM dbo.book_copies bc
+                        WHERE bc.status = 'AVAILABLE'
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM dbo.borrow_details bd2
+                              INNER JOIN dbo.borrow_orders bo2 ON bo2.id = bd2.borrow_order_id
+                              WHERE bd2.book_copy_id = bc.id
+                                AND bd2.status IN ('BORROWING', 'OVERDUE')
+                                AND bo2.status = 'BORROWED'
+                          )
+                    )
+                    UPDATE bd
+                    SET bd.book_copy_id = fc.copy_id,
+                        bd.updated_at = GETDATE()
+                    FROM dbo.borrow_details bd
+                    INNER JOIN UnboundDetails ud ON ud.detail_id = bd.id
+                    INNER JOIN FreeCopies fc
+                        ON fc.book_id = ud.book_id
+                       AND fc.campus = ud.campus
+                       AND fc.rn = ud.rn;
+                    """;
+            int boundByCampus = jdbcTemplate.update(bindByCampusSql);
+
+            // Pass 2: Dự phòng ghép 1-1 theo book_id cho các đơn BORROWED cũ lệch cơ sở (nếu còn sót)
+            String bindFallbackSql = """
+                    WITH UnboundDetails AS (
+                        SELECT
+                            bd.id AS detail_id,
+                            bd.book_id,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY bd.book_id
+                                ORDER BY bd.id ASC
+                            ) AS rn
+                        FROM dbo.borrow_details bd
+                        INNER JOIN dbo.borrow_orders bo ON bo.id = bd.borrow_order_id
+                        WHERE bd.book_copy_id IS NULL
+                          AND bd.status IN ('BORROWING', 'OVERDUE')
+                          AND bo.status = 'BORROWED'
+                    ),
+                    FreeCopies AS (
+                        SELECT
+                            bc.id AS copy_id,
+                            bc.book_id,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY bc.book_id
+                                ORDER BY bc.copy_number ASC, bc.id ASC
+                            ) AS rn
+                        FROM dbo.book_copies bc
+                        WHERE bc.status = 'AVAILABLE'
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM dbo.borrow_details bd2
+                              INNER JOIN dbo.borrow_orders bo2 ON bo2.id = bd2.borrow_order_id
+                              WHERE bd2.book_copy_id = bc.id
+                                AND bd2.status IN ('BORROWING', 'OVERDUE')
+                                AND bo2.status = 'BORROWED'
+                          )
+                    )
+                    UPDATE bd
+                    SET bd.book_copy_id = fc.copy_id,
+                        bd.updated_at = GETDATE()
+                    FROM dbo.borrow_details bd
+                    INNER JOIN UnboundDetails ud ON ud.detail_id = bd.id
+                    INNER JOIN FreeCopies fc
+                        ON fc.book_id = ud.book_id
+                       AND fc.rn = ud.rn;
+                    """;
+            int boundFallback = jdbcTemplate.update(bindFallbackSql);
+
+            // Pass 3: Chuyển trạng thái toàn bộ bản sao đang thuộc đơn BORROWED sang BORROWED
+            String markBorrowedSql = """
+                    UPDATE bc
+                    SET bc.status = 'BORROWED',
+                        bc.updated_at = GETDATE()
+                    FROM dbo.book_copies bc
+                    WHERE bc.status <> 'BORROWED'
+                      AND EXISTS (
+                          SELECT 1
+                          FROM dbo.borrow_details bd
+                          INNER JOIN dbo.borrow_orders bo ON bo.id = bd.borrow_order_id
+                          WHERE bd.book_copy_id = bc.id
+                            AND bd.status IN ('BORROWING', 'OVERDUE')
+                            AND bo.status = 'BORROWED'
+                      );
+                    """;
+            int markedBorrowed = jdbcTemplate.update(markBorrowedSql);
+
+            long elapsed = System.currentTimeMillis() - startMs;
+            if (boundByCampus > 0 || boundFallback > 0 || markedBorrowed > 0) {
+                log.info("BookCopyBootstrap: Đã đối soát đơn mượn cũ (gắn theo cơ sở: {}, dự phòng: {}, cập nhật BORROWED: {}) trong {} ms.",
+                        boundByCampus, boundFallback, markedBorrowed, elapsed);
+            }
+        } catch (Exception ex) {
+            log.error("BookCopyBootstrap: Không thể đối soát bản sao cho đơn mượn cũ: {}", ex.getMessage(), ex);
         }
     }
 }
