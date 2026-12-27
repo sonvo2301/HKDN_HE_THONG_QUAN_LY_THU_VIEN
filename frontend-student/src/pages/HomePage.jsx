@@ -261,7 +261,6 @@ export default function HomePage({
 
   // Đồng bộ tổng số đầu sách & số bản sách giống bản PC
   useEffect(() => {
-    if (hasPreloadedBooks) return undefined;
     const sumCopies = (list) =>
       list.reduce(
         (sum, b) => sum + (Number(b.totalQuantity ?? b.quantity ?? 1) || 0),
@@ -275,11 +274,13 @@ export default function HomePage({
         if (cancelled) return;
         const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
         const list = Array.isArray(res?.content) ? res.content : [];
-        setInternalBooks(
-          list.length > 0 ? list : isFallback ? mockPCBooks : [],
-        );
-        setInternalError("");
-        setInternalLoading(false);
+        if (!hasPreloadedBooks) {
+          setInternalBooks(
+            list.length > 0 ? list : isFallback ? mockPCBooks : [],
+          );
+          setInternalError("");
+          setInternalLoading(false);
+        }
 
         if (list.length > 0 && !isFallback) {
           const totalTitles = Number(res.totalElements ?? list.length) || list.length;
@@ -314,7 +315,7 @@ export default function HomePage({
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !hasPreloadedBooks) {
           setInternalError(err?.message || "Không thể tải danh sách tài liệu.");
           setInternalBooks(mockPCBooks);
           setInternalLoading(false);
@@ -326,17 +327,7 @@ export default function HomePage({
     };
   }, [hasPreloadedBooks, retryTick]);
 
-  const effectiveCatalogStats = useMemo(() => {
-    if (!hasPreloadedBooks) return catalogStats;
-    const totalCopies = preloadedBooks.reduce(
-      (sum, b) => sum + (Number(b.totalQuantity ?? b.quantity ?? 1) || 0),
-      0,
-    );
-    return {
-      totalTitles: preloadedBooks.length,
-      totalCopies,
-    };
-  }, [hasPreloadedBooks, preloadedBooks, catalogStats]);
+  const effectiveCatalogStats = catalogStats;
 
   const categoryStatNames = useMemo(
     () =>
