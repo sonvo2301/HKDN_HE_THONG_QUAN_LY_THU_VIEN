@@ -453,6 +453,7 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
               <option value="AVAILABLE">Sẵn sàng</option>
               <option value="RESERVED">Đang giữ chỗ</option>
               <option value="BORROWED">Đang mượn</option>
+              <option value="UNAVAILABLE">Không khả dụng</option>
               <option value="LOST">Báo mất</option>
             </select>
 
@@ -621,6 +622,8 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
               style={{
                 background: dirtyCopies.length > 0 ? '#16a34a' : undefined,
                 borderColor: dirtyCopies.length > 0 ? '#16a34a' : undefined,
+                opacity: savingAll || dirtyCopies.length === 0 ? 0.45 : 1,
+                cursor: savingAll || dirtyCopies.length === 0 ? 'not-allowed' : 'pointer',
               }}
             >
               <Save size={14} />{' '}

@@ -51,6 +51,7 @@ public class BookCopyBootstrap implements ApplicationRunner {
         migrateLegacyCopyCodes();
         generateMissingBookCopies();
         reconcileLegacyActiveBorrows();
+        reconcileExcessBookCopies();
     }
 
     /**
@@ -381,6 +382,101 @@ public class BookCopyBootstrap implements ApplicationRunner {
             }
         } catch (Exception ex) {
             log.error("BookCopyBootstrap: Không thể đối soát bản sao cho đơn mượn cũ: {}", ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Dọn dẹp các bản sao thừa khi tổng số bản sao không mất (status <> 'LOST') lớn hơn books.total_quantity
+     * (xảy ra nếu trước đó bản sao được sinh dư khi cộng trùng active_csX hoặc khi sửa giảm kho).
+     * Chỉ xóa bản sao status = 'AVAILABLE' chưa từng gắn vào borrow_details; ưu tiên xóa ở cơ sở không có tồn kho/giữ chỗ trước,
+     * rồi tới copy_number lớn nhất. Chạy idempotent mỗi lần khởi động Backend.
+     */
+    private void reconcileExcessBookCopies() {
+        long startMs = System.currentTimeMillis();
+        try {
+            String deleteExcessSql = """
+                    WITH ExcessBooks AS (
+                        SELECT
+                            b.id AS book_id,
+                            COALESCE(b.total_quantity, 0) AS total_qty,
+                            COALESCE(b.cs1_quantity, 0) AS cs1_qty,
+                            COALESCE(b.cs2_quantity, 0) AS cs2_qty,
+                            COALESCE(b.cs3_quantity, 0) AS cs3_qty,
+                            COUNT(bc.id) - COALESCE(b.total_quantity, 0) AS excess_count
+                        FROM dbo.books b
+                        INNER JOIN dbo.book_copies bc
+                            ON bc.book_id = b.id
+                           AND bc.status <> 'LOST'
+                        GROUP BY
+                            b.id,
+                            b.total_quantity,
+                            b.cs1_quantity,
+                            b.cs2_quantity,
+                            b.cs3_quantity
+                        HAVING COUNT(bc.id) > COALESCE(b.total_quantity, 0)
+                    ),
+                    PendingByCampus AS (
+                        SELECT
+                            bd.book_id,
+                            UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bo.pickup_campus)), ''), 'CS1')) AS campus,
+                            COUNT(*) AS pending_cnt
+                        FROM dbo.borrow_details bd
+                        INNER JOIN dbo.borrow_orders bo ON bo.id = bd.borrow_order_id
+                        WHERE bd.book_copy_id IS NULL
+                          AND bd.status IN ('BORROWING', 'OVERDUE')
+                          AND bo.status IN ('NEW', 'PROCESSING', 'READY_FOR_PICKUP')
+                        GROUP BY
+                            bd.book_id,
+                            UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bo.pickup_campus)), ''), 'CS1'))
+                    ),
+                    DeletableCopies AS (
+                        SELECT
+                            bc.id AS copy_id,
+                            bc.book_id,
+                            eb.excess_count,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY bc.book_id
+                                ORDER BY
+                                    CASE
+                                        WHEN (
+                                            CASE UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bc.campus)), ''), 'CS1'))
+                                                WHEN 'CS1' THEN eb.cs1_qty
+                                                WHEN 'CS2' THEN eb.cs2_qty
+                                                WHEN 'CS3' THEN eb.cs3_qty
+                                                ELSE 0
+                                            END + COALESCE(pbc.pending_cnt, 0)
+                                        ) = 0 THEN 0
+                                        ELSE 1
+                                    END ASC,
+                                    bc.copy_number DESC,
+                                    bc.id DESC
+                            ) AS rn
+                        FROM dbo.book_copies bc
+                        INNER JOIN ExcessBooks eb ON eb.book_id = bc.book_id
+                        LEFT JOIN PendingByCampus pbc
+                            ON pbc.book_id = bc.book_id
+                           AND pbc.campus = UPPER(COALESCE(NULLIF(LTRIM(RTRIM(bc.campus)), ''), 'CS1'))
+                        WHERE bc.status = 'AVAILABLE'
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM dbo.borrow_details bd
+                              WHERE bd.book_copy_id = bc.id
+                          )
+                    )
+                    DELETE bc
+                    FROM dbo.book_copies bc
+                    INNER JOIN DeletableCopies dc ON dc.copy_id = bc.id
+                    WHERE dc.rn <= dc.excess_count;
+                    """;
+
+            int deleted = jdbcTemplate.update(deleteExcessSql);
+            long elapsed = System.currentTimeMillis() - startMs;
+            if (deleted > 0) {
+                log.info("BookCopyBootstrap: Đã dọn {} bản sao thừa (status=AVAILABLE, chưa có lịch sử mượn) cho khớp books.total_quantity trong {} ms.",
+                        deleted, elapsed);
+            }
+        } catch (Exception ex) {
+            log.error("BookCopyBootstrap: Không thể dọn dẹp bản sao thừa: {}", ex.getMessage(), ex);
         }
     }
 }
