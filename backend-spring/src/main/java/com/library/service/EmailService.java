@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 public class EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
-    private static final String DEFAULT_FROM_EMAIL = "thuvien@ut.edu.vn";
+    private static final String DEFAULT_FROM_EMAIL = "thuvienuth@gmail.com";
     private static final String QR_CID = "qrCodeImage";
     private static final Pattern INLINE_PNG_DATA_URI = Pattern
             .compile("src=\"data:image/png;base64,([A-Za-z0-9+/=\\r\\n]+)\"");
@@ -139,6 +139,9 @@ public class EmailService {
                     <p style="font-size: 12.5px; color: #64748b;">Liên kết xác nhận có hiệu lực trong vòng <strong>30 phút</strong>. Nếu nút trên không hoạt động, bạn có thể sao chép đường dẫn sau vào trình duyệt:</p>
                     <p style="font-size: 12px; word-break: break-all; color: #0f766e; background: #f0fdfa; padding: 10px 12px; border-radius: 8px; border: 1px solid #99f6e4;">%s</p>
                     <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Nếu bạn không thực hiện đăng ký này, vui lòng bỏ qua email.</p>
+                  </div>
+                  <div style="background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 14px 28px; text-align: center; font-size: 12px; color: #64748b;">
+                    Email hỗ trợ: <a href="mailto:thuvienuth@gmail.com" style="color: #00666B; text-decoration: none; font-weight: 600;">thuvienuth@gmail.com</a> | Hotline: (028) 3899 2862
                   </div>
                 </div>
                 """

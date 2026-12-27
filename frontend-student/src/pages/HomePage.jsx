@@ -16,6 +16,7 @@ import {
   Layers,
   Leaf,
   LineChart,
+  Mail,
   MapPin,
   Navigation,
   Phone,
@@ -1155,6 +1156,19 @@ export default function HomePage({
                 </div>
               </div>
             ))}
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+              <Mail className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
+              <span>Hộp thư hỗ trợ:</span>
+            </span>
+            <a
+              href="mailto:thuvienuth@gmail.com"
+              className="font-bold text-[#00666B] hover:underline truncate"
+            >
+              thuvienuth@gmail.com
+            </a>
           </div>
         </section>
 
