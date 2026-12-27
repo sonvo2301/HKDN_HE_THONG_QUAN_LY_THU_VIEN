@@ -37,7 +37,8 @@ export const FAQ_DATA = [
 - **CS2 (Thủ Đức):** Số 10 Đường số 12, An Khánh · **07:30 – 17:00** · (028) 3899 2862 (106)
 - **CS3 (Quận 12):** Số 70 Tô Ký · **07:30 – 17:00** · (028) 3899 2862 (108)
 
-💡 Ca nhận sách buổi tối (17:30 – 20:00) chỉ có ở **CS1**.`,
+💡 Ca nhận sách buổi tối (17:30 – 20:00) chỉ có ở **CS1**.
+📧 Email hỗ trợ: **thuvienuth@gmail.com**`,
   },
   {
     keywords: ['gia hạn', 'thêm ngày', 'hết hạn', 'br03'],
