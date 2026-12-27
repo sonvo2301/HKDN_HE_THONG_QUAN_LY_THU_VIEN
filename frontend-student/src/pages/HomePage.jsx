@@ -19,6 +19,7 @@ import {
   MapPin,
   Navigation,
   Phone,
+  Plus,
   RotateCcw,
   Scale,
   Search,
@@ -884,9 +885,19 @@ export default function HomePage({
 
           {/* Spotlight sách tiêu điểm */}
           {featuredBook && (
-            <div
+            <article
+              tabIndex={0}
               onClick={() => handleDetail(featuredBook)}
-              className="bg-gradient-to-br from-[#00363a] via-[#00474b] to-[#002b2e] rounded-2xl p-4 sm:p-5 text-white space-y-3 shadow-md cursor-pointer transition-colors hover:brightness-105"
+              onKeyDown={(e) => {
+                if (
+                  e.target === e.currentTarget &&
+                  (e.key === "Enter" || e.key === " ")
+                ) {
+                  e.preventDefault();
+                  handleDetail(featuredBook);
+                }
+              }}
+              className="bg-gradient-to-br from-[#00363a] via-[#00474b] to-[#002b2e] rounded-2xl p-4 sm:p-5 text-white space-y-3 shadow-md cursor-pointer transition-colors hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-teal-300"
               title="Nhấn để xem chi tiết tài liệu"
             >
               <div className="flex items-center justify-between gap-2">
@@ -975,7 +986,13 @@ export default function HomePage({
                                   : "bg-amber-400 hover:bg-amber-300 text-slate-900 cursor-pointer"
                           }`}
                         >
-                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          {isFeaturedBorrowed ? (
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                          ) : isFeaturedSelected ? (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          ) : !isFeaturedOutOfStock ? (
+                            <Plus className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                          ) : null}
                           <span className="truncate">
                             {isFeaturedBorrowed
                               ? "Đang mượn / Đã đặt"
@@ -991,7 +1008,7 @@ export default function HomePage({
                   </div>
                 </div>
               </div>
-            </div>
+            </article>
           )}
 
           {/* 3 cuốn sách mới đi kèm - đồng nhất chiều cao trên lưới 2 cột */}

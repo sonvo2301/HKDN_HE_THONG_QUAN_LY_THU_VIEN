@@ -255,7 +255,7 @@ function MobileRenewBooksModalContent({
         </div>
 
         {/* 2 Tabs chọn phương thức gia hạn */}
-        <div className="px-5 pt-4">
+        <div className="px-3 sm:px-5 pt-4">
           <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 rounded-2xl border border-slate-200/80">
             <button
               type="button"
@@ -339,7 +339,7 @@ function MobileRenewBooksModalContent({
                           </span>
                         )}
                         {deskFullName && deskStudentCode && (
-                          <span className="text-slate-400 shrink-0" aria-hidden="true">
+                          <span className="text-slate-900 font-bold shrink-0" aria-hidden="true">
                             ·
                           </span>
                         )}
@@ -3055,7 +3055,7 @@ export default function LoansCardListMobile({
           role="dialog"
           aria-modal="true"
           aria-label="Đặt lịch hẹn trả sách"
-          className="fixed inset-0 z-[80] h-[100dvh] bg-white flex flex-col select-none"
+          className="fixed inset-0 z-[80] h-[100dvh] w-full overflow-hidden bg-white flex flex-col select-none"
         >
           <form
             onSubmit={handleConfirmScheduleReturn}
@@ -3094,7 +3094,7 @@ export default function LoansCardListMobile({
                     </button>
                   )}
                 </div>
-                <div className="max-h-60 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="max-h-60 overflow-y-auto space-y-1.5 p-1.5 sm:p-2 rounded-xl bg-slate-50 border border-slate-200">
                   {returnableLoans.map((item) => {
                     const checked = returnModalBookIds.includes(item.id);
                     const itemCampus = item.campusCode || 'CS1';
@@ -3105,7 +3105,7 @@ export default function LoansCardListMobile({
                     return (
                       <label
                         key={item.id}
-                        className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors ${
+                        className={`flex items-start gap-2 sm:gap-2.5 p-2 sm:p-2.5 rounded-lg border transition-colors ${
                           isDifferentCampus
                             ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed'
                             : checked
@@ -3123,7 +3123,10 @@ export default function LoansCardListMobile({
                         <div className="flex-1 min-w-0 space-y-1">
                           {/* Hàng 1: Tên sách đầy đủ chiều ngang (truncate khi hết chỗ) + CS sát phải */}
                           <div className="flex items-center justify-between gap-2 min-w-0">
-                            <span className="flex-1 min-w-0 font-bold text-slate-800 truncate">
+                            <span
+                              className="flex-1 min-w-0 font-bold text-slate-800 truncate"
+                              title={item.title}
+                            >
                               {item.title}
                             </span>
                             <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-[#00666b] border border-teal-200 shrink-0">
@@ -3131,9 +3134,12 @@ export default function LoansCardListMobile({
                             </span>
                           </div>
                           {/* Hàng 2: Mã tài liệu + số lượt gia hạn, hạn trả đẩy sát cuối bên phải */}
-                          <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 min-w-0">
-                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                              <span className="font-mono font-semibold text-slate-600 truncate">
+                          <div className="flex items-center justify-between gap-1.5 sm:gap-2 text-[10px] text-slate-500 min-w-0">
+                            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
+                              <span
+                                className="font-mono font-semibold text-slate-600 truncate"
+                                title={item.code || undefined}
+                              >
                                 {item.code || '—'}
                               </span>
                               <span className="text-slate-300 shrink-0" aria-hidden="true">
@@ -3143,7 +3149,7 @@ export default function LoansCardListMobile({
                                 Gia hạn: {item.renewCount ?? 0}/{MAX_RENEWALS_ALLOWED}
                               </span>
                             </div>
-                            <span className="font-mono font-semibold text-slate-700 shrink-0 whitespace-nowrap">
+                            <span className="font-mono font-semibold text-slate-700 shrink-0 whitespace-nowrap ml-auto">
                               Hạn: {item.dueDate}
                             </span>
                           </div>
@@ -3218,7 +3224,7 @@ export default function LoansCardListMobile({
                     <select
                       value={appointmentTimeSlot}
                       onChange={(e) => setAppointmentTimeSlotChoice(e.target.value)}
-                      className="w-full min-h-[42px] appearance-none rounded-xl border border-slate-200 px-3 pr-10 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
+                      className="w-full min-h-[42px] appearance-none leading-normal rounded-xl border border-slate-200 px-3 pr-10 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
                     >
                       {MOBILE_RETURN_TIME_SLOTS.map((slot) => {
                         const slotStatus = getTimeSlotStatus(
@@ -3235,7 +3241,9 @@ export default function LoansCardListMobile({
                       })}
                     </select>
                     <ChevronDown
-                      className="w-4 h-4 text-slate-600 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
+                      className={`w-4 h-4 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 ${
+                        appointmentTimeSlot ? 'text-slate-600' : 'text-slate-400'
+                      }`}
                       aria-hidden="true"
                     />
                   </div>

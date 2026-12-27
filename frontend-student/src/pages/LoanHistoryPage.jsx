@@ -168,19 +168,30 @@ function wrapCanvasLines(ctx, text, maxWidth, maxLines = 3) {
   return lines;
 }
 
+const RECEIPT_SANS_FONT =
+  'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+const RECEIPT_MONO_FONT =
+  'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
 function triggerReceiptFileDownload(blob, fileName) {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return;
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
+  const supportsDownloadAttr = typeof link.download !== 'undefined';
   link.href = url;
-  link.download = fileName;
+  link.rel = 'noopener';
+  if (supportsDownloadAttr) {
+    link.download = fileName;
+  } else {
+    link.target = '_blank';
+  }
   link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   setTimeout(() => {
     URL.revokeObjectURL(url);
-  }, 10000);
+  }, 60000);
 }
 
 function buildReceiptHtmlFallback(receipt, studentProfile) {
@@ -481,7 +492,7 @@ export default function LoanHistoryPage({
         ctx.fillRect(36, 36, pageWidthPt - 72, 102);
 
         ctx.fillStyle = '#99f6e4';
-        ctx.font = 'bold 11px Arial, sans-serif';
+        ctx.font = `bold 11px ${RECEIPT_SANS_FONT}`;
         ctx.fillText(
           `BIÊN LAI THƯ VIỆN UTH · ${receipt.receiptCode || '—'}`,
           56,
@@ -489,11 +500,11 @@ export default function LoanHistoryPage({
         );
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 20px Arial, sans-serif';
+        ctx.font = `bold 20px ${RECEIPT_SANS_FONT}`;
         ctx.fillText(String(receipt.orderCode || fileBaseName), 56, 98);
 
         ctx.fillStyle = '#ccfbf1';
-        ctx.font = '12px Arial, sans-serif';
+        ctx.font = `12px ${RECEIPT_SANS_FONT}`;
         ctx.fillText(
           'Trường Đại học Giao thông Vận tải TP.HCM · Chứng từ mượn trả điện tử',
           56,
@@ -512,16 +523,16 @@ export default function LoanHistoryPage({
         ctx.strokeRect(left, y, contentWidth, 64);
 
         ctx.fillStyle = '#00666b';
-        ctx.font = 'bold 13px monospace';
+        ctx.font = `bold 13px ${RECEIPT_MONO_FONT}`;
         const mssvText = `MSSV: ${studentProfile.studentId || '—'}`;
         const mssvWidth = ctx.measureText(mssvText).width;
         ctx.fillText(mssvText, left + contentWidth - 16 - mssvWidth, y + 38);
 
         ctx.fillStyle = '#64748b';
-        ctx.font = '11px Arial, sans-serif';
+        ctx.font = `11px ${RECEIPT_SANS_FONT}`;
         ctx.fillText('Sinh viên thực hiện', left + 16, y + 24);
         ctx.fillStyle = '#0f172a';
-        ctx.font = 'bold 14px Arial, sans-serif';
+        ctx.font = `bold 14px ${RECEIPT_SANS_FONT}`;
         const maxStudentNameWidth = Math.max(120, contentWidth - 48 - mssvWidth);
         const safeStudentName = clipSingleCanvasLine(
           ctx,
@@ -533,7 +544,7 @@ export default function LoanHistoryPage({
         y += 82;
 
         // Khối 2: Tài liệu mượn trả
-        ctx.font = 'bold 14px Arial, sans-serif';
+        ctx.font = `bold 14px ${RECEIPT_SANS_FONT}`;
         const titleLines = wrapCanvasLines(ctx, receipt.title || 'Giáo trình UTH', contentWidth - 32, 3);
         const docBoxHeight = 120 + (titleLines.length - 1) * 18;
         ctx.fillStyle = '#f8fafc';
@@ -542,18 +553,18 @@ export default function LoanHistoryPage({
         ctx.strokeRect(left, y, contentWidth, docBoxHeight);
 
         ctx.fillStyle = '#64748b';
-        ctx.font = '11px Arial, sans-serif';
+        ctx.font = `11px ${RECEIPT_SANS_FONT}`;
         ctx.fillText('Tài liệu mượn trả', left + 16, y + 22);
 
         ctx.fillStyle = '#0f172a';
-        ctx.font = 'bold 14px Arial, sans-serif';
+        ctx.font = `bold 14px ${RECEIPT_SANS_FONT}`;
         titleLines.forEach((line, idx) => {
           ctx.fillText(line, left + 16, y + 42 + idx * 18);
         });
 
         const metaY = y + 42 + titleLines.length * 18;
         ctx.fillStyle = '#475569';
-        ctx.font = '12px Arial, sans-serif';
+        ctx.font = `12px ${RECEIPT_SANS_FONT}`;
         const safeMetaLine = clipSingleCanvasLine(
           ctx,
           `${receipt.code || '—'} · ${receipt.author || '—'}`,
@@ -571,10 +582,10 @@ export default function LoanHistoryPage({
         dateCols.forEach((col, idx) => {
           const x = left + 16 + idx * colW;
           ctx.fillStyle = '#64748b';
-          ctx.font = '10px Arial, sans-serif';
+          ctx.font = `10px ${RECEIPT_SANS_FONT}`;
           ctx.fillText(col.label, x, datesY);
           ctx.fillStyle = '#0f172a';
-          ctx.font = 'bold 12px Arial, sans-serif';
+          ctx.font = `bold 12px ${RECEIPT_SANS_FONT}`;
           ctx.fillText(String(col.value), x, datesY + 18);
         });
 
@@ -594,10 +605,10 @@ export default function LoanHistoryPage({
         infoRows.forEach(([label, val], idx) => {
           const rowY = y + 28 + idx * 26;
           ctx.fillStyle = '#64748b';
-          ctx.font = '12px Arial, sans-serif';
+          ctx.font = `12px ${RECEIPT_SANS_FONT}`;
           ctx.fillText(label, left + 16, rowY);
           ctx.fillStyle = '#0f172a';
-          ctx.font = 'bold 12px Arial, sans-serif';
+          ctx.font = `bold 12px ${RECEIPT_SANS_FONT}`;
           const valLines = wrapCanvasLines(ctx, String(val || '—'), contentWidth - 165, 1);
           const valText = valLines[0];
           const valWidth = ctx.measureText(valText).width;
@@ -607,7 +618,7 @@ export default function LoanHistoryPage({
         y += 116;
 
         // Khối 4: Đối soát phí phạt
-        ctx.font = '12px Arial, sans-serif';
+        ctx.font = `12px ${RECEIPT_SANS_FONT}`;
         const fineNoteLines = wrapCanvasLines(ctx, fineNote, contentWidth - 32, 3);
         const fineBoxHeight = 68 + (fineNoteLines.length - 1) * 16;
         ctx.fillStyle = fineAmount > 0 ? '#fffbeb' : '#ecfdf5';
@@ -616,14 +627,14 @@ export default function LoanHistoryPage({
         ctx.strokeRect(left, y, contentWidth, fineBoxHeight);
 
         ctx.fillStyle = fineAmount > 0 ? '#78350f' : '#065f46';
-        ctx.font = 'bold 13px Arial, sans-serif';
+        ctx.font = `bold 13px ${RECEIPT_SANS_FONT}`;
         ctx.fillText('Đối soát phí phạt:', left + 16, y + 26);
 
         const fineValText = `${fineAmount.toLocaleString('vi-VN')} VNĐ`;
         const fineValWidth = ctx.measureText(fineValText).width;
         ctx.fillText(fineValText, left + contentWidth - 16 - fineValWidth, y + 26);
 
-        ctx.font = '12px Arial, sans-serif';
+        ctx.font = `12px ${RECEIPT_SANS_FONT}`;
         fineNoteLines.forEach((line, idx) => {
           ctx.fillText(line, left + 16, y + 48 + idx * 16);
         });
@@ -632,14 +643,14 @@ export default function LoanHistoryPage({
 
         // Chân trang xác thực
         ctx.fillStyle = '#475569';
-        ctx.font = '11px Arial, sans-serif';
+        ctx.font = `11px ${RECEIPT_SANS_FONT}`;
         ctx.fillText(
           'Chứng từ điện tử hợp lệ tại hệ thống Thư viện UTH.',
           left + 4,
           y
         );
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px Arial, sans-serif';
+        ctx.font = `10px ${RECEIPT_SANS_FONT}`;
         ctx.fillText(
           `Xuất tệp lúc: ${new Date().toLocaleString('vi-VN')}`,
           left + 4,
@@ -908,12 +919,16 @@ export default function LoanHistoryPage({
                     {item.title}
                   </h3>
                   <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 min-w-0">
-                    <span className="font-mono font-semibold text-slate-600 truncate">
-                      {item.code}
-                    </span>
-                    <span className="text-slate-300 shrink-0" aria-hidden="true">
-                      •
-                    </span>
+                    {item.code && (
+                      <>
+                        <span className="font-mono font-semibold text-slate-600 truncate">
+                          {item.code}
+                        </span>
+                        <span className="text-slate-300 shrink-0" aria-hidden="true">
+                          •
+                        </span>
+                      </>
+                    )}
                     <span className="inline-flex items-center gap-1 shrink-0 text-slate-600">
                       <MapPin className="w-3 h-3 text-[#00666b] shrink-0" />
                       <span>{getCampusInfo(item.campusCode || item.campus).name}</span>

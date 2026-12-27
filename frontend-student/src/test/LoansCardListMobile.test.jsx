@@ -597,6 +597,8 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(mssvEl.className).toContain('whitespace-nowrap');
     expect(mssvEl.className).not.toContain('bg-teal-50');
     expect(mssvEl.className).not.toContain('border-teal-200');
+    const separatorEl = nameEl.parentElement.querySelector('[aria-hidden="true"]');
+    expect(separatorEl?.className).toContain('text-slate-900');
   });
 
   it('falls back to stored student profile in desk renewal tab when QR API fails', async () => {

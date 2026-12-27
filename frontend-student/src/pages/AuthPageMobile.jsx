@@ -677,7 +677,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                     </div>
                     <div className="min-w-0">
                       <span className="text-[10px] font-extrabold uppercase tracking-widest text-teal-200 block">
-                        Cổng Thư viện Sinh viên UTH
+                        Thư viện Đại học UTH
                       </span>
                       <h2 className="text-sm xs:text-base sm:text-lg font-black text-white leading-snug font-heading mt-0.5 truncate">
                         Mở sách hay, khơi nguồn tri thức.
