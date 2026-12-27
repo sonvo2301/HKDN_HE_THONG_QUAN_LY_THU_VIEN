@@ -1489,7 +1489,8 @@ export default function MobileApp({ onLogout } = {}) {
     return (
       <div className="min-h-screen bg-[#f4f8f7] p-4 pb-24">
         <UserProfilePage
-          initialTab={new URLSearchParams(location.search).get("tab") || "card"}
+          initialTab="password"
+          passwordOnly
           onShowToast={showMobileToast}
           onBack={() => {
             const returnPath = location.state?.returnPath || "/";
@@ -2121,23 +2122,33 @@ export default function MobileApp({ onLogout } = {}) {
                 </div>
               </div>
 
-              {/* Huy hiệu Bạn đọc UTH */}
+              {/* Huy hiệu Bạn đọc UTH / Cảnh báo quá hạn nổi bật */}
               <div
-                className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
+                className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
                   overdueCount === 0 && unpaidFinesTotal === 0
                     ? "bg-emerald-400/15 border-emerald-300/30 text-emerald-100"
-                    : "bg-amber-400/15 border-amber-300/30 text-amber-100"
+                    : "bg-rose-600/90 border-rose-300/70 text-white shadow-sm"
                 }`}
               >
                 <span className="flex items-center gap-1.5 font-bold min-w-0">
-                  <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                  {overdueCount === 0 && unpaidFinesTotal === 0 ? (
+                    <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-100 shrink-0" />
+                  )}
                   <span className="truncate">
                     {overdueCount === 0 && unpaidFinesTotal === 0
                       ? "Huy hiệu Bạn đọc gương mẫu UTH"
                       : "Cần chú ý hạn trả / phí phạt"}
                   </span>
                 </span>
-                <span className="text-[10px] font-mono font-extrabold bg-white/15 px-2 py-0.5 rounded-full shrink-0">
+                <span
+                  className={`text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                    overdueCount === 0 && unpaidFinesTotal === 0
+                      ? "bg-white/15"
+                      : "bg-white/25 text-white"
+                  }`}
+                >
                   {overdueCount === 0 && unpaidFinesTotal === 0
                     ? "Đúng hạn 100%"
                     : `${overdueCount} quá hạn`}
