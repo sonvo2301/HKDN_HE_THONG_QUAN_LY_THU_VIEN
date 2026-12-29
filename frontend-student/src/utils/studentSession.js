@@ -703,7 +703,9 @@ export function mapReturnedHistoryItemsFromOrders(orders = [], fines = []) {
       const actualIsoRaw = toIsoDateTimeString(actualRaw);
 
       let overdueDays = 0;
-      if (dueIsoRaw && actualIsoRaw) {
+      if (detail.returnOverdueDays !== undefined && detail.returnOverdueDays !== null) {
+        overdueDays = Math.max(0, Number(detail.returnOverdueDays) || 0);
+      } else if (dueIsoRaw && actualIsoRaw) {
         const dueDateOnly = new Date(dueIsoRaw.slice(0, 10));
         const actualDateOnly = new Date(actualIsoRaw.slice(0, 10));
         if (
@@ -715,9 +717,6 @@ export function mapReturnedHistoryItemsFromOrders(orders = [], fines = []) {
             (actualDateOnly.getTime() - dueDateOnly.getTime()) / 86400000
           );
         }
-      }
-      if (Number(detail.returnOverdueDays) > overdueDays) {
-        overdueDays = Number(detail.returnOverdueDays);
       }
 
       // Ghép biên lai từ Backend (detail.fineReceipts) hoặc fallback từ mảng fines truyền vào

@@ -702,13 +702,37 @@ public class BorrowService {
             }
         }
 
-        Map<Long, ReturnDetail> completedReturnByDetailId = new HashMap<>();
+        Map<Long, List<ReturnDetail>> completedReturnsByDetailId = new HashMap<>();
+        Map<Long, Integer> detailCountByTicketId = new HashMap<>();
+        Map<Long, Integer> damagedDetailCountByTicketId = new HashMap<>();
+        Map<Long, Integer> overdueDetailCountByTicketId = new HashMap<>();
         if (!allDetailIds.isEmpty()) {
             List<ReturnDetail> returnDetails = returnDetailRepository.findByBorrowDetailIdInAndReturnTicketStatus(
                     allDetailIds, ReturnTicketStatus.COMPLETED);
             for (ReturnDetail rd : returnDetails) {
-                if (rd.getBorrowDetail() != null && rd.getBorrowDetail().getId() != null) {
-                    completedReturnByDetailId.putIfAbsent(rd.getBorrowDetail().getId(), rd);
+                BorrowDetail rdBorrow = rd.getBorrowDetail();
+                if (rdBorrow != null && rdBorrow.getId() != null) {
+                    completedReturnsByDetailId
+                            .computeIfAbsent(rdBorrow.getId(), k -> new ArrayList<>())
+                            .add(rd);
+                }
+                if (rd.getReturnTicket() != null && rd.getReturnTicket().getId() != null) {
+                    Long ticketId = rd.getReturnTicket().getId();
+                    detailCountByTicketId.merge(ticketId, 1, Integer::sum);
+
+                    boolean rdHasDamage = (rd.getDamageFee() != null && rd.getDamageFee().compareTo(BigDecimal.ZERO) > 0)
+                            || (rdBorrow != null && rdBorrow.getStatus() == BorrowDetailStatus.LOST);
+                    if (rdHasDamage) {
+                        damagedDetailCountByTicketId.merge(ticketId, 1, Integer::sum);
+                    }
+
+                    boolean rdIsOverdue = rdBorrow != null
+                            && rdBorrow.getDueDate() != null
+                            && rdBorrow.getActualReturnDate() != null
+                            && rdBorrow.getActualReturnDate().toLocalDate().isAfter(rdBorrow.getDueDate());
+                    if (rdIsOverdue) {
+                        overdueDetailCountByTicketId.merge(ticketId, 1, Integer::sum);
+                    }
                 }
             }
         }
@@ -729,17 +753,16 @@ public class BorrowService {
             }
         }
 
-        // Đếm số lượng cuốn sách trong mỗi phiếu trả hoàn tất (phục vụ ghép biên lai gộp)
-        Map<Long, Integer> detailCountByTicketId = new HashMap<>();
-        for (ReturnDetail rd : completedReturnByDetailId.values()) {
-            if (rd.getReturnTicket() != null && rd.getReturnTicket().getId() != null) {
-                detailCountByTicketId.merge(rd.getReturnTicket().getId(), 1, Integer::sum);
-            }
-        }
-
         for (BorrowOrder order : orders) {
             initializeOrderAssociations(order);
-            populateReturnedDetailReceipts(order, completedReturnByDetailId, finesByDetailId, ticketWideFinesByTicketId, detailCountByTicketId);
+            populateReturnedDetailReceipts(
+                    order,
+                    completedReturnsByDetailId,
+                    finesByDetailId,
+                    ticketWideFinesByTicketId,
+                    detailCountByTicketId,
+                    damagedDetailCountByTicketId,
+                    overdueDetailCountByTicketId);
             BorrowOrderStatus status = order.getStatus();
             if (status != BorrowOrderStatus.RETURNED
                     && status != BorrowOrderStatus.CANCELLED) {
@@ -764,10 +787,12 @@ public class BorrowService {
 
     private void populateReturnedDetailReceipts(
             BorrowOrder order,
-            Map<Long, ReturnDetail> completedReturnByDetailId,
+            Map<Long, List<ReturnDetail>> completedReturnsByDetailId,
             Map<Long, List<Fine>> finesByDetailId,
             Map<Long, List<Fine>> ticketWideFinesByTicketId,
-            Map<Long, Integer> detailCountByTicketId) {
+            Map<Long, Integer> detailCountByTicketId,
+            Map<Long, Integer> damagedDetailCountByTicketId,
+            Map<Long, Integer> overdueDetailCountByTicketId) {
         if (order == null || order.getBorrowDetails() == null) {
             return;
         }
@@ -778,8 +803,19 @@ public class BorrowService {
                     || order.getStatus() == BorrowOrderStatus.RETURNED;
             if (!isReturned) continue;
 
-            ReturnDetail rd = completedReturnByDetailId.get(detail.getId());
-            BigDecimal rdDamage = (rd != null && rd.getDamageFee() != null) ? rd.getDamageFee() : BigDecimal.ZERO;
+            List<ReturnDetail> detailReturns = new ArrayList<>(
+                    completedReturnsByDetailId.getOrDefault(detail.getId(), List.of()));
+            detailReturns.sort(Comparator.comparing(rd -> rd.getId() != null ? rd.getId() : 0L));
+            ReturnDetail latestRd = detailReturns.isEmpty() ? null : detailReturns.get(detailReturns.size() - 1);
+
+            BigDecimal rdDamage = BigDecimal.ZERO;
+            for (ReturnDetail r : detailReturns) {
+                if (r.getDamageFee() != null) {
+                    rdDamage = rdDamage.add(r.getDamageFee());
+                }
+            }
+            boolean itemHasDamage = rdDamage.compareTo(BigDecimal.ZERO) > 0
+                    || detail.getStatus() == BorrowDetailStatus.LOST;
 
             int overdueDays = 0;
             LocalDateTime actualReturn = detail.getActualReturnDate();
@@ -797,14 +833,44 @@ public class BorrowService {
                 if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
             }
 
-            if (rd != null && rd.getReturnTicket() != null && rd.getReturnTicket().getId() != null) {
-                Long ticketId = rd.getReturnTicket().getId();
+            BigDecimal attributedTicketLateSum = BigDecimal.ZERO;
+            BigDecimal attributedTicketDamageSum = BigDecimal.ZERO;
+            int attributedTicketOverdueDaysSum = 0;
+            Set<Long> visitedTicketIds = new HashSet<>();
+            for (ReturnDetail r : detailReturns) {
+                if (r.getReturnTicket() == null || r.getReturnTicket().getId() == null) {
+                    continue;
+                }
+                Long ticketId = r.getReturnTicket().getId();
+                if (!visitedTicketIds.add(ticketId)) {
+                    continue;
+                }
                 boolean isSingleBookTicket = detailCountByTicketId.getOrDefault(ticketId, 0) <= 1;
-                boolean itemHasPenalty = overdueDays > 0 || rdDamage.compareTo(BigDecimal.ZERO) > 0 || detail.getStatus() == BorrowDetailStatus.LOST;
-                if (isSingleBookTicket || itemHasPenalty) {
-                    List<Fine> ticketFines = ticketWideFinesByTicketId.getOrDefault(ticketId, List.of());
-                    for (Fine f : ticketFines) {
+                List<Fine> ticketFines = ticketWideFinesByTicketId.getOrDefault(ticketId, List.of());
+                for (Fine f : ticketFines) {
+                    BigDecimal fLate = Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO);
+                    BigDecimal fDamage = Objects.requireNonNullElse(f.getDamageFee(), BigDecimal.ZERO);
+                    boolean fineHasLate = fLate.compareTo(BigDecimal.ZERO) > 0;
+                    boolean fineHasDamage = fDamage.compareTo(BigDecimal.ZERO) > 0;
+
+                    if (isSingleBookTicket) {
                         if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
+                        attributedTicketLateSum = attributedTicketLateSum.add(fLate);
+                        attributedTicketDamageSum = attributedTicketDamageSum.add(fDamage);
+                        attributedTicketOverdueDaysSum += Objects.requireNonNullElse(f.getOverdueDays(), 0);
+                    } else {
+                        boolean matchDamage = fineHasDamage && itemHasDamage;
+                        boolean matchLate = fineHasLate && overdueDays > 0;
+                        if (matchDamage || matchLate) {
+                            if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
+                            if (matchDamage && damagedDetailCountByTicketId.getOrDefault(ticketId, 0) == 1) {
+                                attributedTicketDamageSum = attributedTicketDamageSum.add(fDamage);
+                            }
+                            if (matchLate && overdueDetailCountByTicketId.getOrDefault(ticketId, 0) == 1) {
+                                attributedTicketLateSum = attributedTicketLateSum.add(fLate);
+                                attributedTicketOverdueDaysSum += Objects.requireNonNullElse(f.getOverdueDays(), 0);
+                            }
+                        }
                     }
                 }
             }
@@ -817,21 +883,30 @@ public class BorrowService {
 
             BigDecimal directLateSum = BigDecimal.ZERO;
             BigDecimal directDamageSum = BigDecimal.ZERO;
-            int directOverdueDaysMax = 0;
-            boolean hasDirectFine = !directFines.isEmpty();
+            int directOverdueDaysSum = 0;
             for (Fine f : directFines) {
                 directLateSum = directLateSum.add(Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO));
                 directDamageSum = directDamageSum.add(Objects.requireNonNullElse(f.getDamageFee(), BigDecimal.ZERO));
-                if (f.getOverdueDays() != null && f.getOverdueDays() > directOverdueDaysMax) {
-                    directOverdueDaysMax = f.getOverdueDays();
-                }
+                directOverdueDaysSum += Objects.requireNonNullElse(f.getOverdueDays(), 0);
             }
 
-            BigDecimal computedDamageFee = rdDamage.compareTo(BigDecimal.ZERO) > 0 ? rdDamage : directDamageSum;
-            BigDecimal computedLateFee = hasDirectFine && directLateSum.compareTo(BigDecimal.ZERO) > 0
-                    ? directLateSum
+            BigDecimal attributedDamage = directDamageSum.add(attributedTicketDamageSum);
+            BigDecimal computedDamageFee = rdDamage.compareTo(BigDecimal.ZERO) > 0
+                    ? rdDamage.max(attributedDamage)
+                    : attributedDamage;
+            BigDecimal paidLateSum = directLateSum.add(attributedTicketLateSum);
+            BigDecimal computedLateFee = paidLateSum.compareTo(BigDecimal.ZERO) > 0
+                    ? paidLateSum
                     : ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(Math.max(0, overdueDays)));
-            int computedOverdueDays = overdueDays > 0 ? overdueDays : directOverdueDaysMax;
+            int paidOverdueDaysSum = directOverdueDaysSum + attributedTicketOverdueDaysSum;
+            int computedOverdueDays;
+            if (paidLateSum.compareTo(BigDecimal.ZERO) > 0) {
+                computedOverdueDays = paidOverdueDaysSum > 0
+                        ? paidOverdueDaysSum
+                        : paidLateSum.divide(ReturnService.LATE_FEE_PER_DAY, 0, java.math.RoundingMode.HALF_UP).intValue();
+            } else {
+                computedOverdueDays = overdueDays;
+            }
 
             boolean allPaid = true;
             Set<String> paymentMethodSet = new LinkedHashSet<>();
@@ -865,10 +940,10 @@ public class BorrowService {
             detail.setReturnPaymentMethod(paymentMethodSet.isEmpty() ? null : String.join(",", paymentMethodSet));
             detail.setFineReceipts(receiptDtos);
 
-            if (rd != null) {
-                List<BookCondition> conds = (rd.getBookConditions() != null && !rd.getBookConditions().isBlank())
-                        ? rd.getBookConditionList()
-                        : (rd.getBookCondition() != null ? List.of(rd.getBookCondition()) : List.of(BookCondition.NORMAL));
+            if (latestRd != null) {
+                List<BookCondition> conds = (latestRd.getBookConditions() != null && !latestRd.getBookConditions().isBlank())
+                        ? latestRd.getBookConditionList()
+                        : (latestRd.getBookCondition() != null ? List.of(latestRd.getBookCondition()) : List.of(BookCondition.NORMAL));
                 detail.setReturnConditionLabel(conds.stream()
                         .map(this::formatBookConditionVi)
                         .reduce((a, b) -> a + ", " + b)
