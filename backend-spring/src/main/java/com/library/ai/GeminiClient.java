@@ -37,7 +37,7 @@ public class GeminiClient implements AiTextGenerator {
     @Value("${VITE_GEMINI_API_KEY:}")
     private String fallbackViteApiKey;
 
-    @Value("${ai.gemini.model:gemini-2.5-flash-lite}")
+    @Value("${ai.gemini.model:gemini-3.5-flash-lite}")
     private String model;
 
     private String resolveApiKey() {
@@ -57,8 +57,7 @@ public class GeminiClient implements AiTextGenerator {
             log.warn("Gemini AI chưa cấu hình GEMINI_API_KEY (hoặc VITE_GEMINI_API_KEY).");
             return;
         }
-        String mode = resolvedKey.startsWith("AQ.") ? "Vertex AI Express" : "Gemini AI Studio";
-        log.info("Gemini AI đã sẵn sàng — chế độ: {}, model cấu hình: {}", mode, model);
+        log.info("Gemini AI đã sẵn sàng — model cấu hình: {}", model);
     }
 
     public GeminiClient() {
@@ -84,12 +83,6 @@ public class GeminiClient implements AiTextGenerator {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Dịch vụ AI chưa được cấu hình.");
         }
 
-        boolean isVertexExpressKey = resolvedKey.startsWith("AQ.");
-        String endpointType = isVertexExpressKey ? "Vertex AI Express" : "Gemini AI Studio";
-        String endpointTemplate = isVertexExpressKey
-                ? "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent"
-                : "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
-
         Map<String, Object> generationConfig = new LinkedHashMap<>();
         boolean isJsonMode = responseMimeType != null && !responseMimeType.isBlank();
         generationConfig.put("temperature", isJsonMode ? 0.2 : 0.7);
@@ -99,21 +92,65 @@ public class GeminiClient implements AiTextGenerator {
             generationConfig.put("responseMimeType", responseMimeType);
         }
 
-        String systemFieldKey = isVertexExpressKey ? "systemInstruction" : "system_instruction";
+        Set<String> candidateModels = new LinkedHashSet<>();
+        if (model != null && !model.isBlank()) {
+            candidateModels.add(model.trim());
+        }
+        candidateModels.add("gemini-3.5-flash-lite");
+        candidateModels.add("gemini-3.5-flash");
+        candidateModels.add("gemini-3.1-flash-lite");
+        candidateModels.add("gemini-2.5-flash-lite");
+
+        // Ưu tiên gọi Google AI Studio (generativelanguage.googleapis.com) trước cho cả key AQ. lẫn AIza...
+        String studioResult = tryGenerateOnEndpoint(
+                "Gemini AI Studio",
+                "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                "system_instruction",
+                resolvedKey,
+                systemInstruction,
+                contents,
+                generationConfig,
+                candidateModels
+        );
+        if (studioResult != null) {
+            return studioResult;
+        }
+
+        // Chỉ fallback sang Vertex AI Express nếu key dạng AQ. bị Google AI Studio từ chối 401/403
+        if (resolvedKey.startsWith("AQ.")) {
+            String vertexResult = tryGenerateOnEndpoint(
+                    "Vertex AI Express",
+                    "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
+                    "systemInstruction",
+                    resolvedKey,
+                    systemInstruction,
+                    contents,
+                    generationConfig,
+                    candidateModels
+            );
+            if (vertexResult != null) {
+                return vertexResult;
+            }
+        }
+
+        throw new ResponseStatusException(BAD_GATEWAY, "Dịch vụ AI hiện không khả dụng.");
+    }
+
+    private String tryGenerateOnEndpoint(
+            String endpointType,
+            String endpointTemplate,
+            String systemFieldKey,
+            String resolvedKey,
+            String systemInstruction,
+            List<Map<String, Object>> contents,
+            Map<String, Object> generationConfig,
+            Set<String> candidateModels
+    ) {
         Map<String, Object> payload = Map.of(
                 systemFieldKey, Map.of("parts", List.of(Map.of("text", systemInstruction))),
                 "contents", contents,
                 "generationConfig", generationConfig
         );
-
-        Set<String> candidateModels = new LinkedHashSet<>();
-        if (model != null && !model.isBlank() && !"gemini-3.5-flash-lite".equalsIgnoreCase(model.trim())) {
-            candidateModels.add(model.trim());
-        }
-        candidateModels.add("gemini-2.5-flash-lite");
-        candidateModels.add("gemini-2.5-flash");
-        candidateModels.add("gemini-2.0-flash-lite");
-        candidateModels.add("gemini-2.0-flash");
 
         for (String candidateModel : candidateModels) {
             var uri = UriComponentsBuilder
@@ -161,12 +198,14 @@ public class GeminiClient implements AiTextGenerator {
                 if (statusCode == 404) {
                     continue;
                 }
+                if (statusCode == 401 || statusCode == 403) {
+                    return null;
+                }
                 throw new ResponseStatusException(BAD_GATEWAY, "Dịch vụ AI hiện không khả dụng.");
             } catch (ResourceAccessException exception) {
                 throw new ResponseStatusException(GATEWAY_TIMEOUT, "Dịch vụ AI phản hồi quá thời gian.");
             }
         }
-
-        throw new ResponseStatusException(BAD_GATEWAY, "Dịch vụ AI hiện không khả dụng.");
+        return null;
     }
 }
