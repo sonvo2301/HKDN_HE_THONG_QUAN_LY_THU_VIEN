@@ -261,19 +261,25 @@ export function MobileBookCard({
             <p className="text-xs text-slate-500 truncate font-medium">
               Tác giả: <span className="text-slate-700 font-semibold">{book.author}</span>
             </p>
-            {docTypeLabel && (
-              <p className="text-[11px] text-slate-400 font-medium truncate">
-                {docTypeLabel}
-              </p>
+            {(docTypeLabel || book.location) && (
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                {docTypeLabel && (
+                  <p className="text-[11px] text-slate-400 font-medium truncate min-w-0">
+                    {docTypeLabel}
+                  </p>
+                )}
+                {book.location && (
+                  <p
+                    className="text-[11px] text-slate-600 font-semibold flex items-center gap-0.5 shrink-0 max-w-[45%]"
+                    title={`Vị trí kệ: ${book.location}`}
+                  >
+                    <MapPin className="w-3 h-3 text-[#00666B] shrink-0" />
+                    <span className="truncate">{book.location}</span>
+                  </p>
+                )}
+              </div>
             )}
           </div>
-
-          {book.location && (
-            <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
-              <MapPin className="w-3 h-3 text-[#00666B] shrink-0" />
-              <span className="truncate">{book.location}</span>
-            </p>
-          )}
 
           <div className="pt-1 space-y-1.5">
             <div
