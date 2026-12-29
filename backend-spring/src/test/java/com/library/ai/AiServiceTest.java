@@ -97,6 +97,33 @@ class AiServiceTest {
     }
 
     @Test
+    void sendsNaturalCrossCampusQuestionAndGreetingsToGemini() {
+        when(geminiClient.generate(anyString(), anyList(), eq(768), isNull()))
+                .thenReturn("Bạn vẫn đặt nhận sách tại CS3 được nhé!");
+
+        AiChatResult campusResult = aiService.chat(new AiChatRequest(
+                "hiện tại nếu tôi đang ngồi ở cơ sở 1 THÌ có lấy sách ở cơ sở 3 được không",
+                List.of(),
+                List.of()
+        ));
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(geminiClient).generate(prompt.capture(), anyList(), eq(768), isNull());
+        assertThat(prompt.getValue())
+                .contains("KHÔNG có dịch vụ tự động luân chuyển sách giữa các cơ sở")
+                .contains("Quận 12");
+        assertThat(campusResult.source()).isEqualTo("ai");
+        assertThat(campusResult.text()).isEqualTo("Bạn vẫn đặt nhận sách tại CS3 được nhé!");
+
+        AiChatResult greetingResult = aiService.chat(new AiChatRequest(
+                "Chào bạn nhé",
+                List.of(),
+                List.of()
+        ));
+        assertThat(greetingResult.source()).isEqualTo("ai");
+    }
+
+    @Test
     void normalizesSearchIntentCategoryToTheAllowedCatalog() {
         when(geminiClient.generate(anyString(), anyList(), eq(250), eq("application/json")))
                 .thenReturn("""

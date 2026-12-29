@@ -31,15 +31,15 @@ public class GeminiClient implements AiTextGenerator {
     @Value("${ai.gemini.api-key:}")
     private String apiKey;
 
-    @Value("${ai.gemini.model:gemini-2.0-flash-lite}")
+    @Value("${ai.gemini.model:gemini-3.5-flash-lite}")
     private String model;
 
     public GeminiClient() {
         HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(4))
+                .connectTimeout(Duration.ofSeconds(5))
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(12));
+        requestFactory.setReadTimeout(Duration.ofSeconds(20));
         this.restClient = RestClient.builder()
                 .requestFactory(requestFactory)
                 .build();
@@ -57,10 +57,11 @@ public class GeminiClient implements AiTextGenerator {
         }
 
         Map<String, Object> generationConfig = new LinkedHashMap<>();
-        generationConfig.put("temperature", 0.2);
+        boolean isJsonMode = responseMimeType != null && !responseMimeType.isBlank();
+        generationConfig.put("temperature", isJsonMode ? 0.2 : 0.7);
         generationConfig.put("topP", 0.9);
         generationConfig.put("maxOutputTokens", maxOutputTokens);
-        if (responseMimeType != null) {
+        if (isJsonMode) {
             generationConfig.put("responseMimeType", responseMimeType);
         }
 
@@ -91,6 +92,9 @@ public class GeminiClient implements AiTextGenerator {
             }
             StringBuilder answer = new StringBuilder();
             for (JsonNode part : parts) {
+                if (part.path("thought").asBoolean(false)) {
+                    continue;
+                }
                 if (part.hasNonNull("text")) {
                     answer.append(part.get("text").asText());
                 }
@@ -101,7 +105,7 @@ public class GeminiClient implements AiTextGenerator {
             }
             return result;
         } catch (RestClientResponseException exception) {
-            log.warn("Gemini API returned HTTP {}", exception.getStatusCode().value());
+            log.warn("Gemini API returned HTTP {} for model {}", exception.getStatusCode().value(), model);
             throw new ResponseStatusException(BAD_GATEWAY, "Dịch vụ AI hiện không khả dụng.");
         } catch (ResourceAccessException exception) {
             throw new ResponseStatusException(GATEWAY_TIMEOUT, "Dịch vụ AI phản hồi quá thời gian.");

@@ -214,4 +214,48 @@ describe('aiChatService (Đồng bộ RAG & Hệ thống UTH)', () => {
     expect(reply.text).toContain('5.000 VNĐ');
     expect(reply.text).not.toContain('BR04');
   });
+
+  it('gửi câu hỏi tự nhiên liên cơ sở trực tiếp tới Gemini thay vì chặn bằng FAQ cứng nhắc', async () => {
+    bookApi.getBooks.mockResolvedValue({ content: [], isFallback: true });
+    axiosClient.post.mockResolvedValueOnce({
+      data: {
+        requestId: 'chat-campus-1',
+        text: 'Được nhé! Bạn chỉ cần chọn cơ sở nhận là CS3 khi đặt Pick & Go rồi qua CS3 lấy sách.',
+        matchedBooks: [],
+        source: 'ai',
+        generatedAt: '2026-12-29T11:30:00',
+      },
+    });
+
+    const reply = await sendMessageToAI(
+      [],
+      'hiện tại nếu tôi đang ngồi ở cơ sở 1 THÌ có lấy sách ở cơ sở 3 được không'
+    );
+
+    expect(axiosClient.post).toHaveBeenCalledWith(
+      '/ai/chat',
+      expect.objectContaining({
+        message: 'hiện tại nếu tôi đang ngồi ở cơ sở 1 THÌ có lấy sách ở cơ sở 3 được không',
+      })
+    );
+    expect(reply.source).toBe('ai');
+    expect(reply.text).toContain('CS3');
+    expect(reply.text).not.toContain('Bạn muốn hỏi về quy định mượn, gia hạn');
+  });
+
+  it('khi backend offline, câu hỏi lấy sách liên cơ sở trả lời đúng quy định thay vì liệt kê sách ngẫu nhiên', async () => {
+    bookApi.getBooks.mockResolvedValue({ content: [], isFallback: true });
+    axiosClient.post.mockRejectedValueOnce(new Error('Network Error'));
+
+    const reply = await sendMessageToAI(
+      [],
+      'hiện tại nếu tôi đang ngồi ở cơ sở 1 THÌ có lấy sách ở cơ sở 3 được không'
+    );
+
+    expect(reply.source).toBe('fallback');
+    expect(reply.text).toContain('luân chuyển');
+    expect(reply.text).toContain('CS3');
+    expect(reply.text).not.toContain('Kết quả tra cứu trong kho sách');
+    expect(reply.matchedBooks).toEqual([]);
+  });
 });

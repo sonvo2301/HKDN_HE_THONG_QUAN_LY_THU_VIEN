@@ -31,6 +31,25 @@ export const FAQ_DATA = [
 - Tài khoản còn nợ phạt sẽ tạm khóa mượn mới.`,
   },
   {
+    keywords: [
+      'lấy sách ở cơ sở',
+      'mượn ở cơ sở',
+      'cơ sở khác',
+      'khác cơ sở',
+      'liên cơ sở',
+      'chuyển sách',
+      'luân chuyển',
+      'trả khác cơ sở',
+      'mượn cs1 trả cs3',
+      'mượn cs1 trả cs2',
+    ],
+    answer: `Chào bạn! Nếu bạn đang ở một cơ sở (ví dụ **CS1**) mà muốn lấy sách đang còn ở cơ sở khác (ví dụ **CS3 – Quận 12**) thì **hoàn toàn được** nha, nhưng thư viện hiện **chưa có dịch vụ tự động luân chuyển sách giữa các cơ sở**.
+
+Cách làm rất đơn giản:
+- Khi đặt mượn **Pick & Go** (\`/checkout\`), bạn chọn cơ sở nhận là đúng cơ sở đang còn sách (ví dụ **CS3**) rồi đến trực tiếp cơ sở đó nhận sách.
+- Lưu ý nhỏ: **mượn ở cơ sở nào thì bắt buộc phải trả về đúng cơ sở đó** (không trả chéo cơ sở và không gộp sách từ nhiều cơ sở vào chung 1 phiếu hẹn trả).`,
+  },
+  {
     keywords: ['cơ sở', 'ở đâu', 'địa chỉ', 'mở cửa', 'giờ làm việc', 'đóng cửa', 'cs1', 'cs2', 'cs3'],
     answer: `🏢 **3 Cơ sở Thư viện UTH (Thứ 2 – Thứ 7):**
 - **CS1 (Bình Thạnh):** Số 2 Võ Oanh · **07:30 – 20:30** · (028) 3899 2862 (104)

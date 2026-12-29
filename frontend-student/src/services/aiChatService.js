@@ -3,10 +3,7 @@ import axiosClient from "./axiosClient";
 import bookApi from "./bookApi";
 import borrowApi from "./borrowApi";
 import returnApi from "./returnApi";
-import {
-  findInstantAnswer,
-  matchInstantAnswer,
-} from "../data/chatbotKnowledge";
+import { findInstantAnswer } from "../data/chatbotKnowledge";
 import { getAuthenticatedStudent } from "../utils/studentSession";
 import {
   detectSearchIntent,
@@ -223,7 +220,7 @@ function classifyQuery(userMessage = "") {
   const hasPossessivePersonal =
     /\b(cua toi|cua minh|cua em|tai khoan|ho so)\b/.test(normalized);
   const isGeneralPolicy =
-    /(quy dinh|cach|huong dan|bao nhieu|cong thuc|br0[1-8]|tai sao|la gi)/.test(
+    /(quy dinh|cach|huong dan|bao nhieu|cong thuc|br0[1-8]|tai sao|la gi|co duoc|duoc khong|ton phi|mat phi|o dau|bao lau|may lan|nhu the nao|the nao|lam sao)/.test(
       normalized,
     ) && !hasPossessivePersonal;
 
@@ -242,7 +239,7 @@ function classifyQuery(userMessage = "") {
     normalized,
   );
   const isBookQuery =
-    /(sach|giao trinh|tai lieu|tim|goi y|de xuat|ke |chuyen nganh|tham khao)/.test(
+    /((tim|kiem|tra cuu|goi y|de xuat|gioi thieu|co)\s+(giup\s+\S+\s+)?(sach|giao trinh|tai lieu)|\b(giao trinh|ma sach|ke sach|tac gia|tham khao)\b)/.test(
       normalized,
     ) || detectSearchIntent(userMessage).matched;
   const clearlyOutsideLibrary =
@@ -411,29 +408,6 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
 
   const flags = classifyQuery(userMessage);
 
-  // Câu hỏi FAQ chung được trả lời tức thì, không cần gọi Gemini và không phụ thuộc API key.
-  if (!flags.isPersonalAccountQuery) {
-    const instantMatch = matchInstantAnswer(userMessage);
-    if (instantMatch?.ambiguous) {
-      return {
-        text: "Bạn muốn hỏi về quy định mượn, gia hạn, tiền phạt, Pick & Go hay hẹn trả sách?",
-        matchedBooks: [],
-        isFallback: false,
-        source: 'instant',
-        requestId: createRequestId(),
-      };
-    }
-    if (instantMatch?.answer) {
-      return {
-        text: instantMatch.answer,
-        matchedBooks: [],
-        isFallback: false,
-        source: 'instant',
-        requestId: createRequestId(),
-      };
-    }
-  }
-
   if (flags.isOutOfScope) {
     return {
       text: `Mình chỉ hỗ trợ về sách và dịch vụ Thư viện UTH thôi ạ. Bạn cần tìm sách, xem quy định hay kiểm tra đơn mượn không?`,
@@ -464,11 +438,15 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
     .slice(-8)
     .map(({ role, text }) => ({ role, text }));
 
+  const bookIdsForContext = flags.isBookQuery
+    ? matchedBooks.slice(0, 8).map((book) => book.id)
+    : [];
+
   try {
     const response = await axiosClient.post('/ai/chat', {
       message: userMessage.trim(),
       history,
-      bookIds: matchedBooks.slice(0, 8).map((book) => book.id),
+      bookIds: bookIdsForContext,
     });
     const result = response?.data ?? response;
     if (!result?.text) {
@@ -480,10 +458,44 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       isFallback: false,
     };
   } catch (error) {
+    // Trong chế độ dev trên máy chưa bật Spring Boot backend, gọi middleware Node nội bộ của Vite
+    // (đọc GEMINI_API_KEY từ file .env gốc phía server, không lộ key ra trình duyệt).
+    if (import.meta.env.DEV && !import.meta.env.VITEST) {
+      try {
+        const devRes = await fetch('/__dev-ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: userMessage.trim(),
+            history,
+            bookIds: bookIdsForContext,
+          }),
+        });
+        if (devRes.ok) {
+          const devResult = await devRes.json();
+          if (devResult?.text) {
+            return {
+              ...devResult,
+              text: flags.isBookQuery
+                ? appendVerifiedBookDetails(devResult.text, devResult.matchedBooks)
+                : devResult.text,
+              isFallback: false,
+            };
+          }
+        }
+      } catch {
+        // Tiếp tục rơi về fallback cục bộ bên dưới
+      }
+    }
+
     console.warn("Chuyển sang chế độ trợ lý cục bộ (Fallback):", error?.message || error);
     let fallbackAnswer = null;
+    let isFaqFallback = false;
 
     fallbackAnswer = findInstantAnswer(userMessage);
+    if (fallbackAnswer) {
+      isFaqFallback = true;
+    }
 
     if (!fallbackAnswer && flags.isBookQuery) {
       fallbackAnswer = buildOfflineBookSearchAnswer(
@@ -498,11 +510,10 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
 - Quy định nhanh: mượn **20 cuốn / 45 ngày**, gia hạn **1 lần (+45 ngày)**, phạt trễ **5.000đ/ngày**.`;
     }
 
-    const matchedBooks = extractRelatedBooks(
-      fallbackAnswer,
-      userMessage,
-      catalogBooks,
-    );
+    const matchedBooks =
+      isFaqFallback || !flags.isBookQuery
+        ? []
+        : extractRelatedBooks(fallbackAnswer, userMessage, catalogBooks);
 
     return {
       text: fallbackAnswer,
