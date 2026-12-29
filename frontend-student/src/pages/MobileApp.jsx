@@ -1965,7 +1965,7 @@ export default function MobileApp({ onLogout } = {}) {
                   <li className="flex items-center gap-1.5">
                     <Headphones className="w-3 h-3 text-teal-400 shrink-0" />
                     <span className="text-[11px] text-teal-100/70">
-                      thuvien@ut.edu.vn
+                      thuvienuth@gmail.com
                     </span>
                   </li>
                 </ul>
