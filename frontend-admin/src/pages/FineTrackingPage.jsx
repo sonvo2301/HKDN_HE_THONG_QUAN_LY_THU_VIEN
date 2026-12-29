@@ -210,18 +210,6 @@ export default function FineTrackingPage() {
         </div>
       )}
 
-      {/* Thanh tieu de va hanh dong */}
-      <div className="page-actions" style={{ marginBottom: '16px' }}>
-        <div>
-          <h2 style={{ margin: '0 0 4px', fontSize: '18px', fontWeight: 700, color: '#172033' }}>
-            Quản lý nợ phạt & Ghi nhận thu phạt
-          </h2>
-          <p className="page-description">
-            Theo dõi danh sách nợ phạt trễ hạn, phụ thu hư hỏng tài liệu và ghi nhận phiếu thu tại quầy.
-          </p>
-        </div>
-      </div>
-
       {/* Bang 3 the thong ke tong hop su dung fine-summary */}
       <div className="fine-summary" style={{ marginBottom: '16px' }}>
         <div>

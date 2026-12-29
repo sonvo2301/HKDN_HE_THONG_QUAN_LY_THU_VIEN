@@ -313,10 +313,26 @@ const adminApi = {
   },
 
   /*
+   * Tạo tài khoản Thủ thư mới trong Database (/api/admin/librarians) (Chỉ ADMIN).
+   */
+  async createLibrarian(payload) {
+    const res = await axiosClient.post('/admin/librarians', payload)
+    return res?.data || res
+  },
+
+  /*
    * Cập nhật thông tin & cơ sở trực của tài khoản Thủ thư (Chỉ ADMIN).
    */
   async updateLibrarian(id, payload) {
     const res = await axiosClient.put(`/admin/librarians/${id}`, payload)
+    return res?.data || res
+  },
+
+  /*
+   * Xóa tài khoản người dùng khỏi Database (/api/admin/librarians/{id}) (Chỉ ADMIN).
+   */
+  async deleteUser(id) {
+    const res = await axiosClient.delete(`/admin/librarians/${id}`)
     return res?.data || res
   },
 }

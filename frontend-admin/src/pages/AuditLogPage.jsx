@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-react'
 import axiosClient from '../services/axiosClient'
+import { TopbarActions } from '../components/TopbarContext'
 
 /*
   Chuyen doi ban ghi nghiep vu that tu Database (don muon, tra sach, thu phat)
@@ -204,37 +205,25 @@ export default function AuditLogPage() {
 
   return (
     <div className="audit-log-page">
-      {/* Thanh hanh dong va tieu de */}
-      <div className="page-actions" style={{ marginBottom: '16px' }}>
-        <div>
-          <h2 style={{ margin: '0 0 4px', fontSize: '18px', fontWeight: 700, color: '#172033' }}>
-            Nhật ký hoạt động & Kiểm toán thao tác (Audit Log)
-          </h2>
-          <p className="page-description">
-            Giám sát toàn bộ thao tác duyệt đơn, xuất/nhập kho, bàn giao sách và thu phí phạt của nhân viên.
-          </p>
-        </div>
-
-        {/* Chuyen doi giua Dang Bang va Dong thoi gian */}
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            type="button"
-            className={viewMode === 'TABLE' ? 'button button--primary' : 'button button--secondary'}
-            onClick={() => setViewMode('TABLE')}
-            style={{ fontSize: '12px' }}
-          >
-            <List size={14} /> Dạng bảng
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'TIMELINE' ? 'button button--primary' : 'button button--secondary'}
-            onClick={() => setViewMode('TIMELINE')}
-            style={{ fontSize: '12px' }}
-          >
-            <Clock size={14} /> Dòng thời gian
-          </button>
-        </div>
-      </div>
+      {/* Chuyen doi giua Dang Bang va Dong thoi gian dua len Topbar */}
+      <TopbarActions>
+        <button
+          type="button"
+          className={viewMode === 'TABLE' ? 'button button--primary' : 'button button--secondary'}
+          onClick={() => setViewMode('TABLE')}
+          style={{ fontSize: '12px' }}
+        >
+          <List size={14} /> Dạng bảng
+        </button>
+        <button
+          type="button"
+          className={viewMode === 'TIMELINE' ? 'button button--primary' : 'button button--secondary'}
+          onClick={() => setViewMode('TIMELINE')}
+          style={{ fontSize: '12px' }}
+        >
+          <Clock size={14} /> Dòng thời gian
+        </button>
+      </TopbarActions>
 
       {/* 4 the thong ke chi so nhanh */}
       <div className="metric-grid" style={{ marginBottom: '16px' }}>

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import adminApi, { resolveShelfByCategory } from '../services/adminApi'
 import BookCopiesModal from '../components/BookCopiesModal'
+import { TopbarActions } from '../components/TopbarContext'
 import { getLockedLibrarianCampus, isAdminUser } from '../utils/qrScanParser'
 
 /*
@@ -385,26 +386,19 @@ export default function InventoryManagementPage() {
         </div>
       )}
 
-      {/* Thanh cong cu va tieu de */}
-      <div className="page-actions" style={{ marginBottom: '16px' }}>
-        <div>
-          <p className="page-description">
-            Quản lý danh mục đầu sách, vị trí kệ và kiểm soát số lượng tổng và số lượng khả dụng trong kho.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={() => setIsCategoryModalOpen(true)}
-          >
-            <Layers size={16} /> Quản lý thể loại
-          </button>
-          <button type="button" className="button button--primary" onClick={handleOpenCreateModal}>
-            <Plus size={16} /> Thêm đầu sách
-          </button>
-        </div>
-      </div>
+      {/* Nut thao tac dua len Topbar */}
+      <TopbarActions>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => setIsCategoryModalOpen(true)}
+        >
+          <Layers size={16} /> Quản lý thể loại
+        </button>
+        <button type="button" className="button button--primary" onClick={handleOpenCreateModal}>
+          <Plus size={16} /> Thêm đầu sách
+        </button>
+      </TopbarActions>
 
       {/* The thong ke nhanh so luong trong kho */}
       <div className="metric-grid" style={{ marginBottom: '16px' }}>
