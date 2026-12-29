@@ -113,6 +113,10 @@ export default function OrderWorkflowPage() {
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
   const [qrInputCode, setQrInputCode] = useState('')
 
+  /* Modal tong hop tat ca sach can soan theo ke */
+  const [isPickListModalOpen, setIsPickListModalOpen] = useState(false)
+  const [pickListShelfFilter, setPickListShelfFilter] = useState('ALL')
+
   /* Che do hien thi: danh sach ngang (mac dinh) hoac bang Kanban */
   const [viewMode, setViewMode] = useState('list')
   const [highlightedStage, setHighlightedStage] = useState(null)
@@ -672,6 +676,67 @@ export default function OrderWorkflowPage() {
   const pendingOrders = visibleOrders.filter(
     (o) => o.status === 'NEW' || o.status === 'PENDING' || o.status === 'PROCESSING'
   )
+
+  /* Tong hop toan bo sach can soan tu cac don cho soan, cong don so luong sach trung va sap xep theo ke */
+  const pendingPickMap = new Map()
+  pendingOrders.forEach((order) => {
+    const items = order.items || order.books || []
+    items.forEach((item) => {
+      const normalizedCode = item.code ? String(item.code).trim() : ''
+      const normalizedTitle = item.title ? String(item.title).trim() : 'Tài liệu thư viện'
+      const bookKey =
+        item.bookId || item.id
+          ? `ID:${item.bookId || item.id}`
+          : normalizedCode
+            ? `CODE:${normalizedCode.toUpperCase()}`
+            : `TITLE:${normalizedTitle.toLowerCase()}`
+      const shelfLocation =
+        item.shelfLocation && String(item.shelfLocation).trim()
+          ? String(item.shelfLocation).trim()
+          : 'Chưa định vị'
+      const qty = Number(item.quantity) || 1
+      const existing = pendingPickMap.get(bookKey)
+      if (existing) {
+        existing.quantity += qty
+        if (order.orderCode && !existing.orderCodes.includes(order.orderCode)) {
+          existing.orderCodes.push(order.orderCode)
+        }
+        if (existing.shelfLocation === 'Chưa định vị' && shelfLocation !== 'Chưa định vị') {
+          existing.shelfLocation = shelfLocation
+        }
+      } else {
+        pendingPickMap.set(bookKey, {
+          key: bookKey,
+          bookId: item.bookId || item.id || null,
+          code: normalizedCode || '—',
+          title: normalizedTitle,
+          author: item.author || '',
+          shelfLocation,
+          quantity: qty,
+          orderCodes: order.orderCode ? [order.orderCode] : []
+        })
+      }
+    })
+  })
+  const pendingPickList = Array.from(pendingPickMap.values()).sort((a, b) => {
+    const aUnassigned = a.shelfLocation === 'Chưa định vị'
+    const bUnassigned = b.shelfLocation === 'Chưa định vị'
+    if (aUnassigned !== bUnassigned) return aUnassigned ? 1 : -1
+    const shelfCmp = a.shelfLocation.localeCompare(b.shelfLocation, 'vi', {
+      numeric: true,
+      sensitivity: 'base'
+    })
+    if (shelfCmp !== 0) return shelfCmp
+    const codeCmp = a.code.localeCompare(b.code, 'vi', { numeric: true, sensitivity: 'base' })
+    if (codeCmp !== 0) return codeCmp
+    return a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' })
+  })
+  const totalPendingBooksToPick = pendingPickList.reduce((sum, item) => sum + item.quantity, 0)
+  const pendingPickShelves = Array.from(new Set(pendingPickList.map((item) => item.shelfLocation)))
+  const filteredPendingPickList =
+    pickListShelfFilter === 'ALL'
+      ? pendingPickList
+      : pendingPickList.filter((item) => item.shelfLocation === pickListShelfFilter)
   const readyOrders = visibleOrders.filter((o) => o.status === 'READY_FOR_PICKUP')
   const borrowedOrders = visibleOrders.filter((o) => o.status === 'BORROWED' && !o.isOverdue)
   const overdueOrCancelledOrders = visibleOrders.filter(
@@ -1141,7 +1206,41 @@ export default function OrderWorkflowPage() {
                     <h2>{column.title}</h2>
                     <strong className="order-stage-count">{list.length}</strong>
                   </div>
-                  <p style={{ margin: 0, fontSize: '11px', color: '#64748b' }}>{column.description}</p>
+                  {column.id === 'PENDING' ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                        justifyContent: 'flex-end'
+                      }}
+                    >
+                      <p style={{ margin: 0, fontSize: '11px', color: '#64748b' }}>
+                        {column.description}
+                      </p>
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: '12px',
+                          whiteSpace: 'nowrap',
+                          background: '#d97706',
+                          borderColor: '#d97706'
+                        }}
+                        onClick={() => {
+                          setPickListShelfFilter('ALL')
+                          setIsPickListModalOpen(true)
+                        }}
+                      >
+                        <Layers size={14} /> Xem tất cả sách cần soạn
+                        {totalPendingBooksToPick > 0 ? ` (${totalPendingBooksToPick})` : ''}
+                      </button>
+                    </div>
+                  ) : (
+                    <p style={{ margin: 0, fontSize: '11px', color: '#64748b' }}>{column.description}</p>
+                  )}
                 </header>
 
                 {list.length === 0 ? (
@@ -1305,6 +1404,30 @@ export default function OrderWorkflowPage() {
                   <h2>{column.title}</h2>
                   <strong>{list.length}</strong>
                 </header>
+
+                {column.id === 'PENDING' && (
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    style={{
+                      width: '100%',
+                      justifyContent: 'center',
+                      padding: '6px 10px',
+                      fontSize: '11.5px',
+                      marginBottom: '8px',
+                      background: '#d97706',
+                      borderColor: '#d97706',
+                      whiteSpace: 'nowrap'
+                    }}
+                    onClick={() => {
+                      setPickListShelfFilter('ALL')
+                      setIsPickListModalOpen(true)
+                    }}
+                  >
+                    <Layers size={13} /> Xem tất cả sách cần soạn
+                    {totalPendingBooksToPick > 0 ? ` (${totalPendingBooksToPick})` : ''}
+                  </button>
+                )}
 
                 <div className="kanban-list">
                   {list.length === 0 ? (
@@ -2143,6 +2266,261 @@ export default function OrderWorkflowPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL TONG HOP TAT CA SACH CAN SOAN THEO THU TU KE */}
+      {isPickListModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 70,
+            padding: '16px'
+          }}
+          onClick={() => setIsPickListModalOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '860px',
+              width: '100%',
+              maxHeight: '88vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)',
+              border: '1px solid #e2e8f0'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header modal */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '18px 22px',
+                borderBottom: '1px solid #e2e8f0',
+                background: '#fffbeb'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                <div
+                  style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '10px',
+                    background: '#fef3c7',
+                    color: '#d97706',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0
+                  }}
+                >
+                  <Layers size={20} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: '0 0 2px', fontSize: '16px', fontWeight: 700, color: '#172033' }}>
+                    Tất cả sách cần soạn (theo thứ tự kệ)
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
+                    {pendingOrders.length} đơn chờ soạn · {pendingPickList.length} đầu sách ·{' '}
+                    <strong style={{ color: '#b45309' }}>{totalPendingBooksToPick} cuốn</strong> cần gom
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Đóng danh sách sách cần soạn"
+                onClick={() => setIsPickListModalOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Bo loc nhanh theo tung ke khi co nhieu ke */}
+            {pendingPickShelves.length > 1 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  flexWrap: 'wrap',
+                  padding: '10px 22px',
+                  borderBottom: '1px solid #f1f5f9',
+                  background: '#f8fafc'
+                }}
+              >
+                <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748b', marginRight: '4px' }}>
+                  Lọc theo kệ:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPickListShelfFilter('ALL')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: pickListShelfFilter === 'ALL' ? '1px solid #d97706' : '1px solid #cbd5e1',
+                    background: pickListShelfFilter === 'ALL' ? '#d97706' : '#ffffff',
+                    color: pickListShelfFilter === 'ALL' ? '#ffffff' : '#334155'
+                  }}
+                >
+                  Tất cả kệ ({pendingPickList.length})
+                </button>
+                {pendingPickShelves.map((shelf) => {
+                  const active = pickListShelfFilter === shelf
+                  const shelfQty = pendingPickList
+                    .filter((item) => item.shelfLocation === shelf)
+                    .reduce((sum, item) => sum + item.quantity, 0)
+                  return (
+                    <button
+                      key={shelf}
+                      type="button"
+                      onClick={() => setPickListShelfFilter(shelf)}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        border: active ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                        background: active ? '#2563eb' : '#ffffff',
+                        color: active ? '#ffffff' : '#1e40af'
+                      }}
+                    >
+                      {shelf} ({shelfQty})
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {/* Noi dung bang sach can soan */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '0' }}>
+              {filteredPendingPickList.length === 0 ? (
+                <div style={{ padding: '48px 24px', textAlign: 'center', color: '#94a3b8', fontSize: '13px' }}>
+                  <BookOpen size={32} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.45 }} />
+                  Hiện không có sách nào đang chờ soạn.
+                </div>
+              ) : (
+                <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12.5px' }}>
+                  <thead style={{ background: '#f8fafc', position: 'sticky', top: 0, zIndex: 1 }}>
+                    <tr>
+                      <th style={{ width: '13%', textAlign: 'center', padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        VỊ TRÍ KỆ
+                      </th>
+                      <th style={{ width: '18%', textAlign: 'center', padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        MÃ SÁCH
+                      </th>
+                      <th style={{ width: '51%', textAlign: 'left', padding: '10px 12px' }}>
+                        TÊN SÁCH
+                      </th>
+                      <th style={{ width: '18%', textAlign: 'center', padding: '10px 10px', whiteSpace: 'nowrap' }}>
+                        SỐ LƯỢNG CẦN SOẠN
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPendingPickList.map((item) => (
+                      <tr key={item.key} style={{ borderTop: '1px solid #f1f5f9' }}>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                          <span
+                            className="order-shelf-pill"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '3px',
+                              padding: '3px 9px',
+                              fontWeight: 700
+                            }}
+                          >
+                            <MapPin size={12} /> {item.shelfLocation}
+                          </span>
+                        </td>
+                        <td
+                          style={{
+                            textAlign: 'center',
+                            padding: '10px 8px',
+                            fontFamily: 'monospace',
+                            fontWeight: 700,
+                            color: '#334155',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {item.code}
+                        </td>
+                        <td style={{ padding: '10px 12px' }}>
+                          <strong style={{ color: '#0f172a', display: 'block', lineHeight: 1.4 }}>
+                            {item.title}
+                          </strong>
+                          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                            {item.author ? `${item.author} · ` : ''}
+                            Đơn: <span style={{ fontFamily: 'monospace' }}>{item.orderCodes.join(', ')}</span>
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'center', padding: '10px 10px', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              padding: '4px 12px',
+                              borderRadius: '999px',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              background: item.quantity > 1 ? '#fef3c7' : '#eff6ff',
+                              color: item.quantity > 1 ? '#b45309' : '#1d4ed8',
+                              border: item.quantity > 1 ? '1px solid #fcd34d' : '1px solid #bfdbfe'
+                            }}
+                          >
+                            {item.quantity} cuốn
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {/* Footer modal */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '12px 22px',
+                borderTop: '1px solid #e2e8f0',
+                background: '#f8fafc'
+              }}
+            >
+              <span style={{ fontSize: '12.5px', color: '#475569' }}>
+                Tổng cộng:{' '}
+                <strong style={{ color: '#b45309' }}>
+                  {filteredPendingPickList.reduce((sum, item) => sum + item.quantity, 0)} cuốn
+                </strong>{' '}
+                ({filteredPendingPickList.length} đầu sách
+                {pickListShelfFilter !== 'ALL' ? ` tại kệ ${pickListShelfFilter}` : ''})
+              </span>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => setIsPickListModalOpen(false)}
+              >
+                Đóng
+              </button>
+            </div>
           </div>
         </div>
       )}
