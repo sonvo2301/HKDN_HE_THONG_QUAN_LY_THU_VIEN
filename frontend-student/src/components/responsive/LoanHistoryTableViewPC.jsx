@@ -418,30 +418,35 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                     </div>
 
                     <div className="flex flex-col items-end gap-0.5 shrink-0">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${statusInfo.bg}`}
-                      >
+                      {record.fineAmount > 0 ? (
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`}
-                        />
-                        <span>
-                          {record.status === "LATE" && record.overdueDays > 0
-                            ? `Trả trễ hạn (${record.overdueDays} ngày)`
-                            : record.status === "LATE" && record.damageFee > 0
-                            ? "Có phí hư hại"
-                            : statusInfo.label}
-                        </span>
-                      </span>
-                      {record.fineAmount > 0 && (
-                        <span
-                          className={`text-[10px] font-bold flex items-center gap-1 whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
                             record.finePaid === false
-                              ? "text-rose-600"
-                              : "text-emerald-700"
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
                           }`}
                         >
-                          <CheckCircle2 className="w-3 h-3 shrink-0" />
-                          {record.finePaid === false ? "Chưa đóng" : "Đã đóng"}
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              record.finePaid === false
+                                ? "bg-rose-500"
+                                : "bg-amber-500"
+                            }`}
+                          />
+                          <span>
+                            {record.finePaid === false
+                              ? "Chưa đóng phạt"
+                              : "Đã đóng phạt"}
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${statusInfo.bg}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`}
+                          />
+                          <span>{statusInfo.label}</span>
                         </span>
                       )}
                     </div>
@@ -559,11 +564,14 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                   <th className="hidden xl:table-cell py-3.5 px-3 whitespace-nowrap">
                     Điểm Phục Vụ
                   </th>
-                  <th className="py-3.5 px-2 xl:px-3 text-right whitespace-nowrap">
-                    Phí Hư Hại Tài Liệu
+                  <th className="py-3.5 px-2 xl:px-2.5 text-right whitespace-nowrap">
+                    Phí Hư Hại
                   </th>
-                  <th className="py-3.5 px-2 xl:px-3 text-right whitespace-nowrap">
-                    Đối Soát Phạt
+                  <th className="py-3.5 px-2 xl:px-2.5 text-right whitespace-nowrap">
+                    Phí Trễ Hạn
+                  </th>
+                  <th className="py-3.5 px-2 xl:px-2.5 text-right whitespace-nowrap">
+                    Tổng Cộng
                   </th>
                   <th className="py-3.5 px-2 xl:px-3 text-center whitespace-nowrap">
                     Trạng Thái
@@ -596,7 +604,7 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                       </td>
 
                       {/* Cột 2: Tên sách & mã tài liệu */}
-                      <td className="py-3.5 px-2 xl:px-3 align-top max-w-[260px]">
+                      <td className="py-3.5 px-2 xl:px-3 align-top max-w-[220px]">
                         <div className="space-y-1">
                           <h4 className="font-bold text-slate-900 text-xs sm:text-[13px] leading-snug line-clamp-2">
                             {record.title}
@@ -658,8 +666,8 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                         </div>
                       </td>
 
-                      {/* Cột 5: Phí hư hại tài liệu */}
-                      <td className="py-3.5 px-2 xl:px-3 align-top text-right whitespace-nowrap">
+                      {/* Cột 5: Phí hư hại */}
+                      <td className="py-3.5 px-2 xl:px-2.5 align-top text-right whitespace-nowrap">
                         {record.status === "CANCELLED" ? (
                           <span className="text-slate-400 text-xs italic">
                             Không phát sinh
@@ -677,8 +685,27 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                         )}
                       </td>
 
-                      {/* Cột 6: Đối soát phạt — chỉ hiển thị tổng tiền phạt (trễ hạn + hư hại) */}
-                      <td className="py-3.5 px-2 xl:px-3 align-top text-right whitespace-nowrap">
+                      {/* Cột 6: Phí trễ hạn */}
+                      <td className="py-3.5 px-2 xl:px-2.5 align-top text-right whitespace-nowrap">
+                        {record.status === "CANCELLED" ? (
+                          <span className="text-slate-400 text-xs italic">
+                            Không phát sinh
+                          </span>
+                        ) : (
+                          <span
+                            className={`font-bold text-xs tabular-nums ${
+                              record.lateFee > 0
+                                ? "text-amber-700"
+                                : "text-slate-600"
+                            }`}
+                          >
+                            {(Number(record.lateFee) || 0).toLocaleString("vi-VN")} VNĐ
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Cột 7: Tổng cộng */}
+                      <td className="py-3.5 px-2 xl:px-2.5 align-top text-right whitespace-nowrap">
                         {record.status === "CANCELLED" ? (
                           <span className="text-slate-400 text-xs italic">
                             Không phát sinh
@@ -696,36 +723,39 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                         )}
                       </td>
 
-                      {/* Cột 7: Trạng thái (hiển thị Trả trễ hạn (X ngày) + dòng nhỏ Đã đóng) */}
+                      {/* Cột 8: Trạng thái */}
                       <td className="py-3.5 px-2 xl:px-3 align-top text-center whitespace-nowrap">
-                        <div className="inline-flex flex-col items-center gap-1">
+                        {record.fineAmount > 0 ? (
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10.5px] xl:text-[11px] font-bold border whitespace-nowrap ${statusInfo.bg}`}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] xl:text-[11px] font-bold border whitespace-nowrap ${
+                              record.finePaid === false
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                record.finePaid === false
+                                  ? "bg-rose-500"
+                                  : "bg-amber-500"
+                              }`}
+                            />
+                            <span>
+                              {record.finePaid === false
+                                ? "Chưa đóng phạt"
+                                : "Đã đóng phạt"}
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] xl:text-[11px] font-bold border whitespace-nowrap ${statusInfo.bg}`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.dot}`}
                             />
-                            <span>
-                              {record.status === "LATE" && record.overdueDays > 0
-                                ? `Trả trễ hạn (${record.overdueDays} ngày)`
-                                : record.status === "LATE" && record.damageFee > 0
-                                ? "Có phí hư hại"
-                                : statusInfo.label}
-                            </span>
+                            <span>{statusInfo.label}</span>
                           </span>
-                          {record.fineAmount > 0 && (
-                            <span
-                              className={`text-[10px] font-bold flex items-center gap-1 whitespace-nowrap ${
-                                record.finePaid === false
-                                  ? "text-rose-600"
-                                  : "text-emerald-700"
-                              }`}
-                            >
-                              <CheckCircle2 className="w-3 h-3 shrink-0" />
-                              {record.finePaid === false ? "Chưa đóng" : "Đã đóng"}
-                            </span>
-                          )}
-                        </div>
+                        )}
                       </td>
 
                       {/* Cột 8: Thao tác */}

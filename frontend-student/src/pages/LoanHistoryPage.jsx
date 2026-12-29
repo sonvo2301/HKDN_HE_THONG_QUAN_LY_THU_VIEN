@@ -896,25 +896,25 @@ export default function LoanHistoryPage({
                     {item.orderCode}
                   </span>
                   <div className="flex flex-col items-end gap-0.5 shrink-0">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.badgeClass}`}
-                    >
-                      <BadgeIcon className="w-3 h-3" />
-                      <span>
-                        {item.status === 'LATE' && item.overdueDays > 0
-                          ? `Trả trễ hạn (${item.overdueDays} ngày)`
-                          : item.status === 'LATE' && item.damageFee > 0
-                          ? 'Có phí hư hại'
-                          : badge.label}
-                      </span>
-                    </span>
-                    {item.fineAmount > 0 && (
+                    {item.fineAmount > 0 ? (
                       <span
-                        className={`text-[10px] font-bold ${
-                          item.finePaid === false ? 'text-rose-600' : 'text-emerald-700'
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                          item.finePaid === false
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >
-                        {item.finePaid === false ? 'Chưa đóng' : 'Đã đóng'}
+                        <BadgeIcon className="w-3 h-3" />
+                        <span>
+                          {item.finePaid === false ? 'Chưa đóng phạt' : 'Đã đóng phạt'}
+                        </span>
+                      </span>
+                    ) : (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.badgeClass}`}
+                      >
+                        <BadgeIcon className="w-3 h-3" />
+                        <span>{badge.label}</span>
                       </span>
                     )}
                   </div>
@@ -1150,7 +1150,13 @@ export default function LoanHistoryPage({
                 }`}
               >
                 <div className="flex items-center justify-between text-[11px]">
-                  <span>Phí trễ hạn ({selectedReceipt.overdueDays || 0} ngày):</span>
+                  <span>Số ngày trễ hạn:</span>
+                  <span className="font-mono font-semibold">
+                    {selectedReceipt.overdueDays || 0} ngày
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span>Phí trễ hạn:</span>
                   <span className="font-mono font-semibold">
                     {(Number(selectedReceipt.lateFee) || 0).toLocaleString('vi-VN')} VNĐ
                   </span>
