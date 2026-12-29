@@ -1,12 +1,14 @@
 package com.library.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.library.enums.FineStatus;
 import com.library.enums.PaymentMethod;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
+import org.hibernate.Hibernate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -108,5 +110,24 @@ public class Fine {
         if (this.lateFee != null && this.damageFee != null) {
             this.totalAmount = this.lateFee.add(this.damageFee);
         }
+    }
+
+    /**
+     * Mã biên lai điện tử thống nhất giữa Cổng Sinh viên và Cổng Admin (khác với fineCode dạng FN-...).
+     */
+    @Transient
+    @JsonProperty("receiptCode")
+    public String getReceiptCode() {
+        if (this.borrowDetail != null && Hibernate.isInitialized(this.borrowDetail)) {
+            BorrowOrder order = this.borrowDetail.getBorrowOrder();
+            if (order != null && Hibernate.isInitialized(order) && order.getId() != null && this.id != null) {
+                return "BL-UTH-" + order.getId() + "-" + this.id;
+            }
+        }
+        if (this.returnTicket != null && Hibernate.isInitialized(this.returnTicket)
+                && this.returnTicket.getId() != null && this.id != null) {
+            return "BL-UTH-RT" + this.returnTicket.getId() + "-" + this.id;
+        }
+        return this.id != null ? "BL-UTH-" + this.id : null;
     }
 }

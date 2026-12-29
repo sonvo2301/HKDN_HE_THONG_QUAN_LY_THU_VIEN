@@ -375,6 +375,7 @@ public class ReturnService {
         BigDecimal totalLateFee = BigDecimal.ZERO;
         BigDecimal totalDamageFee = BigDecimal.ZERO;
         Set<BorrowOrder> affectedOrders = new HashSet<>();
+        List<BorrowDetail> finedTicketDetails = new ArrayList<>();
 
         // 1. Đối soát từng cuốn sách trong phiếu trả và cập nhật lại đúng kho cơ sở đã
         // mượn qua BookService
@@ -412,6 +413,9 @@ public class ReturnService {
             totalOverdueDays += overdueDays;
             totalLateFee = totalLateFee.add(lateFee);
             totalDamageFee = totalDamageFee.add(damageFee);
+            if (overdueDays > 0 || damageFee.compareTo(BigDecimal.ZERO) > 0) {
+                finedTicketDetails.add(bd);
+            }
 
             // Cập nhật trạng thái chi tiết mượn & hoàn trả sách vào đúng kho cơ sở đã mượn
             boolean isLost = selectedConditions.contains(BookCondition.LOST);
@@ -522,9 +526,15 @@ public class ReturnService {
             int remainingDaysToCreate = Math.max(0, totalOverdueDays - settledMergedDaysTotal);
 
             if (remainingTicketAmountToCreate.compareTo(BigDecimal.ZERO) > 0) {
+                BorrowDetail singleFinedDetail = finedTicketDetails.size() == 1
+                        ? finedTicketDetails.get(0)
+                        : (ticket.getReturnDetails() != null && ticket.getReturnDetails().size() == 1
+                                ? ticket.getReturnDetails().get(0).getBorrowDetail()
+                                : null);
                 Fine fine = Fine.builder()
                         .fineCode(generateUniqueFineCode(reservedCodes))
                         .user(ticket.getUser())
+                        .borrowDetail(singleFinedDetail)
                         .returnTicket(ticket)
                         .overdueDays(remainingDaysToCreate)
                         .lateFee(remainingLateToCreate)
@@ -801,6 +811,9 @@ public class ReturnService {
             totalOverdueDays += overdueDays;
             totalLateFee = totalLateFee.add(lateFee);
             totalDamageFee = totalDamageFee.add(damageFee);
+            if (overdueDays > 0 || damageFee.compareTo(BigDecimal.ZERO) > 0) {
+                finedTicketDetails.add(bd);
+            }
 
             rd.setBookCondition(condition);
             rd.setBookConditions(BookCondition.toStorageString(selectedConditions));

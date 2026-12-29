@@ -10,10 +10,12 @@ import jakarta.validation.constraints.NotNull;
 import lombok.*;
 import org.hibernate.Hibernate;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Thực thể BorrowDetail - Đại diện cho bảng 'borrow_details' trong CSDL SQL Server (SSMS)
@@ -95,6 +97,27 @@ public class BorrowDetail {
 
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    @Transient
+    private BigDecimal returnLateFee;
+
+    @Transient
+    private BigDecimal returnDamageFee;
+
+    @Transient
+    private Integer returnOverdueDays;
+
+    @Transient
+    private String returnConditionLabel;
+
+    @Transient
+    private Boolean returnFinePaid;
+
+    @Transient
+    private String returnPaymentMethod;
+
+    @Transient
+    private List<Map<String, Object>> fineReceipts;
 
     @PrePersist
     protected void onCreate() {
