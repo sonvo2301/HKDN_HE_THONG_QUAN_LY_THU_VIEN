@@ -129,7 +129,8 @@ describe('FineTrackingPage', () => {
     })
 
     /* Kiem tra giao dien modal bien lai hien thi day du thong tin va ma tai lieu thay vi ten dai */
-    expect(screen.getByText(/Biên nhận thu phạt/i)).toBeInTheDocument()
+    expect(screen.getByText('#FN-2026-003')).toBeInTheDocument()
+    expect(screen.getByText('Mã biên lai:')).toBeInTheDocument()
     expect(screen.getByText('Thư viện ĐH Giao thông Vận tải TP.HCM (UTH)')).toBeInTheDocument()
     expect(screen.getByText('Người nộp phạt:')).toBeInTheDocument()
     expect(screen.getByText('Mã số sinh viên (MSSV):')).toBeInTheDocument()

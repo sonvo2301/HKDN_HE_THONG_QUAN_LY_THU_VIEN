@@ -67,6 +67,7 @@ export default function AdminLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const title = pageTitles[location.pathname] ?? 'Quản trị thư viện'
+  const subtitle = pageSubtitles[location.pathname] ?? ''
 
   function showGlobalScanToast(text) {
     setScanToast(text)
@@ -187,51 +188,10 @@ export default function AdminLayout() {
         <header className="topbar">
           <div className="topbar__title">
             <button className="icon-button menu-button" aria-label="Mở menu" onClick={() => setSidebarOpen(true)}><Menu size={21} /></button>
-            <div><h1>{title}</h1></div>
-          </div>
-          <div className="topbar__actions">
-            <button
-              type="button"
-              onClick={() => navigate('/scan-station')}
-              title={
-                pairedDevice?.deviceName
-                  ? `Đang kết nối tay quét: ${pairedDevice.deviceName}`
-                  : 'Máy quét Bluetooth / HID đang bật sẵn trên mọi trang Admin. Bấm để mở Trạm quét hoặc ghép đôi điện thoại.'
-              }
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 11px',
-                borderRadius: '999px',
-                border: pairedDevice?.deviceName ? '1px solid #86efac' : '1px solid #bae6fd',
-                background: pairedDevice?.deviceName ? '#f0fdf4' : '#f0f9ff',
-                color: pairedDevice?.deviceName ? '#15803d' : '#0369a1',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {pairedDevice?.deviceName ? <Smartphone size={14} /> : <Bluetooth size={14} />}
-              <span>
-                {pairedDevice?.deviceName
-                  ? `Tay quét: ${pairedDevice.deviceName}`
-                  : 'Sẵn sàng quét QR (Bluetooth)'}
-              </span>
-            </button>
-            <label className="search-box">
-              <Search size={17} />
-              <span className="sr-only">Tìm kiếm</span>
-              <input
-                type="search"
-                value={topbarQuery}
-                onChange={(e) => setTopbarQuery(e.target.value)}
-                onKeyDown={handleTopbarKeyDown}
-                placeholder="Quét QR hoặc nhập mã OD-/RT-..."
-              />
-            </label>
-            <button className="icon-button notification-button" aria-label="Thông báo"><Bell size={20} /><span aria-hidden="true" /></button>
+            <div>
+              <h1>{title}</h1>
+              {subtitle && <p>{subtitle}</p>}
+            </div>
           </div>
           <div className="topbar__actions" ref={setTopbarActionsEl} />
         </header>
