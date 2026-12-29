@@ -33,8 +33,8 @@ describe('AuditLogPage', () => {
       render(<AuditLogPage />)
     })
 
-    expect(screen.getByText('Nhật ký hoạt động & Kiểm toán thao tác (Audit Log)')).toBeInTheDocument()
     expect(screen.getByText('Tổng số thao tác ghi nhận')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Dạng bảng/i })).toBeInTheDocument()
     expect(await screen.findByText(/Đơn #ORD-2026-1001/i)).toBeInTheDocument()
     expect(screen.getByText('Bàn giao sách tại quầy')).toBeInTheDocument()
   })

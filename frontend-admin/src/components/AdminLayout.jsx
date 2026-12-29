@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  Bell,
-  Bluetooth,
   Menu,
   QrCode,
-  Search,
-  Smartphone,
 } from 'lucide-react'
 import Sidebar from './Sidebar'
+import { TopbarActionsContext } from './TopbarContext'
 import { useGlobalQrScanner } from '../hooks/useGlobalQrScanner'
 import socketClient from '../services/socketClient'
 import {
@@ -27,6 +24,15 @@ const pageTitles = {
   '/fines': 'Quản lý tiền phạt',
   '/users': 'Quản lý người dùng',
   '/audit-logs': 'Nhật ký hoạt động',
+}
+
+const pageSubtitles = {
+  '/inventory': 'Quản lý danh mục đầu sách, vị trí kệ và kiểm soát số lượng tổng và số lượng khả dụng trong kho.',
+  '/orders': 'Theo dõi tiến trình từ khâu gom sách, sẵn sàng tại quầy, bàn giao đến khi hoàn tất trả sách.',
+  '/returns': 'Theo dõi lịch hẹn trả sách kèm mã QR, đối soát tình trạng sách và xác nhận trả đúng cơ sở.',
+  '/fines': 'Theo dõi danh sách nợ phạt trễ hạn, phụ thu hư hỏng tài liệu và ghi nhận phiếu thu tại quầy.',
+  '/users': 'Tra cứu tài khoản sinh viên, thủ thư và kiểm soát trạng thái khóa/mở khóa thẻ thư viện.',
+  '/audit-logs': 'Giám sát toàn bộ thao tác duyệt đơn, xuất/nhập kho, bàn giao sách và thu phí phạt của nhân viên.',
 }
 
 function playGlobalScanBeep() {
@@ -55,7 +61,7 @@ function playGlobalScanBeep() {
 */
 export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [topbarQuery, setTopbarQuery] = useState('')
+  const [topbarActionsEl, setTopbarActionsEl] = useState(null)
   const [scanToast, setScanToast] = useState(null)
   const toastTimerRef = useRef(null)
   const location = useLocation()
@@ -168,19 +174,9 @@ export default function AdminLayout() {
     }
   }
 
-  const { pairedDevice } = useGlobalQrScanner({
+  useGlobalQrScanner({
     onQrDetected: handleGlobalQrScan,
   })
-
-  function handleTopbarKeyDown(e) {
-    if (e.key !== 'Enter') return
-    const parsed = parseAdminQrScan(topbarQuery)
-    if (parsed) {
-      e.preventDefault()
-      setTopbarQuery('')
-      handleGlobalQrScan(parsed, 'TOPBAR_INPUT')
-    }
-  }
 
   return (
     <div className="admin-shell">
@@ -237,8 +233,11 @@ export default function AdminLayout() {
             </label>
             <button className="icon-button notification-button" aria-label="Thông báo"><Bell size={20} /><span aria-hidden="true" /></button>
           </div>
+          <div className="topbar__actions" ref={setTopbarActionsEl} />
         </header>
-        <main className="page-content"><Outlet /></main>
+        <TopbarActionsContext.Provider value={topbarActionsEl}>
+          <main className="page-content"><Outlet /></main>
+        </TopbarActionsContext.Provider>
 
         {scanToast && (
           <div

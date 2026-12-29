@@ -28,6 +28,7 @@ import orderApi from '../services/orderApi'
 import bookCopyApi from '../services/bookCopyApi'
 import socketClient from '../services/socketClient'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
+import { TopbarActions } from '../components/TopbarContext'
 import {
   getBookConditionMeta,
   getHighestSeverityCondition,
@@ -954,37 +955,27 @@ export default function OrderWorkflowPage() {
         </div>
       )}
 
-      {/* Thanh hanh dong va tieu de */}
-      <div className="page-actions" style={{ marginBottom: '16px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'block', minWidth: 0, flex: '1 1 320px' }}>
-          <h2 style={{ margin: '0 0 4px', fontSize: '18px', fontWeight: 700, color: '#172033' }}>
-            Bảng điều phối đơn mượn
-          </h2>
-          <p className="page-description">
-            Theo dõi tiến trình từ khâu gom sách, sẵn sàng tại quầy, bàn giao đến khi hoàn tất trả sách.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-          <button
-            type="button"
-            className="button button--secondary"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={() => setIsQrModalOpen(true)}
-            title="Nhập hoặc quét chuỗi QR để bàn giao nhanh"
-          >
-            <QrCode size={15} /> Quét nhận sách
-          </button>
-          <button
-            type="button"
-            className="button button--secondary"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={fetchOrders}
-            title="Tải lại danh sách đơn"
-          >
-            <RefreshCw size={15} /> Làm mới
-          </button>
-        </div>
-      </div>
+      {/* Nut thao tac dua len Topbar */}
+      <TopbarActions>
+        <button
+          type="button"
+          className="button button--secondary"
+          style={{ whiteSpace: 'nowrap' }}
+          onClick={() => setIsQrModalOpen(true)}
+          title="Nhập hoặc quét chuỗi QR để bàn giao nhanh"
+        >
+          <QrCode size={15} /> Quét nhận sách
+        </button>
+        <button
+          type="button"
+          className="button button--secondary"
+          style={{ whiteSpace: 'nowrap' }}
+          onClick={fetchOrders}
+          title="Tải lại danh sách đơn"
+        >
+          <RefreshCw size={15} /> Làm mới
+        </button>
+      </TopbarActions>
 
       {/* Cac the thong ke nhanh */}
       <div className="metric-grid" style={{ marginBottom: '16px' }}>

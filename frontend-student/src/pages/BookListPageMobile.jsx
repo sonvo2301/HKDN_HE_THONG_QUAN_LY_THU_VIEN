@@ -11,7 +11,6 @@ import {
   GraduationCap,
   LayoutGrid,
   List,
-  MapPin,
   Mic,
   MicOff,
   Plus,

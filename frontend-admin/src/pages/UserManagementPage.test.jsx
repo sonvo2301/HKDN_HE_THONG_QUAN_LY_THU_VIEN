@@ -34,7 +34,9 @@ vi.mock('../services/adminApi', () => {
           totalPages: 1
         })
       ),
-      updateUserStatus: vi.fn(() => Promise.resolve({ success: true }))
+      updateUserStatus: vi.fn(() => Promise.resolve({ success: true })),
+      createLibrarian: vi.fn(() => Promise.resolve({ id: 99, username: 'thuthu_cs2' })),
+      deleteUser: vi.fn(() => Promise.resolve({ success: true }))
     }
   }
 })
@@ -50,7 +52,8 @@ describe('UserManagementPage', () => {
       render(<UserManagementPage />)
     })
 
-    expect(screen.getByText('Quản lý tài khoản người dùng')).toBeInTheDocument()
+    expect(screen.getByText('Danh sách tài khoản hệ thống')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Tạo tài khoản thủ thư/i })).toBeInTheDocument()
     expect(screen.getByText('Võ Hoàng Phúc')).toBeInTheDocument()
     expect(screen.getByText('sv2026')).toBeInTheDocument()
     expect(screen.getByText('Thủ Thư Trưởng')).toBeInTheDocument()
@@ -82,5 +85,53 @@ describe('UserManagementPage', () => {
     expect(screen.getByText('Chi tiết tài khoản người dùng')).toBeInTheDocument()
     expect(screen.getByText('Tên đăng nhập (MSSV):')).toBeInTheDocument()
     expect(screen.getAllByText('sv2026.uth.edu.vn').length).toBeGreaterThan(1)
+  })
+
+  it('mo modal va tao tai khoan thu thu moi thanh cong', async () => {
+    await act(async () => {
+      render(<UserManagementPage />)
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Tạo tài khoản thủ thư/i }))
+    })
+
+    fireEvent.change(screen.getByLabelText(/Tên đăng nhập/i), { target: { value: 'thuthu_cs2' } })
+    fireEvent.change(screen.getByLabelText(/Mật khẩu/i), { target: { value: '123456' } })
+    fireEvent.change(screen.getByLabelText(/Họ và tên/i), { target: { value: 'Nguyễn Thị Thủ Thư' } })
+    fireEvent.change(screen.getByLabelText(/Cơ sở phụ trách/i), { target: { value: 'CS2' } })
+    fireEvent.change(screen.getByLabelText(/Email liên hệ/i), {
+      target: { value: `thuthu.cs2${String.fromCharCode(64)}uth.edu.vn` }
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Tạo tài khoản$/i }))
+    })
+
+    expect(adminApi.createLibrarian).toHaveBeenCalledWith({
+      username: 'thuthu_cs2',
+      password: '123456',
+      fullName: 'Nguyễn Thị Thủ Thư',
+      campus: 'CS2',
+      email: `thuthu.cs2${String.fromCharCode(64)}uth.edu.vn`,
+      role: 'LIBRARIAN'
+    })
+  })
+
+  it('xoa tai khoan khi xac nhan hop thoai', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    await act(async () => {
+      render(<UserManagementPage />)
+    })
+
+    const deleteButtons = screen.getAllByRole('button', { name: /Xóa/i })
+    await act(async () => {
+      fireEvent.click(deleteButtons[1])
+    })
+
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(adminApi.deleteUser).toHaveBeenCalledWith(2)
+    confirmSpy.mockRestore()
   })
 })

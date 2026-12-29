@@ -10,12 +10,15 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Trash2,
   Unlock,
   UserCheck,
+  UserPlus,
   Users,
   X
 } from 'lucide-react'
 import adminApi from '../services/adminApi'
+import { TopbarActions } from '../components/TopbarContext'
 
 const ROLE_LABELS = {
   STUDENT: 'Sinh viên',
@@ -45,6 +48,18 @@ export default function UserManagementPage() {
   const [toastMessage, setToastMessage] = useState(null)
   const [selectedUser, setSelectedUser] = useState(null)
   const [updatingUserId, setUpdatingUserId] = useState(null)
+  const [deletingUserId, setDeletingUserId] = useState(null)
+
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [creatingLibrarian, setCreatingLibrarian] = useState(false)
+  const [createError, setCreateError] = useState('')
+  const [createForm, setCreateForm] = useState({
+    username: '',
+    password: '',
+    fullName: '',
+    campus: 'CS1',
+    email: ''
+  })
 
   function showToast(text, type = 'success') {
     setToastMessage({ text, type })
@@ -146,6 +161,97 @@ export default function UserManagementPage() {
     }
   }
 
+  /* Mo modal tao tai khoan thu thu */
+  function handleOpenCreateModal() {
+    setCreateForm({
+      username: '',
+      password: '',
+      fullName: '',
+      campus: 'CS1',
+      email: ''
+    })
+    setCreateError('')
+    setIsCreateModalOpen(true)
+  }
+
+  /* Gui yeu cau tao tai khoan thu thu moi */
+  async function handleCreateLibrarian(e) {
+    e.preventDefault()
+    const username = createForm.username.trim()
+    const password = createForm.password
+    const fullName = createForm.fullName.trim()
+    const campus = createForm.campus || 'CS1'
+    const email = createForm.email.trim()
+
+    if (username.length < 3) {
+      setCreateError('Tên đăng nhập phải có ít nhất 3 ký tự.')
+      return
+    }
+    if (password.length < 6) {
+      setCreateError('Mật khẩu phải có ít nhất 6 ký tự.')
+      return
+    }
+    if (!fullName) {
+      setCreateError('Vui lòng nhập họ và tên thủ thư.')
+      return
+    }
+    if (!email || !email.includes(String.fromCharCode(64))) {
+      setCreateError('Vui lòng nhập địa chỉ email hợp lệ.')
+      return
+    }
+
+    setCreatingLibrarian(true)
+    setCreateError('')
+    try {
+      await adminApi.createLibrarian({
+        username,
+        password,
+        fullName,
+        campus,
+        email,
+        role: 'LIBRARIAN'
+      })
+      showToast(`Đã tạo tài khoản thủ thư "${fullName}" (${username})`)
+      setIsCreateModalOpen(false)
+      fetchUsers()
+    } catch (err) {
+      const msg = err?.response?.data?.message || err.message || 'Không thể tạo tài khoản thủ thư'
+      setCreateError(msg)
+      showToast(`Tạo tài khoản thất bại: ${msg}`, 'error')
+    } finally {
+      setCreatingLibrarian(false)
+    }
+  }
+
+  /* Xoa tai khoan nguoi dung */
+  async function handleDeleteUser(user) {
+    if (!user) return
+    if (user.username && user.username === currentLoggedInUsername) {
+      showToast('Không thể xóa tài khoản đang đăng nhập!', 'error')
+      return
+    }
+
+    const confirmed = window.confirm(
+      `Bạn có chắc chắn muốn xóa tài khoản "${user.fullName}" (${user.username}) không? Thao tác này không thể hoàn tác.`
+    )
+    if (!confirmed) return
+
+    setDeletingUserId(user.id)
+    try {
+      await adminApi.deleteUser(user.id)
+      showToast(`Đã xóa tài khoản "${user.fullName}" (${user.username})`)
+      if (selectedUser && selectedUser.id === user.id) {
+        setSelectedUser(null)
+      }
+      fetchUsers()
+    } catch (err) {
+      const msg = err?.response?.data?.message || err.message || 'Không thể xóa tài khoản'
+      showToast(`Xóa tài khoản thất bại: ${msg}`, 'error')
+    } finally {
+      setDeletingUserId(null)
+    }
+  }
+
   function formatDate(dateStr) {
     if (!dateStr) return '—'
     return String(dateStr).slice(0, 10)
@@ -178,27 +284,25 @@ export default function UserManagementPage() {
         </div>
       )}
 
-      {/* Tieu de va nut thao tac */}
-      <div className="page-actions" style={{ marginBottom: '16px' }}>
-        <div>
-          <h2 style={{ margin: '0 0 4px', fontSize: '18px', fontWeight: 700, color: '#172033' }}>
-            Quản lý tài khoản người dùng
-          </h2>
-          <p className="page-description">
-            Tra cứu tài khoản sinh viên, thủ thư và kiểm soát trạng thái khóa/mở khóa thẻ thư viện.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={fetchUsers}
-            title="Làm mới danh sách từ Database"
-          >
-            <RefreshCw size={15} /> Làm mới
-          </button>
-        </div>
-      </div>
+      {/* Nut thao tac dua len Topbar */}
+      <TopbarActions>
+        <button
+          type="button"
+          className="button button--primary"
+          onClick={handleOpenCreateModal}
+          title="Tạo tài khoản thủ thư mới"
+        >
+          <UserPlus size={15} /> Tạo tài khoản thủ thư
+        </button>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={fetchUsers}
+          title="Làm mới danh sách từ Database"
+        >
+          <RefreshCw size={15} /> Làm mới
+        </button>
+      </TopbarActions>
 
       {/* 4 the thong ke nhanh */}
       <div className="metric-grid" style={{ marginBottom: '16px' }}>
@@ -419,6 +523,27 @@ export default function UserManagementPage() {
                               </>
                             )}
                           </button>
+                          <button
+                            type="button"
+                            className="button button--secondary"
+                            title={
+                              user.username === currentLoggedInUsername
+                                ? 'Không thể xóa tài khoản đang đăng nhập'
+                                : 'Xóa tài khoản'
+                            }
+                            disabled={deletingUserId === user.id || user.username === currentLoggedInUsername}
+                            onClick={() => handleDeleteUser(user)}
+                            style={{
+                              padding: '4px 8px',
+                              fontSize: '11px',
+                              whiteSpace: 'nowrap',
+                              color: '#b91c1c',
+                              borderColor: '#fecaca',
+                              background: '#fff5f5'
+                            }}
+                          >
+                            <Trash2 size={12} /> Xóa
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -578,6 +703,188 @@ export default function UserManagementPage() {
                 {selectedUser.status === 'LOCKED' ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: Tao tai khoan thu thu */}
+      {isCreateModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 60,
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '480px',
+              width: '100%',
+              padding: '24px',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)',
+              border: '1px solid #e2e8f0'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
+                  Tạo tài khoản thủ thư
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748b' }}>
+                  Cấp tài khoản đăng nhập mới cho thủ thư theo cơ sở trực.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setIsCreateModalOpen(false)}
+                aria-label="Đóng modal tạo thủ thư"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {createError && (
+              <div
+                style={{
+                  marginBottom: '14px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  fontSize: '12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}
+              >
+                <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                <span>{createError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateLibrarian} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label
+                  htmlFor="create-librarian-username"
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}
+                >
+                  Tên đăng nhập (Username) <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="create-librarian-username"
+                  type="text"
+                  className="date-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  placeholder="Ví dụ: thuthu_cs1"
+                  value={createForm.username}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, username: e.target.value }))}
+                  required
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="create-librarian-password"
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}
+                >
+                  Mật khẩu (Password) <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="create-librarian-password"
+                  type="password"
+                  className="date-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  placeholder="Tối thiểu 6 ký tự"
+                  value={createForm.password}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, password: e.target.value }))}
+                  required
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="create-librarian-fullname"
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}
+                >
+                  Họ và tên <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="create-librarian-fullname"
+                  type="text"
+                  className="date-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  placeholder="Ví dụ: Nguyễn Văn Thủ Thư"
+                  value={createForm.fullName}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, fullName: e.target.value }))}
+                  required
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="create-librarian-campus"
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}
+                >
+                  Cơ sở phụ trách <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <select
+                  id="create-librarian-campus"
+                  className="date-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  value={createForm.campus}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, campus: e.target.value }))}
+                >
+                  <option value="CS1">Cơ sở 1 · Bình Thạnh (CS1)</option>
+                  <option value="CS2">Cơ sở 2 · Thủ Đức (CS2)</option>
+                  <option value="CS3">Cơ sở 3 · Quận 12 (CS3)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="create-librarian-email"
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}
+                >
+                  Email liên hệ <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="create-librarian-email"
+                  type="email"
+                  className="date-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  placeholder="Nhập địa chỉ email của thủ thư"
+                  value={createForm.email}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, email: e.target.value }))}
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={creatingLibrarian}
+                  onClick={() => setIsCreateModalOpen(false)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="button button--primary"
+                  disabled={creatingLibrarian}
+                >
+                  <UserPlus size={15} /> {creatingLibrarian ? 'Đang tạo...' : 'Tạo tài khoản'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

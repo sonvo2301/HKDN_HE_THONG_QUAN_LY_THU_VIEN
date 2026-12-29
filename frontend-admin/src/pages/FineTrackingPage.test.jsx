@@ -62,7 +62,6 @@ describe('FineTrackingPage', () => {
       render(<FineTrackingPage />)
     })
 
-    expect(screen.getByText('Quản lý nợ phạt & Ghi nhận thu phạt')).toBeInTheDocument()
     expect(screen.getByText('Tổng tiền nợ phạt (chưa thu)')).toBeInTheDocument()
     expect(screen.getByText('Tổng tiền phạt đã thu thành công')).toBeInTheDocument()
     expect(await screen.findByText('FN-2026-001')).toBeInTheDocument()

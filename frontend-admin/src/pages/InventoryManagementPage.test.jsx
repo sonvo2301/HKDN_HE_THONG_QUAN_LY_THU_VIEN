@@ -5,8 +5,10 @@ import InventoryManagementPage from './InventoryManagementPage'
 // Gia lap adminApi de kiem thu giao dien va modal form
 vi.mock('../services/adminApi', () => {
   return {
+    resolveShelfByCategory: vi.fn(() => 'A1'),
     default: {
       getCategories: vi.fn(() => Promise.resolve(['Công nghệ thông tin', 'Logistics'])),
+      getShelves: vi.fn(() => Promise.resolve(['A1', 'B1'])),
       getInventory: vi.fn(() =>
         Promise.resolve([
           {

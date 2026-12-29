@@ -28,6 +28,7 @@ import bookCopyApi from '../services/bookCopyApi'
 import socketClient from '../services/socketClient'
 import VietQrPaymentBox from '../components/VietQrPaymentBox'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
+import { TopbarActions } from '../components/TopbarContext'
 import {
   getCampusDisplayName,
   getLockedLibrarianCampus,
@@ -1070,37 +1071,27 @@ export default function ReturnWorkflowPage() {
         </div>
       )}
 
-      {/* Thanh tieu de va nut thao tac */}
-      <div className="page-actions" style={{ marginBottom: '16px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'block', minWidth: 0, flex: '1 1 320px' }}>
-          <h2 style={{ margin: '0 0 4px', fontSize: '18px', fontWeight: 700, color: '#172033' }}>
-            Bảng điều phối đơn trả
-          </h2>
-          <p className="page-description">
-            Theo dõi lịch hẹn trả sách kèm mã QR, đối soát tình trạng sách và xác nhận trả đúng cơ sở.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-          <button
-            type="button"
-            className="button button--primary"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={() => setIsQrModalOpen(true)}
-            title="Nhập hoặc quét mã QR phiếu hẹn trả để đối soát nhanh"
-          >
-            <QrCode size={15} /> Quét QR nhận trả
-          </button>
-          <button
-            type="button"
-            className="button button--secondary"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={fetchTickets}
-            title="Tải lại danh sách phiếu trả"
-          >
-            <RefreshCw size={15} /> Làm mới
-          </button>
-        </div>
-      </div>
+      {/* Nut thao tac dua len Topbar */}
+      <TopbarActions>
+        <button
+          type="button"
+          className="button button--primary"
+          style={{ whiteSpace: 'nowrap' }}
+          onClick={() => setIsQrModalOpen(true)}
+          title="Nhập hoặc quét mã QR phiếu hẹn trả để đối soát nhanh"
+        >
+          <QrCode size={15} /> Quét QR nhận trả
+        </button>
+        <button
+          type="button"
+          className="button button--secondary"
+          style={{ whiteSpace: 'nowrap' }}
+          onClick={fetchTickets}
+          title="Tải lại danh sách phiếu trả"
+        >
+          <RefreshCw size={15} /> Làm mới
+        </button>
+      </TopbarActions>
 
       {/* 4 the thong ke nhanh */}
       <div className="metric-grid" style={{ marginBottom: '16px' }}>
