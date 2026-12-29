@@ -777,6 +777,7 @@ public class ReturnService {
         BigDecimal totalDamageFee = BigDecimal.ZERO;
         int totalOverdueDays = 0;
         List<Map<String, Object>> renewedBooks = new ArrayList<>();
+        List<BorrowDetail> finedTicketDetails = new ArrayList<>();
 
         for (ReturnDetail rd : ticket.getReturnDetails()) {
             BorrowDetail bd = rd.getBorrowDetail();
@@ -868,9 +869,15 @@ public class ReturnService {
             Set<String> reservedCodes = new HashSet<>();
 
             if (ticketFineAmount.compareTo(BigDecimal.ZERO) > 0) {
+                BorrowDetail singleFinedDetail = finedTicketDetails.size() == 1
+                        ? finedTicketDetails.get(0)
+                        : (ticket.getReturnDetails() != null && ticket.getReturnDetails().size() == 1
+                                ? ticket.getReturnDetails().get(0).getBorrowDetail()
+                                : null);
                 Fine fine = Fine.builder()
                         .fineCode(generateUniqueFineCode(reservedCodes))
                         .user(ticket.getUser())
+                        .borrowDetail(singleFinedDetail)
                         .returnTicket(ticket)
                         .overdueDays(totalOverdueDays)
                         .lateFee(totalLateFee)
