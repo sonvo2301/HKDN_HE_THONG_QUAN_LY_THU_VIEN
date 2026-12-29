@@ -1,9 +1,10 @@
 # Stage 1: Build ứng dụng Vite React
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci || npm install --no-audit --no-fund
+RUN (npm ci --include=dev --no-audit --no-fund || (rm -rf node_modules && npm install --include=dev --no-audit --no-fund)) \
+    && test -x node_modules/.bin/vite
 
 COPY . .
 
