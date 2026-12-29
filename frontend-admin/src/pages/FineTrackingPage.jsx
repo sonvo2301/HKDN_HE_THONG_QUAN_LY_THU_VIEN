@@ -325,15 +325,15 @@ export default function FineTrackingPage() {
             <table className="fit-table">
               <thead>
                 <tr>
-                  <th style={{ width: '13%' }}>MÃ BIÊN LAI</th>
-                  <th style={{ width: '14%' }}>SINH VIÊN</th>
-                  <th style={{ width: '17%' }}>TÀI LIỆU QUÁ HẠN</th>
-                  <th style={{ width: '8%', textAlign: 'center' }}>SỐ NGÀY TRỄ</th>
-                  <th style={{ width: '9%', textAlign: 'right' }}>PHÍ TRỄ HẠN</th>
-                  <th style={{ width: '9%', textAlign: 'right' }}>PHỤ THU</th>
-                  <th style={{ width: '10%', textAlign: 'right' }}>TỔNG TIỀN</th>
-                  <th style={{ width: '10%' }}>TRẠNG THÁI</th>
-                  <th style={{ width: '10%', textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '17%', whiteSpace: 'nowrap' }}>MÃ PHIẾU PHẠT</th>
+                  <th style={{ width: '13%' }}>SINH VIÊN</th>
+                  <th style={{ width: '19%' }}>TÀI LIỆU QUÁ HẠN</th>
+                  <th style={{ width: '7%', textAlign: 'center', whiteSpace: 'nowrap' }}>SỐ NGÀY TRỄ</th>
+                  <th style={{ width: '8%', textAlign: 'right', whiteSpace: 'nowrap' }}>PHÍ TRỄ HẠN</th>
+                  <th style={{ width: '7%', textAlign: 'right', whiteSpace: 'nowrap' }}>PHỤ THU</th>
+                  <th style={{ width: '9%', textAlign: 'right', whiteSpace: 'nowrap' }}>TỔNG TIỀN</th>
+                  <th style={{ width: '10%', textAlign: 'center', whiteSpace: 'nowrap' }}>TRẠNG THÁI</th>
+                  <th style={{ width: '10%', textAlign: 'center', whiteSpace: 'nowrap' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
@@ -341,8 +341,8 @@ export default function FineTrackingPage() {
                   const isUnpaid = fine.status === 'UNPAID'
                   return (
                     <tr key={fine.id}>
-                      <td>
-                        <strong style={{ color: '#2563eb', fontFamily: 'monospace' }}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <strong style={{ color: '#2563eb', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
                           {fine.fineCode}
                         </strong>
                         {fine.orderCode && (
@@ -387,7 +387,7 @@ export default function FineTrackingPage() {
                       <td style={{ textAlign: 'right', fontWeight: 700, color: isUnpaid ? '#dc2626' : '#15803d' }}>
                         {Number(fine.totalAmount).toLocaleString('vi-VN')} đ
                       </td>
-                      <td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <span
                           style={{
                             display: 'inline-block',
@@ -412,7 +412,7 @@ export default function FineTrackingPage() {
                           {fine.statusLabel || fine.status}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td style={{ textAlign: 'center' }}>
                         {isUnpaid ? (
                           <button
                             type="button"
@@ -429,7 +429,7 @@ export default function FineTrackingPage() {
                             <Banknote size={12} /> Thu phạt
                           </button>
                         ) : (
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '4px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: '4px' }}>
                             <button
                               type="button"
                               className="button button--secondary"

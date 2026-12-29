@@ -1706,7 +1706,6 @@ export default function OrderWorkflowPage() {
                                       : undefined,
                                   background: item.copyVerified ? '#f0fdf4' : '#ffffff'
                                 }}
-                                placeholder="Quét QR hoặc nhập mã..."
                                 value={item.copyCodeInput || ''}
                                 onChange={(e) => {
                                   const val = e.target.value
@@ -1786,15 +1785,15 @@ export default function OrderWorkflowPage() {
                                 <div
                                   style={{
                                     padding: '6px 8px',
+                                    minHeight: '34px',
+                                    boxSizing: 'border-box',
                                     borderRadius: '6px',
                                     border: '1px dashed #cbd5e1',
                                     background: '#f8fafc',
                                     fontSize: '11px',
                                     color: '#94a3b8'
                                   }}
-                                >
-                                  Chờ quét / nhập mã bản sao...
-                                </div>
+                                />
                               )}
                             </td>
                             <td style={{ padding: '8px 8px' }}>
@@ -1813,15 +1812,15 @@ export default function OrderWorkflowPage() {
                                 <div
                                   style={{
                                     padding: '6px 8px',
+                                    minHeight: '34px',
+                                    boxSizing: 'border-box',
                                     borderRadius: '6px',
                                     border: '1px dashed #cbd5e1',
                                     background: '#f8fafc',
                                     fontSize: '11px',
                                     color: '#94a3b8'
                                   }}
-                                >
-                                  —
-                                </div>
+                                />
                               )}
                             </td>
                           </tr>
