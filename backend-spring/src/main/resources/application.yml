@@ -60,7 +60,7 @@ app:
 ai:
   gemini:
     api-key: "${GEMINI_API_KEY:}"
-    model: "${GEMINI_MODEL:gemini-3.5-flash-lite}"
+    model: "${GEMINI_MODEL:gemini-2.5-flash-lite}"
 
 logging:
   level:
