@@ -29,6 +29,7 @@ import com.library.repository.UserRepository;
 import com.library.util.EmailTemplateHelper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -55,6 +56,7 @@ import java.util.*;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class BorrowService {
 
     public static final int MAX_ACTIVE_BOOKS_PER_STUDENT = 20;
@@ -1207,41 +1209,60 @@ public class BorrowService {
 
         // Tự động gửi email thông báo khi thủ thư soạn xong sách (READY_FOR_PICKUP)
         if (status == BorrowOrderStatus.READY_FOR_PICKUP
-                && previousStatus != BorrowOrderStatus.READY_FOR_PICKUP
-                && emailService != null
-                && updated.getUser() != null
-                && updated.getUser().getEmail() != null
-                && !updated.getUser().getEmail().isBlank()) {
-            try {
-                List<EmailTemplateHelper.BookItem> bookItems = (updated.getBorrowDetails() != null)
-                        ? updated.getBorrowDetails().stream()
-                                .map(d -> {
-                                    Book b = d.getBook();
-                                    String title = b != null ? b.getTitle() : "Tài liệu thư viện";
-                                    String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
-                                    return new EmailTemplateHelper.BookItem(title, code, 1);
-                                })
-                                .toList()
-                        : List.of();
-                List<String> bookTitles = bookItems.stream()
-                        .map(EmailTemplateHelper.BookItem::getTitle)
-                        .toList();
-                String pickupInfo = (updated.getPickupDate() != null ? updated.getPickupDate().toString() : "Trong 48 giờ tới")
-                        + " · " + CampusCode.getFullAddress(campus);
-                String qrDataUri = "data:image/png;base64," + qrService.generateBorrowQrBase64(
-                        updated.getOrderCode(),
-                        updated.getUser().getUsername(),
-                        bookTitles);
-                emailService.sendOrderReadyNotice(
-                        updated.getUser().getEmail(),
-                        updated.getUser().getFullName(),
-                        updated.getUser().getUsername(),
-                        updated.getId(),
-                        pickupInfo,
-                        bookItems,
-                        qrDataUri);
-            } catch (Exception ignored) {
-                // Không làm gián đoạn thao tác duyệt đơn nếu gửi mail lỗi
+                && previousStatus != BorrowOrderStatus.READY_FOR_PICKUP) {
+            String targetEmail = (updated.getUser() != null && updated.getUser().getEmail() != null)
+                    ? updated.getUser().getEmail().trim()
+                    : "";
+            if (emailService == null) {
+                log.warn("Không thể gửi email sẵn sàng cho đơn {}: emailService chưa được khởi tạo", updated.getOrderCode());
+            } else if (targetEmail.isEmpty()) {
+                log.warn("Bỏ qua gửi email sẵn sàng cho đơn {}: sinh viên chưa có địa chỉ email", updated.getOrderCode());
+            } else {
+                try {
+                    List<EmailTemplateHelper.BookItem> bookItems = (updated.getBorrowDetails() != null)
+                            ? updated.getBorrowDetails().stream()
+                                    .map(d -> {
+                                        Book b = d.getBook();
+                                        String title = b != null ? b.getTitle() : "Tài liệu thư viện";
+                                        String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
+                                        return new EmailTemplateHelper.BookItem(title, code, 1);
+                                    })
+                                    .toList()
+                            : List.of();
+                    List<String> bookTitles = bookItems.stream()
+                            .map(EmailTemplateHelper.BookItem::getTitle)
+                            .toList();
+                    String pickupInfo = (updated.getPickupDate() != null ? updated.getPickupDate().toString() : "Trong 48 giờ tới")
+                            + " · " + CampusCode.getFullAddress(campus);
+                    String qrDataUri = null;
+                    try {
+                        qrDataUri = "data:image/png;base64," + qrService.generateBorrowQrBase64(
+                                updated.getOrderCode(),
+                                updated.getUser().getUsername(),
+                                bookTitles);
+                    } catch (Exception qrEx) {
+                        log.warn("Lỗi tạo QR đính kèm email cho đơn {}: {}. Thử fallback mã đơn...",
+                                updated.getOrderCode(), qrEx.getMessage());
+                        try {
+                            qrDataUri = "data:image/png;base64," + qrService.generateQrBase64FromContent(updated.getOrderCode());
+                        } catch (Exception fallbackEx) {
+                            log.warn("Fallback tạo QR cũng thất bại cho đơn {}: {}. Vẫn tiếp tục gửi email không kèm QR.",
+                                    updated.getOrderCode(), fallbackEx.getMessage());
+                            qrDataUri = null;
+                        }
+                    }
+                    log.info("Kích hoạt gửi email thông báo sẵn sàng cho đơn {} tới {}", updated.getOrderCode(), targetEmail);
+                    emailService.sendOrderReadyNotice(
+                            targetEmail,
+                            updated.getUser().getFullName(),
+                            updated.getUser().getUsername(),
+                            updated.getId(),
+                            pickupInfo,
+                            bookItems,
+                            qrDataUri);
+                } catch (Exception ex) {
+                    log.error("Lỗi khi kích hoạt gửi email sẵn sàng cho đơn {}: {}", updated.getOrderCode(), ex.getMessage(), ex);
+                }
             }
         }
 

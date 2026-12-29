@@ -576,7 +576,7 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                   <th className="py-3.5 px-2 xl:px-3 text-center whitespace-nowrap">
                     Trạng Thái
                   </th>
-                  <th className="py-3.5 px-2 xl:px-4 text-right whitespace-nowrap">
+                  <th className="py-3.5 px-2 xl:px-4 text-center whitespace-nowrap">
                     Thao Tác
                   </th>
                 </tr>
@@ -759,8 +759,8 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                       </td>
 
                       {/* Cột 8: Thao tác */}
-                      <td className="py-3.5 px-2 xl:px-4 align-top text-right whitespace-nowrap">
-                        <div className="flex flex-col xl:flex-row items-end xl:items-center justify-end gap-1.5">
+                      <td className="py-3.5 px-2 xl:px-4 align-top text-center whitespace-nowrap">
+                        <div className="flex flex-col xl:flex-row items-center justify-center gap-1.5">
                           {/* Nút Xem chi tiết */}
                           {record.status !== "CANCELLED" && (
                             <button

@@ -613,14 +613,14 @@ export default function InventoryManagementPage() {
             <table className="fit-table">
               <thead>
                 <tr>
-                  <th style={{ width: '11%' }}>MÃ TÀI LIỆU</th>
-                  <th style={{ width: '27%' }}>TÊN ĐẦU SÁCH & TÁC GIẢ</th>
-                  <th style={{ width: '14%' }}>THỂ LOẠI</th>
+                  <th style={{ width: '11%', textAlign: 'center' }}>MÃ TÀI LIỆU</th>
+                  <th style={{ width: '27%', textAlign: 'center' }}>TÊN ĐẦU SÁCH & TÁC GIẢ</th>
+                  <th style={{ width: '14%', textAlign: 'center' }}>THỂ LOẠI</th>
                   <th style={{ width: '8%' }}>VỊ TRÍ KỆ</th>
                   <th style={{ width: '8%', textAlign: 'center' }}>TỔNG SỐ LƯỢNG</th>
                   <th style={{ width: '8%', textAlign: 'center' }}>KHẢ DỤNG</th>
                   <th style={{ width: '9%' }}>TRẠNG THÁI</th>
-                  <th style={{ width: '15%', textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '15%', textAlign: 'center' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
@@ -628,7 +628,7 @@ export default function InventoryManagementPage() {
                   const isAvailable = Number(book.availableCopies) > 0
                   return (
                     <tr key={book.id}>
-                      <td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <strong>{book.code}</strong>
                       </td>
                       <td>
@@ -651,7 +651,7 @@ export default function InventoryManagementPage() {
                           </div>
                         </div>
                       </td>
-                      <td>{book.category}</td>
+                      <td style={{ textAlign: 'center' }}>{book.category}</td>
                       <td>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#1d4ed8' }}>
                           <MapPin size={13} style={{ flexShrink: 0 }} /> {book.shelfLocation}
@@ -668,8 +668,8 @@ export default function InventoryManagementPage() {
                           {isAvailable ? 'Còn sách' : 'Hết sách'}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '2px', flexWrap: 'wrap' }}>
+                      <td style={{ textAlign: 'center' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '2px', flexWrap: 'wrap' }}>
                           {/* Nut xem ban sao & in tem QR */}
                           <button
                             type="button"
