@@ -690,8 +690,56 @@ public class BorrowService {
         List<BorrowOrder> orders = borrowOrderRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
         String fallbackStudentCode = currentUser.getUsername();
 
+        // Nạp một lần toàn bộ ReturnDetail đã hoàn tất & biên lai Fine của sinh viên để đối soát phí hư hại/trễ hạn
+        List<Long> allDetailIds = new ArrayList<>();
+        for (BorrowOrder order : orders) {
+            if (order.getBorrowDetails() != null) {
+                for (BorrowDetail bd : order.getBorrowDetails()) {
+                    if (bd != null && bd.getId() != null) {
+                        allDetailIds.add(bd.getId());
+                    }
+                }
+            }
+        }
+
+        Map<Long, ReturnDetail> completedReturnByDetailId = new HashMap<>();
+        if (!allDetailIds.isEmpty()) {
+            List<ReturnDetail> returnDetails = returnDetailRepository.findByBorrowDetailIdInAndReturnTicketStatus(
+                    allDetailIds, ReturnTicketStatus.COMPLETED);
+            for (ReturnDetail rd : returnDetails) {
+                if (rd.getBorrowDetail() != null && rd.getBorrowDetail().getId() != null) {
+                    completedReturnByDetailId.putIfAbsent(rd.getBorrowDetail().getId(), rd);
+                }
+            }
+        }
+
+        List<Fine> penaltyFines = fineRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId()).stream()
+                .filter(f -> f != null && (f.getNote() == null || !f.getNote().contains("Phí gia hạn online")))
+                .toList();
+
+        Map<Long, List<Fine>> finesByDetailId = new HashMap<>();
+        Map<Long, List<Fine>> ticketWideFinesByTicketId = new HashMap<>();
+        for (Fine fine : penaltyFines) {
+            if (fine.getBorrowDetail() != null && fine.getBorrowDetail().getId() != null) {
+                finesByDetailId.computeIfAbsent(fine.getBorrowDetail().getId(), k -> new ArrayList<>()).add(fine);
+            } else if (fine.getReturnTicket() != null && fine.getReturnTicket().getId() != null) {
+                ticketWideFinesByTicketId
+                        .computeIfAbsent(fine.getReturnTicket().getId(), k -> new ArrayList<>())
+                        .add(fine);
+            }
+        }
+
+        // Đếm số lượng cuốn sách trong mỗi phiếu trả hoàn tất (phục vụ ghép biên lai gộp)
+        Map<Long, Integer> detailCountByTicketId = new HashMap<>();
+        for (ReturnDetail rd : completedReturnByDetailId.values()) {
+            if (rd.getReturnTicket() != null && rd.getReturnTicket().getId() != null) {
+                detailCountByTicketId.merge(rd.getReturnTicket().getId(), 1, Integer::sum);
+            }
+        }
+
         for (BorrowOrder order : orders) {
             initializeOrderAssociations(order);
+            populateReturnedDetailReceipts(order, completedReturnByDetailId, finesByDetailId, ticketWideFinesByTicketId, detailCountByTicketId);
             BorrowOrderStatus status = order.getStatus();
             if (status != BorrowOrderStatus.RETURNED
                     && status != BorrowOrderStatus.CANCELLED) {
@@ -712,6 +760,134 @@ public class BorrowService {
             }
         }
         return orders;
+    }
+
+    private void populateReturnedDetailReceipts(
+            BorrowOrder order,
+            Map<Long, ReturnDetail> completedReturnByDetailId,
+            Map<Long, List<Fine>> finesByDetailId,
+            Map<Long, List<Fine>> ticketWideFinesByTicketId,
+            Map<Long, Integer> detailCountByTicketId) {
+        if (order == null || order.getBorrowDetails() == null) {
+            return;
+        }
+        for (BorrowDetail detail : order.getBorrowDetails()) {
+            if (detail == null) continue;
+            boolean isReturned = detail.getStatus() == BorrowDetailStatus.RETURNED
+                    || detail.getStatus() == BorrowDetailStatus.LOST
+                    || order.getStatus() == BorrowOrderStatus.RETURNED;
+            if (!isReturned) continue;
+
+            ReturnDetail rd = completedReturnByDetailId.get(detail.getId());
+            BigDecimal rdDamage = (rd != null && rd.getDamageFee() != null) ? rd.getDamageFee() : BigDecimal.ZERO;
+
+            int overdueDays = 0;
+            LocalDateTime actualReturn = detail.getActualReturnDate();
+            if (detail.getDueDate() != null && actualReturn != null) {
+                LocalDate actualDate = actualReturn.toLocalDate();
+                if (actualDate.isAfter(detail.getDueDate())) {
+                    overdueDays = (int) java.time.temporal.ChronoUnit.DAYS.between(detail.getDueDate(), actualDate);
+                }
+            }
+
+            // Gom tất cả biên lai Fine liên quan (loại trùng theo fineId, sắp xếp tăng dần theo thời gian)
+            Map<Long, Fine> relatedMap = new LinkedHashMap<>();
+            List<Fine> directFines = finesByDetailId.getOrDefault(detail.getId(), List.of());
+            for (Fine f : directFines) {
+                if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
+            }
+
+            if (rd != null && rd.getReturnTicket() != null && rd.getReturnTicket().getId() != null) {
+                Long ticketId = rd.getReturnTicket().getId();
+                boolean isSingleBookTicket = detailCountByTicketId.getOrDefault(ticketId, 0) <= 1;
+                boolean itemHasPenalty = overdueDays > 0 || rdDamage.compareTo(BigDecimal.ZERO) > 0 || detail.getStatus() == BorrowDetailStatus.LOST;
+                if (isSingleBookTicket || itemHasPenalty) {
+                    List<Fine> ticketFines = ticketWideFinesByTicketId.getOrDefault(ticketId, List.of());
+                    for (Fine f : ticketFines) {
+                        if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
+                    }
+                }
+            }
+
+            List<Fine> relatedFines = relatedMap.values().stream()
+                    .sorted(Comparator
+                            .comparing((Fine f) -> f.getCreatedAt() != null ? f.getCreatedAt() : LocalDateTime.MIN)
+                            .thenComparing(f -> f.getId() != null ? f.getId() : 0L))
+                    .toList();
+
+            BigDecimal directLateSum = BigDecimal.ZERO;
+            BigDecimal directDamageSum = BigDecimal.ZERO;
+            int directOverdueDaysMax = 0;
+            boolean hasDirectFine = !directFines.isEmpty();
+            for (Fine f : directFines) {
+                directLateSum = directLateSum.add(Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO));
+                directDamageSum = directDamageSum.add(Objects.requireNonNullElse(f.getDamageFee(), BigDecimal.ZERO));
+                if (f.getOverdueDays() != null && f.getOverdueDays() > directOverdueDaysMax) {
+                    directOverdueDaysMax = f.getOverdueDays();
+                }
+            }
+
+            BigDecimal computedDamageFee = rdDamage.compareTo(BigDecimal.ZERO) > 0 ? rdDamage : directDamageSum;
+            BigDecimal computedLateFee = hasDirectFine && directLateSum.compareTo(BigDecimal.ZERO) > 0
+                    ? directLateSum
+                    : ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(Math.max(0, overdueDays)));
+            int computedOverdueDays = overdueDays > 0 ? overdueDays : directOverdueDaysMax;
+
+            boolean allPaid = true;
+            Set<String> paymentMethodSet = new LinkedHashSet<>();
+            List<Map<String, Object>> receiptDtos = new ArrayList<>();
+            for (Fine f : relatedFines) {
+                if (f.getStatus() == FineStatus.UNPAID) {
+                    allPaid = false;
+                }
+                if (f.getPaymentMethod() != null) {
+                    paymentMethodSet.add(f.getPaymentMethod().name());
+                }
+                Map<String, Object> receiptDto = new LinkedHashMap<>();
+                receiptDto.put("fineId", f.getId());
+                receiptDto.put("fineCode", f.getFineCode());
+                receiptDto.put("receiptCode", f.getReceiptCode());
+                receiptDto.put("overdueDays", Objects.requireNonNullElse(f.getOverdueDays(), 0));
+                receiptDto.put("lateFee", Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO));
+                receiptDto.put("damageFee", Objects.requireNonNullElse(f.getDamageFee(), BigDecimal.ZERO));
+                receiptDto.put("totalAmount", Objects.requireNonNullElse(f.getTotalAmount(), BigDecimal.ZERO));
+                receiptDto.put("status", f.getStatus() != null ? f.getStatus().name() : FineStatus.PAID.name());
+                receiptDto.put("paymentMethod", f.getPaymentMethod() != null ? f.getPaymentMethod().name() : null);
+                receiptDto.put("paymentDate", f.getPaymentDate());
+                receiptDto.put("note", f.getNote() != null ? f.getNote() : "");
+                receiptDtos.add(receiptDto);
+            }
+
+            detail.setReturnLateFee(computedLateFee);
+            detail.setReturnDamageFee(computedDamageFee);
+            detail.setReturnOverdueDays(computedOverdueDays);
+            detail.setReturnFinePaid(relatedFines.isEmpty() || allPaid);
+            detail.setReturnPaymentMethod(paymentMethodSet.isEmpty() ? null : String.join(",", paymentMethodSet));
+            detail.setFineReceipts(receiptDtos);
+
+            if (rd != null) {
+                List<BookCondition> conds = (rd.getBookConditions() != null && !rd.getBookConditions().isBlank())
+                        ? rd.getBookConditionList()
+                        : (rd.getBookCondition() != null ? List.of(rd.getBookCondition()) : List.of(BookCondition.NORMAL));
+                detail.setReturnConditionLabel(conds.stream()
+                        .map(this::formatBookConditionVi)
+                        .reduce((a, b) -> a + ", " + b)
+                        .orElse("Nguyên vẹn, tốt"));
+            } else if (detail.getStatus() == BorrowDetailStatus.LOST) {
+                detail.setReturnConditionLabel("Mất sách");
+            }
+        }
+    }
+
+    private String formatBookConditionVi(BookCondition condition) {
+        if (condition == null) return "Nguyên vẹn, tốt";
+        return switch (condition) {
+            case NORMAL -> "Nguyên vẹn, tốt";
+            case TORN_COVER -> "Rách bìa";
+            case DIRTY_PAGE -> "Vẽ bẩn / rách trang";
+            case WATER_DAMAGED -> "Ướt nước / ẩm mốc";
+            case LOST -> "Mất sách";
+        };
     }
 
     /**

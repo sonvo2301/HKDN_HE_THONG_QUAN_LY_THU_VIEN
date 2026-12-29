@@ -129,15 +129,15 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
       screen.queryByText('Giải tích 1 - Giáo trình Đại học GTVT')
     ).not.toBeInTheDocument();
 
-    const receiptBtn = screen.getByRole('button', { name: /Biên lai/i });
+    const receiptBtn = screen.getByRole('button', { name: /Xem chi tiết/i });
     fireEvent.click(receiptBtn);
 
     expect(screen.getByText(/BIÊN LAI THƯ VIỆN UTH/i)).toBeInTheDocument();
     expect(screen.getByText(/3 ngày × 5\.000 VNĐ\/ngày/i)).toBeInTheDocument();
 
-    // Không còn nút Chia sẻ và nút Đóng dưới chân modal (chỉ giữ nút X góc trên)
+    // Hiển thị nút Đóng và In biên lai khi có phát sinh nợ phạt
     expect(screen.queryByRole('button', { name: /Chia sẻ/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Đóng$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Đóng$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Đóng biên lai/i })).toBeInTheDocument();
 
     const printBtn = screen.getByRole('button', { name: /In biên lai/i });
@@ -190,11 +190,11 @@ describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
       expect(screen.getByText('Kỹ thuật lập trình nhúng')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Biên lai/i }));
-    fireEvent.click(screen.getByRole('button', { name: /In biên lai/i }));
-
-    expect(capturedBlob?.type).toContain('text/html');
-    expect(downloadedFileName).toBe('PM-UTH-2026-099.html');
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết/i }));
+    // Không có nợ phạt -> ẩn nút In biên lai, chỉ hiển thị nút Đóng
+    expect(screen.queryByRole('button', { name: /In biên lai/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Đóng$/i })).toBeInTheDocument();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
   it('displays actualReturnTime from API orders and BR01 unpaid fine alert banner', async () => {

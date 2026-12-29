@@ -17,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -58,19 +57,15 @@ public class AiService {
             "Kỹ thuật & Quản lý môi trường",
             "Khoa học cơ bản & Tài liệu khác",
             "Ngoại ngữ & Kỹ năng xã hội",
-            "Lý luận chính trị & Pháp luật"
-    );
+            "Lý luận chính trị & Pháp luật");
 
     private static final Pattern PERSONAL_QUERY = Pattern.compile(
             "(sach cua toi|sach cua minh|sach cua em|dang muon|han tra|don muon cua toi|don dat cua toi|" +
-                    "phieu tra cua toi|no phat cua toi|tai khoan|ho so cua toi|gia han sach cua toi)"
-    );
+                    "phieu tra cua toi|no phat cua toi|tai khoan|ho so cua toi|gia han sach cua toi)");
     private static final Pattern BOOK_QUERY = Pattern.compile(
-            "(sach|giao trinh|tai lieu|tac gia|ma sach|ke sach|chuyen nganh|logistics|cong nghe thong tin|tim|goi y)"
-    );
+            "(sach|giao trinh|tai lieu|tac gia|ma sach|ke sach|chuyen nganh|logistics|cong nghe thong tin|tim|goi y)");
     private static final Pattern LIBRARY_QUERY = Pattern.compile(
-            "(thu vien|uth|sach|giao trinh|tai lieu|muon|tra|phat|gia han|pick|qr|br0[1-8]|co so|campus|nganh)"
-    );
+            "(thu vien|uth|sach|giao trinh|tai lieu|muon|tra|phat|gia han|pick|qr|br0[1-8]|co so|campus|nganh)");
 
     private final AiTextGenerator geminiClient;
     private final BookRepository bookRepository;
@@ -85,16 +80,14 @@ public class AiService {
                     "Để bảo vệ dữ liệu tài khoản, mình không gửi câu hỏi về sách đang mượn, đơn đặt hoặc tiền phạt tới mô hình AI. Hãy dùng chức năng tra cứu tài khoản trong chatbot của cổng sinh viên.",
                     List.of(),
                     "guardrail",
-                    "personal"
-            );
+                    "personal");
         }
         if (!LIBRARY_QUERY.matcher(normalized).find() && (request.bookIds() == null || request.bookIds().isEmpty())) {
             return result(
                     "Dạ, mình là Thủ thư số UTH nên chỉ hỗ trợ sách, tài liệu và dịch vụ thư viện. Bạn muốn tìm giáo trình hay hỏi về quy định mượn trả?",
                     List.of(),
                     "guardrail",
-                    "out_of_scope"
-            );
+                    "out_of_scope");
         }
 
         List<AiChatResult.BookReference> references = loadVerifiedBooks(request.bookIds());
@@ -104,8 +97,7 @@ public class AiService {
                     "Mình chưa tìm thấy đầu sách phù hợp trong danh mục đã xác minh. Bạn thử cung cấp tên sách, tác giả hoặc chuyên ngành cụ thể nhé.",
                     List.of(),
                     "instant",
-                    "book_search"
-            );
+                    "book_search");
         }
 
         List<Map<String, Object>> contents = buildContents(request.history(), message);
@@ -130,8 +122,7 @@ public class AiService {
                 systemInstruction,
                 List.of(Map.of("role", "user", "parts", List.of(Map.of("text", query)))),
                 250,
-                "application/json"
-        );
+                "application/json");
 
         try {
             JsonNode parsed = objectMapper.readTree(rawJson);
@@ -157,8 +148,7 @@ public class AiService {
                     keywords,
                     category,
                     safeText(parsed.path("explanation").asText("Đã phân tích ý định tìm sách."), 160),
-                    true
-            );
+                    true);
         } catch (JsonProcessingException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI trả về dữ liệu tìm kiếm không hợp lệ.");
         }
@@ -206,8 +196,7 @@ public class AiService {
                         book.getTotalQuantity(),
                         book.getCs1Quantity(),
                         book.getCs2Quantity(),
-                        book.getCs3Quantity()
-                ))
+                        book.getCs3Quantity()))
                 .toList();
     }
 
@@ -262,8 +251,7 @@ public class AiService {
         }
         contents.add(new LinkedHashMap<>(Map.of(
                 "role", role,
-                "parts", new ArrayList<>(List.of(new LinkedHashMap<>(Map.of("text", text))))
-        )));
+                "parts", new ArrayList<>(List.of(new LinkedHashMap<>(Map.of("text", text)))))));
     }
 
     private String formatReferences(List<AiChatResult.BookReference> references) {
@@ -285,8 +273,7 @@ public class AiService {
                         zeroIfNull(book.totalQuantity()),
                         zeroIfNull(book.cs1Quantity()),
                         zeroIfNull(book.cs2Quantity()),
-                        zeroIfNull(book.cs3Quantity())
-                ))
+                        zeroIfNull(book.cs3Quantity())))
                 .reduce((first, second) -> first + "\n" + second)
                 .orElse("Không có sách nào được xác minh cho truy vấn này.");
     }

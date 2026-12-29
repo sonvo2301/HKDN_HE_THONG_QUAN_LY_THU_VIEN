@@ -546,11 +546,42 @@ export function mapOrderHistoryFromApi(order) {
 }
 
 /**
+ * Định dạng phương thức thanh toán sang nhãn tiếng Việt rõ ràng
+ */
+export function formatPaymentMethodVi(rawMethod) {
+  if (!rawMethod) return '';
+  const parts = String(rawMethod)
+    .split(',')
+    .map((p) => p.trim().toUpperCase())
+    .filter(Boolean);
+  const mapped = [];
+  parts.forEach((p) => {
+    const label =
+      p === 'TRANSFER' || p === 'VIETQR' || p === 'QR'
+        ? 'Chuyển khoản VietQR'
+        : p === 'CASH'
+        ? 'Tiền mặt tại quầy'
+        : p;
+    if (label && !mapped.includes(label)) {
+      mapped.push(label);
+    }
+  });
+  return mapped.join(' · ');
+}
+
+/**
  * Tách từng cuốn sách đã trả (RETURNED/LOST) từ các đơn mượn của sinh viên thành danh sách lịch sử riêng,
  * kể cả khi đơn cha vẫn còn sách khác đang mượn, và sắp xếp cuốn trả gần nhất lên đầu.
+ * Đồng bộ phí trễ hạn, phí hư hại tài liệu, phương thức thanh toán và danh sách biên lai liên quan.
  */
-export function mapReturnedHistoryItemsFromOrders(orders = []) {
+export function mapReturnedHistoryItemsFromOrders(orders = [], fines = []) {
   if (!Array.isArray(orders)) return [];
+
+  const penaltyFines = Array.isArray(fines)
+    ? fines.filter(
+        (f) => f && (!f.note || !String(f.note).includes('Phí gia hạn online'))
+      )
+    : [];
 
   const items = [];
 
@@ -563,8 +594,51 @@ export function mapReturnedHistoryItemsFromOrders(orders = []) {
       order.orderCode &&
       !Array.isArray(order.borrowDetails)
     ) {
+      const campusCode =
+        normalizeCampusCode(order.campusCode || order.pickupCampus || order.campus) || 'CS1';
+      const campusInfo = getCampusInfo(campusCode);
+      const damageFee = Number(order.damageFee || 0) || 0;
+      const lateFee =
+        order.lateFee !== undefined && order.lateFee !== null
+          ? Number(order.lateFee) || 0
+          : Math.max(0, (Number(order.fineAmount || 0) || 0) - damageFee);
+      const fineAmount = lateFee + damageFee;
+      const hasFine = fineAmount > 0;
+      const existingReceipts = Array.isArray(order.fineReceipts) ? order.fineReceipts : [];
+      const normalizedReceipts = hasFine
+        ? existingReceipts.length > 0
+          ? existingReceipts
+          : order.receiptCode && order.receiptCode !== '—'
+          ? [
+              {
+                receiptCode: order.receiptCode,
+                fineCode: order.fineCode || null,
+                lateFee,
+                damageFee,
+                totalAmount: fineAmount,
+                status: order.finePaid === false ? 'UNPAID' : 'PAID',
+                paymentMethod: order.paymentMethod || 'CASH',
+                paymentMethodLabel:
+                  formatPaymentMethodVi(order.paymentMethod) || 'Tiền mặt tại quầy',
+              },
+            ]
+          : []
+        : [];
       items.push({
         ...order,
+        campusCode,
+        campusName: order.campusName || campusInfo.name,
+        librarian: order.librarian || `Thủ thư ${campusInfo.name}`,
+        lateFee,
+        damageFee,
+        fineAmount,
+        fineReceipts: normalizedReceipts,
+        receiptCode: normalizedReceipts[0]?.receiptCode || (hasFine ? order.receiptCode || '—' : '—'),
+        paymentMethod: hasFine
+          ? formatPaymentMethodVi(order.paymentMethod) ||
+            normalizedReceipts.map((r) => r.paymentMethodLabel).filter(Boolean).join(' · ') ||
+            'Tiền mặt tại quầy'
+          : '',
         isReturnedBook: order.status !== 'CANCELLED',
         sortTimestamp: order.sortTimestamp || 0,
       });
@@ -574,8 +648,17 @@ export function mapReturnedHistoryItemsFromOrders(orders = []) {
     if (order.status === 'CANCELLED') {
       const cancelledRecord = mapOrderHistoryFromApi(order);
       if (cancelledRecord) {
+        const cInfo = getCampusInfo(cancelledRecord.campusCode);
         items.push({
           ...cancelledRecord,
+          campusName: cInfo.name,
+          librarian: `Thủ thư ${cInfo.name}`,
+          lateFee: 0,
+          damageFee: 0,
+          fineAmount: 0,
+          fineReceipts: [],
+          receiptCode: '—',
+          paymentMethod: '',
           isReturnedBook: false,
           sortTimestamp: parseIsoTimestamp(order.updatedAt || order.createdAt),
         });
@@ -587,8 +670,17 @@ export function mapReturnedHistoryItemsFromOrders(orders = []) {
     if (order.status === 'RETURNED' && details.length === 0) {
       const fallbackRecord = mapOrderHistoryFromApi(order);
       if (fallbackRecord) {
+        const cInfo = getCampusInfo(fallbackRecord.campusCode);
         items.push({
           ...fallbackRecord,
+          campusName: cInfo.name,
+          librarian: `Thủ thư ${cInfo.name}`,
+          lateFee: 0,
+          damageFee: 0,
+          fineAmount: 0,
+          fineReceipts: [],
+          receiptCode: '—',
+          paymentMethod: '',
           isReturnedBook: true,
           sortTimestamp: parseIsoTimestamp(order.updatedAt || order.createdAt),
         });
@@ -624,9 +716,115 @@ export function mapReturnedHistoryItemsFromOrders(orders = []) {
           );
         }
       }
+      if (Number(detail.returnOverdueDays) > overdueDays) {
+        overdueDays = Number(detail.returnOverdueDays);
+      }
+
+      // Ghép biên lai từ Backend (detail.fineReceipts) hoặc fallback từ mảng fines truyền vào
+      let rawReceipts = Array.isArray(detail.fineReceipts) ? detail.fineReceipts : [];
+      if (rawReceipts.length === 0 && detail.id && penaltyFines.length > 0) {
+        const matchedFromList = penaltyFines.filter(
+          (f) => String(f.borrowDetail?.id ?? f.borrowDetailId ?? '') === String(detail.id)
+        );
+        if (matchedFromList.length > 0) {
+          rawReceipts = matchedFromList.map((f) => ({
+            fineId: f.id,
+            fineCode: f.fineCode,
+            receiptCode: f.receiptCode || (order.id && f.id ? `BL-UTH-${order.id}-${f.id}` : `BL-UTH-${f.id}`),
+            overdueDays: Number(f.overdueDays || 0),
+            lateFee: Number(f.lateFee || 0),
+            damageFee: Number(f.damageFee || 0),
+            totalAmount: Number(f.totalAmount || 0),
+            status: f.status || 'PAID',
+            paymentMethod: f.paymentMethod || null,
+            paymentDate: f.paymentDate || f.createdAt || null,
+            note: f.note || '',
+          }));
+        }
+      }
+
+      const lateFee =
+        detail.returnLateFee !== undefined && detail.returnLateFee !== null
+          ? Number(detail.returnLateFee) || 0
+          : overdueDays * 5000;
+      const damageFee =
+        detail.returnDamageFee !== undefined && detail.returnDamageFee !== null
+          ? Number(detail.returnDamageFee) || 0
+          : rawReceipts.reduce((sum, r) => sum + (Number(r.damageFee) || 0), 0);
+      const fineAmount = lateFee + damageFee;
+      const hasFine = fineAmount > 0;
+
+      let fineReceipts = [];
+      if (hasFine) {
+        if (rawReceipts.length > 0) {
+          fineReceipts = rawReceipts.map((r, rIdx) => {
+            const methodLabel = formatPaymentMethodVi(r.paymentMethod) || 'Tiền mặt tại quầy';
+            const rLate = Number(r.lateFee || 0) || 0;
+            const rDmg = Number(r.damageFee || 0) || 0;
+            const rTotal = Number(r.totalAmount || rLate + rDmg) || 0;
+            const fallbackCode = `BL-UTH-${order.id}-${detail.id || idx + 1}${rawReceipts.length > 1 ? `-${rIdx + 1}` : ''}`;
+            return {
+              fineId: r.fineId ?? r.id ?? null,
+              fineCode: r.fineCode || null,
+              receiptCode: r.receiptCode || fallbackCode,
+              overdueDays: Number(r.overdueDays || 0),
+              lateFee: rLate,
+              damageFee: rDmg,
+              totalAmount: rTotal,
+              status: r.status || 'PAID',
+              paymentMethod: r.paymentMethod || null,
+              paymentMethodLabel: methodLabel,
+              paymentDate: r.paymentDate ? formatIsoDateVi(r.paymentDate) : null,
+              paymentTime: r.paymentDate ? formatIsoTimeHm(r.paymentDate) : null,
+              note: r.note || '',
+            };
+          });
+        } else {
+          // Dữ liệu mock cũ không kèm bảng fines
+          fineReceipts = [
+            {
+              fineId: null,
+              fineCode: null,
+              receiptCode: `BL-UTH-${order.id}-${detail.id || idx + 1}`,
+              overdueDays,
+              lateFee,
+              damageFee,
+              totalAmount: fineAmount,
+              status: 'PAID',
+              paymentMethod: 'CASH',
+              paymentMethodLabel: 'Tiền mặt tại quầy',
+              paymentDate: formatIsoDateVi(actualRaw),
+              paymentTime: formatIsoTimeHm(actualRaw),
+              note: '',
+            },
+          ];
+        }
+      }
+
+      const uniqueMethodLabels = [];
+      fineReceipts.forEach((r) => {
+        if (r.paymentMethodLabel && !uniqueMethodLabels.includes(r.paymentMethodLabel)) {
+          uniqueMethodLabels.push(r.paymentMethodLabel);
+        }
+      });
+      const paymentMethodLabel = hasFine
+        ? formatPaymentMethodVi(detail.returnPaymentMethod) ||
+          uniqueMethodLabels.join(' · ') ||
+          'Tiền mặt tại quầy'
+        : '';
+
+      const finePaid = hasFine
+        ? detail.returnFinePaid !== undefined && detail.returnFinePaid !== null
+          ? Boolean(detail.returnFinePaid)
+          : fineReceipts.every((r) => r.status !== 'UNPAID')
+        : true;
+
+      const campusCode =
+        normalizeCampusCode(order.pickupCampus || order.campusCode || order.note) || 'CS1';
+      const campusInfo = getCampusInfo(campusCode);
 
       const itemStatus =
-        detail.status === 'LOST' ? 'LATE' : overdueDays > 0 ? 'LATE' : 'ON_TIME';
+        detail.status === 'LOST' || overdueDays > 0 || damageFee > 0 ? 'LATE' : 'ON_TIME';
       const isPartialOrder = order.status !== 'RETURNED';
 
       items.push({
@@ -634,7 +832,8 @@ export function mapReturnedHistoryItemsFromOrders(orders = []) {
         borrowDetailId: detail.id || null,
         bookId: book.id || detail.bookId || null,
         orderCode: order.orderCode || `OD-${order.id}`,
-        receiptCode: `BL-UTH-${order.id}-${detail.id || idx + 1}`,
+        receiptCode: fineReceipts[0]?.receiptCode || '—',
+        fineReceipts,
         title: book.title || order.title || 'Tài liệu thư viện UTH',
         code: book.documentCode || book.code || `UTH-${book.id || order.id}`,
         author: book.author || 'Thư viện UTH',
@@ -646,16 +845,21 @@ export function mapReturnedHistoryItemsFromOrders(orders = []) {
         dueDate: formatIsoDateVi(detail.dueDate),
         actualReturnDate: formatIsoDateVi(actualRaw),
         actualReturnTime: formatIsoTimeHm(actualRaw),
-        campusCode: normalizeCampusCode(order.pickupCampus || order.campusCode || order.note) || 'CS1',
-        campus: getCampusInfo(order.pickupCampus || order.campusCode || order.note).fullName,
-        deskCounter: getCampusInfo(order.pickupCampus || order.campusCode || order.note).counter,
-        librarian: 'Thủ thư trực quầy UTH',
+        campusCode,
+        campus: campusInfo.fullName,
+        campusName: campusInfo.name,
+        deskCounter: campusInfo.counter,
+        librarian: `Thủ thư ${campusInfo.name}`,
         overdueDays,
-        fineAmount: overdueDays * 5000,
-        finePaid: true,
+        lateFee,
+        damageFee,
+        fineAmount,
+        finePaid,
+        paymentMethod: paymentMethodLabel,
         status: itemStatus,
         bookCondition:
-          detail.status === 'LOST' ? 'Báo mất / Đã đối soát' : 'Đã đối soát tại quầy',
+          detail.returnConditionLabel ||
+          (detail.status === 'LOST' ? 'Mất sách' : 'Đã đối soát tại quầy'),
         note: isPartialOrder
           ? 'Đã trả lẻ thành công tại quầy (các sách khác cùng đơn đang tiếp tục mượn).'
           : 'Hoàn tất trả sách và đối soát tại quầy thư viện UTH.',

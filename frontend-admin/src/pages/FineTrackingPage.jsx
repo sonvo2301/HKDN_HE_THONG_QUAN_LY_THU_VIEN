@@ -29,11 +29,22 @@ const fineStatusLabels = {
   WAIVED: 'Được miễn giảm'
 }
 
+/* Định dạng ngày giờ thu phạt gọn gàng (DD/MM/YYYY HH:mm) */
+function formatReceiptDateTime(value) {
+  if (!value) return '—'
+  const str = String(value)
+  const match = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/)
+  if (!match) return str
+  const [, yyyy, mm, dd, hm] = match
+  return hm ? `${dd}/${mm}/${yyyy} · ${hm}` : `${dd}/${mm}/${yyyy}`
+}
+
 /* Chuan hoa ban ghi bien lai phat tu DB hoac API sang dinh dang bang */
 function mapFineRecord(fine) {
   return {
     id: fine.id,
     fineCode: fine.fineCode,
+    receiptCode: fine.receiptCode || (fine.id ? `BL-UTH-${fine.id}` : '—'),
     studentName: fine.studentName || fine.user?.fullName || 'Sinh viên',
     studentId: fine.studentId || fine.user?.username || '',
     studentPhone: fine.studentPhone || fine.user?.phone || '',
@@ -103,6 +114,7 @@ export default function FineTrackingPage() {
         const mapped = rawList.map((f) => ({
           id: f.id,
           fineCode: f.fineCode,
+          receiptCode: f.receiptCode || (f.id ? `BL-UTH-${f.id}` : '—'),
           studentName: f.user?.fullName || f.studentName || 'Sinh viên',
           studentId: f.user?.username || f.studentId || '',
           studentEmail: f.user?.email || f.studentEmail || '',
@@ -665,18 +677,18 @@ export default function FineTrackingPage() {
             style={{
               backgroundColor: '#ffffff',
               borderRadius: '14px',
-              maxWidth: '460px',
+              maxWidth: '540px',
               width: '100%',
               padding: '24px',
               boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CheckCircle2 size={20} color="#16a34a" />
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '16px', color: '#172033' }}>
-                    Biên nhận thu phạt #{selectedReceipt.fineCode}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                <CheckCircle2 size={20} color="#16a34a" style={{ flexShrink: 0 }} />
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0, fontSize: '16px', color: '#172033', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                    #{selectedReceipt.fineCode}
                   </h3>
                   <span style={{ fontSize: '11px', color: '#64748b' }}>
                     Thư viện ĐH Giao thông Vận tải TP.HCM (UTH)
@@ -693,6 +705,12 @@ export default function FineTrackingPage() {
             </div>
 
             <div style={{ fontSize: '12px', background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <span style={{ color: '#64748b' }}>Mã biên lai:</span>
+                <strong style={{ color: '#0f766e', fontFamily: 'monospace', background: '#f0fdfa', border: '1px solid #99f6e4', padding: '2px 8px', borderRadius: '6px' }}>
+                  {selectedReceipt.receiptCode || '—'}
+                </strong>
+              </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                 <span style={{ color: '#64748b' }}>Người nộp phạt:</span>
                 <strong style={{ color: '#0f172a' }}>{selectedReceipt.studentName}</strong>
@@ -719,7 +737,7 @@ export default function FineTrackingPage() {
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                 <span style={{ color: '#64748b' }}>Ngày ghi nhận thu:</span>
-                <span style={{ color: '#0f172a' }}>{selectedReceipt.paymentDate || selectedReceipt.createdAt}</span>
+                <span style={{ color: '#0f172a' }}>{formatReceiptDateTime(selectedReceipt.paymentDate || selectedReceipt.createdAt)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                 <span style={{ color: '#64748b' }}>Phương thức:</span>
