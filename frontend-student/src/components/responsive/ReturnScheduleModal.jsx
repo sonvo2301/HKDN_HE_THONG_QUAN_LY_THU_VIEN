@@ -387,7 +387,7 @@ export default function ReturnScheduleModal({
               </div>
               {maxAllowedDueDate && (
                 <span className="text-[10px] text-amber-700 block mt-1 font-medium">
-                  • BR06: Tối đa đến {maxAllowedDueDate.toLocaleDateString('vi-VN')}
+                  • Tối đa đến {maxAllowedDueDate.toLocaleDateString('vi-VN')}
                 </span>
               )}
             </div>

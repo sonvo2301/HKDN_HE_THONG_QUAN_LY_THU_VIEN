@@ -101,6 +101,35 @@ public class AuthController {
     }
 
     /**
+     * Cập nhật thông tin hồ sơ cá nhân của người dùng đang đăng nhập
+     */
+    @PatchMapping("/me")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateCurrentUserProfile(
+            @AuthenticationPrincipal User currentUser,
+            @Valid @RequestBody UpdateProfileRequest request
+    ) {
+        Map<String, Object> userSummary = authService.updateProfile(
+                currentUser,
+                request.getFullName(),
+                request.getPhone(),
+                request.getMajor()
+        );
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật thông tin tài khoản thành công", userSummary));
+    }
+
+    /**
+     * Đổi mật khẩu của người dùng đang đăng nhập
+     */
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(
+            @AuthenticationPrincipal User currentUser,
+            @Valid @RequestBody ChangePasswordRequest request
+    ) {
+        authService.changePassword(currentUser, request.getCurrentPassword(), request.getNewPassword());
+        return ResponseEntity.ok(ApiResponse.success("Đổi mật khẩu thành công", null));
+    }
+
+    /**
      * Cập nhật chuyên ngành đào tạo của sinh viên đang đăng nhập
      */
     @PatchMapping("/me/major")
@@ -121,6 +150,29 @@ public class AuthController {
 
         @NotBlank(message = "Mật khẩu không được để trống")
         private String password;
+    }
+
+    @Data
+    public static class UpdateProfileRequest {
+        @NotBlank(message = "Họ và tên không được để trống")
+        @Size(max = 100, message = "Họ và tên tối đa 100 ký tự")
+        private String fullName;
+
+        @Size(max = 20, message = "Số điện thoại tối đa 20 ký tự")
+        private String phone;
+
+        @Size(max = 100, message = "Chuyên ngành tối đa 100 ký tự")
+        private String major;
+    }
+
+    @Data
+    public static class ChangePasswordRequest {
+        @NotBlank(message = "Vui lòng nhập mật khẩu hiện tại")
+        private String currentPassword;
+
+        @NotBlank(message = "Vui lòng nhập mật khẩu mới")
+        @Size(min = 8, max = 100, message = "Mật khẩu mới phải từ 8 ký tự trở lên")
+        private String newPassword;
     }
 
     @Data

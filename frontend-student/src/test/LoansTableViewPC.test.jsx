@@ -13,7 +13,7 @@ vi.mock('../services/borrowApi', () => ({
 }));
 
 vi.mock('../services/returnApi', () => ({
-  MAX_RENEWALS_ALLOWED: 2,
+  MAX_RENEWALS_ALLOWED: 1,
   computeConsolidatedReturnFinePreview: vi.fn(() => ({
     totalAmount: 0,
     accountFineAmount: 0,

@@ -24,6 +24,39 @@ import BookCopiesModal from '../components/BookCopiesModal'
 import { TopbarActions } from '../components/TopbarContext'
 import { getLockedLibrarianCampus, isAdminUser } from '../utils/qrScanParser'
 
+/* Loai bo ky tu am, chu cai, dau thap phan — chi giu so nguyen khong am */
+function sanitizeNonNegativeIntInput(raw) {
+  const digits = String(raw ?? '').replace(/[^0-9]/g, '')
+  if (!digits) return ''
+  return digits.replace(/^0+(?=\d)/, '')
+}
+
+/* Tinh phan bo chia deu so luong nhap kho cho 3 co so CS1, CS2, CS3 */
+function computeEvenCampusSplit(total) {
+  const safe = Math.max(0, Number.isFinite(Number(total)) ? Math.floor(Number(total)) : 0)
+  const base = Math.floor(safe / 3)
+  const rem = safe % 3
+  return {
+    cs1: String(base + (rem >= 1 ? 1 : 0)),
+    cs2: String(base + (rem >= 2 ? 1 : 0)),
+    cs3: String(base),
+  }
+}
+
+/* Chan phim nhap so am, chu cai, dau cham/phay trong o nhap so nguyen */
+function blockNonDigitKeyDown(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  const allowedKeys = [
+    'Backspace', 'Delete', 'Tab', 'Escape', 'Enter',
+    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+    'Home', 'End',
+  ]
+  if (allowedKeys.includes(e.key)) return
+  if (!/^[0-9]$/.test(e.key)) {
+    e.preventDefault()
+  }
+}
+
 /*
   Trang quan ly kho sach thu vien UTH.
   Bao gom tra cuu danh muc, thiet ke modal form them/sua dau sach
@@ -81,8 +114,9 @@ export default function InventoryManagementPage() {
   /* Trang thai modal nhap kho nhanh */
   const [isStockModalOpen, setIsStockModalOpen] = useState(false)
   const [stockTargetBook, setStockTargetBook] = useState(null)
-  const [stockInQuantity, setStockInQuantity] = useState(5)
+  const [stockInQuantity, setStockInQuantity] = useState('5')
   const [stockInCampus, setStockInCampus] = useState(() => lockedCampus || 'CS1')
+  const [stockSplitAlloc, setStockSplitAlloc] = useState(() => computeEvenCampusSplit(5))
   const [stockInNote, setStockInNote] = useState('Nhập bổ sung học kỳ mới')
   const [stockInSubmitting, setStockInSubmitting] = useState(false)
 
@@ -304,32 +338,97 @@ export default function InventoryManagementPage() {
   /* Mo modal cap nhat so luong nhap kho */
   function handleOpenStockInModal(book) {
     setStockTargetBook(book)
-    setStockInQuantity(5)
+    setStockInQuantity('5')
     setStockInCampus(lockedCampus || 'CS1')
+    setStockSplitAlloc(computeEvenCampusSplit(5))
     setStockInNote('Nhập bổ sung đợt mới')
     setIsStockModalOpen(true)
   }
+
+  function handleStockInQuantityChange(rawValue) {
+    const cleaned = sanitizeNonNegativeIntInput(rawValue)
+    setStockInQuantity(cleaned)
+    const num = cleaned === '' ? 0 : parseInt(cleaned, 10)
+    if (stockInCampus === 'SPLIT') {
+      setStockSplitAlloc(computeEvenCampusSplit(num))
+    }
+  }
+
+  function handleStockInCampusChange(nextCampus) {
+    setStockInCampus(nextCampus)
+    if (nextCampus === 'SPLIT') {
+      const num = stockInQuantity === '' ? 0 : parseInt(stockInQuantity, 10)
+      setStockSplitAlloc(computeEvenCampusSplit(num))
+    }
+  }
+
+  function handleSplitAllocChange(campusKey, rawValue) {
+    const cleaned = sanitizeNonNegativeIntInput(rawValue)
+    setStockSplitAlloc((prev) => ({
+      ...prev,
+      [campusKey]: cleaned,
+    }))
+  }
+
+  const parsedStockInQty = stockInQuantity === '' ? 0 : parseInt(stockInQuantity, 10)
+  const parsedSplitCs1 = stockSplitAlloc.cs1 === '' ? 0 : parseInt(stockSplitAlloc.cs1, 10)
+  const parsedSplitCs2 = stockSplitAlloc.cs2 === '' ? 0 : parseInt(stockSplitAlloc.cs2, 10)
+  const parsedSplitCs3 = stockSplitAlloc.cs3 === '' ? 0 : parseInt(stockSplitAlloc.cs3, 10)
+  const splitAllocSum = parsedSplitCs1 + parsedSplitCs2 + parsedSplitCs3
+  const isSplitMode = isAdmin && stockInCampus === 'SPLIT'
+
+  const stockInValidationError = (() => {
+    if (parsedStockInQty <= 0) {
+      return 'Số lượng nhập kho phải là số nguyên dương lớn hơn 0.'
+    }
+    if (isSplitMode) {
+      if (splitAllocSum > parsedStockInQty) {
+        return `Tổng phân bổ 3 cơ sở (${splitAllocSum} cuốn) vượt quá tổng số lượng nhập kho mới (${parsedStockInQty} cuốn).`
+      }
+      if (splitAllocSum < parsedStockInQty) {
+        return `Tổng phân bổ 3 cơ sở (${splitAllocSum}/${parsedStockInQty} cuốn) chưa đủ — còn ${parsedStockInQty - splitAllocSum} cuốn chưa phân bổ.`
+      }
+    }
+    return ''
+  })()
+  const isStockInValid = !stockInValidationError
 
   /* Xac nhan cap nhat so luong nhap kho */
   async function handleConfirmStockIn(e) {
     e.preventDefault()
     if (!stockTargetBook) return
 
-    const qty = Number(stockInQuantity)
-    if (qty <= 0) {
-      alert('Vui lòng nhập số lượng hợp lệ lớn hơn 0')
+    if (parsedStockInQty <= 0) {
+      alert('Vui lòng nhập số lượng hợp lệ là số nguyên dương lớn hơn 0')
       return
     }
+    if (isSplitMode) {
+      if (splitAllocSum > parsedStockInQty) {
+        alert(`Tổng phân bổ 3 cơ sở (${splitAllocSum}) không được vượt quá tổng số lượng nhập kho (${parsedStockInQty})`)
+        return
+      }
+      if (splitAllocSum !== parsedStockInQty) {
+        alert(`Tổng phân bổ 3 cơ sở (${splitAllocSum}) phải bằng đúng tổng số lượng nhập kho (${parsedStockInQty})`)
+        return
+      }
+    }
 
+    const effectiveCampus = lockedCampus || stockInCampus
     setStockInSubmitting(true)
     try {
       await adminApi.stockInBook(stockTargetBook.id, {
-        quantity: qty,
-        stockCampus: lockedCampus || stockInCampus,
+        quantity: parsedStockInQty,
+        stockCampus: effectiveCampus,
+        campusAllocation: isSplitMode
+          ? { cs1: parsedSplitCs1, cs2: parsedSplitCs2, cs3: parsedSplitCs3 }
+          : null,
         note: stockInNote
       })
+      const successDetail = isSplitMode
+        ? `CS1: +${parsedSplitCs1}, CS2: +${parsedSplitCs2}, CS3: +${parsedSplitCs3}`
+        : effectiveCampus
       showToast(
-        `Đã nhập thêm +${qty} cuốn (tự sinh mã QR bản sao tại ${lockedCampus || stockInCampus}) cho sách "${stockTargetBook.title}"!`
+        `Đã nhập thêm +${parsedStockInQty} cuốn (${successDetail}, tự sinh mã barcode nối tiếp) cho sách "${stockTargetBook.title}"!`
       )
       setIsStockModalOpen(false)
       fetchBooks()
@@ -508,14 +607,14 @@ export default function InventoryManagementPage() {
             <table className="fit-table">
               <thead>
                 <tr>
-                  <th style={{ width: '11%' }}>MÃ TÀI LIỆU</th>
-                  <th style={{ width: '27%' }}>TÊN ĐẦU SÁCH & TÁC GIẢ</th>
-                  <th style={{ width: '14%' }}>THỂ LOẠI</th>
+                  <th style={{ width: '11%', textAlign: 'center' }}>MÃ TÀI LIỆU</th>
+                  <th style={{ width: '27%', textAlign: 'center' }}>TÊN ĐẦU SÁCH & TÁC GIẢ</th>
+                  <th style={{ width: '14%', textAlign: 'center' }}>THỂ LOẠI</th>
                   <th style={{ width: '8%' }}>VỊ TRÍ KỆ</th>
                   <th style={{ width: '8%', textAlign: 'center' }}>TỔNG SỐ LƯỢNG</th>
                   <th style={{ width: '8%', textAlign: 'center' }}>KHẢ DỤNG</th>
                   <th style={{ width: '9%' }}>TRẠNG THÁI</th>
-                  <th style={{ width: '15%', textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '15%', textAlign: 'center' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
@@ -523,7 +622,7 @@ export default function InventoryManagementPage() {
                   const isAvailable = Number(book.availableCopies) > 0
                   return (
                     <tr key={book.id}>
-                      <td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <strong>{book.code}</strong>
                       </td>
                       <td>
@@ -546,7 +645,7 @@ export default function InventoryManagementPage() {
                           </div>
                         </div>
                       </td>
-                      <td>{book.category}</td>
+                      <td style={{ textAlign: 'center' }}>{book.category}</td>
                       <td>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#1d4ed8' }}>
                           <MapPin size={13} style={{ flexShrink: 0 }} /> {book.shelfLocation}
@@ -563,8 +662,8 @@ export default function InventoryManagementPage() {
                           {isAvailable ? 'Còn sách' : 'Hết sách'}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '2px', flexWrap: 'wrap' }}>
+                      <td style={{ textAlign: 'center' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '2px', flexWrap: 'wrap' }}>
                           {/* Nut xem ban sao & in tem QR */}
                           <button
                             type="button"
@@ -1399,27 +1498,29 @@ export default function InventoryManagementPage() {
                 </label>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
                   <input
-                    type="number"
-                    min="1"
+                    type="text"
+                    inputMode="numeric"
                     required
                     className="date-input"
                     style={{ flex: 1 }}
+                    placeholder="Nhập số nguyên dương..."
                     value={stockInQuantity}
-                    onChange={(e) => setStockInQuantity(Math.max(1, Number(e.target.value)))}
+                    onKeyDown={blockNonDigitKeyDown}
+                    onChange={(e) => handleStockInQuantityChange(e.target.value)}
                   />
                   {/* Cac nut chon nhanh so luong */}
                   {[5, 10, 20, 50].map((preset) => (
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => setStockInQuantity(preset)}
+                      onClick={() => handleStockInQuantityChange(String(preset))}
                       style={{
                         padding: '6px 10px',
                         borderRadius: '6px',
                         border: '1px solid #cbd5e1',
-                        background: stockInQuantity === preset ? '#eff6ff' : '#ffffff',
-                        borderColor: stockInQuantity === preset ? '#2563eb' : '#cbd5e1',
-                        color: stockInQuantity === preset ? '#2563eb' : '#475569',
+                        background: parsedStockInQty === preset ? '#eff6ff' : '#ffffff',
+                        borderColor: parsedStockInQty === preset ? '#2563eb' : '#cbd5e1',
+                        color: parsedStockInQty === preset ? '#2563eb' : '#475569',
                         fontSize: '11px',
                         fontWeight: 600,
                         cursor: 'pointer'
@@ -1446,8 +1547,8 @@ export default function InventoryManagementPage() {
                 >
                   <span>Dự kiến sau khi nhập:</span>
                   <span>
-                    Tổng mới: {Number(stockTargetBook.totalCopies) + Number(stockInQuantity)} | Khả dụng mới:{' '}
-                    {Number(stockTargetBook.availableCopies) + Number(stockInQuantity)}
+                    Tổng mới: {Number(stockTargetBook.totalCopies) + parsedStockInQty} | Khả dụng mới:{' '}
+                    {Number(stockTargetBook.availableCopies) + parsedStockInQty}
                   </span>
                 </div>
               </div>
@@ -1466,20 +1567,134 @@ export default function InventoryManagementPage() {
                   Cơ sở nhập bản sao mới
                 </label>
                 {isAdmin ? (
-                  <select
-                    className="date-input"
-                    style={{ width: '100%', boxSizing: 'border-box' }}
-                    value={stockInCampus}
-                    onChange={(e) => setStockInCampus(e.target.value)}
-                  >
-                    <option value="CS1">Cơ sở 1 (CS1 · Bình Thạnh)</option>
-                    <option value="CS2">Cơ sở 2 (CS2 · Thủ Đức)</option>
-                    <option value="CS3">Cơ sở 3 (CS3 · Quận 12)</option>
-                    <option value="SPLIT">Chia đều cả 3 cơ sở</option>
-                  </select>
+                  <>
+                    <select
+                      className="date-input"
+                      style={{ width: '100%', boxSizing: 'border-box' }}
+                      value={stockInCampus}
+                      onChange={(e) => handleStockInCampusChange(e.target.value)}
+                    >
+                      <option value="CS1">Cơ sở 1 (CS1 · Bình Thạnh)</option>
+                      <option value="CS2">Cơ sở 2 (CS2 · Thủ Đức)</option>
+                      <option value="CS3">Cơ sở 3 (CS3 · Quận 12)</option>
+                      <option value="SPLIT">Chia đều cả 3 cơ sở</option>
+                    </select>
+
+                    {stockInCampus === 'SPLIT' && (
+                      <div
+                        style={{
+                          marginTop: '10px',
+                          padding: '12px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          background: '#f8fafc',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            marginBottom: '8px',
+                          }}
+                        >
+                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>
+                            Phân bổ chi tiết theo 3 cơ sở
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setStockSplitAlloc(computeEvenCampusSplit(parsedStockInQty))}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '5px',
+                              border: '1px solid #bfdbfe',
+                              background: '#eff6ff',
+                              color: '#1d4ed8',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Tự chia đều
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+                          {[
+                            { key: 'cs1', label: 'Cơ sở 1 (CS1)' },
+                            { key: 'cs2', label: 'Cơ sở 2 (CS2)' },
+                            { key: 'cs3', label: 'Cơ sở 3 (CS3)' },
+                          ].map((campusItem) => (
+                            <div key={campusItem.key}>
+                              <label
+                                style={{
+                                  display: 'block',
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  color: '#475569',
+                                  marginBottom: '4px',
+                                }}
+                              >
+                                {campusItem.label}
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                className="date-input"
+                                style={{
+                                  width: '100%',
+                                  boxSizing: 'border-box',
+                                  textAlign: 'center',
+                                  fontWeight: 700,
+                                }}
+                                placeholder="0"
+                                value={stockSplitAlloc[campusItem.key]}
+                                onKeyDown={blockNonDigitKeyDown}
+                                onChange={(e) => handleSplitAllocChange(campusItem.key, e.target.value)}
+                              />
+                            </div>
+                          ))}
+                        </div>
+
+                        <div
+                          style={{
+                            marginTop: '8px',
+                            padding: '7px 10px',
+                            borderRadius: '6px',
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            background: isStockInValid ? '#f0fdf4' : (splitAllocSum > parsedStockInQty ? '#fef2f2' : '#fffbeb'),
+                            color: isStockInValid ? '#15803d' : (splitAllocSum > parsedStockInQty ? '#b91c1c' : '#b45309'),
+                            border: `1px solid ${isStockInValid ? '#bbf7d0' : (splitAllocSum > parsedStockInQty ? '#fecaca' : '#fde68a')}`,
+                          }}
+                        >
+                          {isStockInValid
+                            ? `Hợp lệ: Tổng phân bổ ${splitAllocSum} / ${parsedStockInQty} cuốn (CS1: +${parsedSplitCs1} · CS2: +${parsedSplitCs2} · CS3: +${parsedSplitCs3}) — tự động sinh mã barcode nối tiếp.`
+                            : stockInValidationError}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div style={{ padding: '8px 10px', borderRadius: '6px', background: '#eff6ff', color: '#1d4ed8', fontSize: '12px', fontWeight: 600 }}>
                     Tự động nhập vào cơ sở của bạn: {lockedCampus}
+                  </div>
+                )}
+
+                {!isSplitMode && stockInValidationError && (
+                  <div
+                    style={{
+                      marginTop: '8px',
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      background: '#fef2f2',
+                      color: '#b91c1c',
+                      border: '1px solid #fecaca',
+                    }}
+                  >
+                    {stockInValidationError}
                   </div>
                 )}
               </div>
@@ -1530,7 +1745,7 @@ export default function InventoryManagementPage() {
                   type="submit"
                   className="button button--primary"
                   style={{ background: '#16a34a', borderColor: '#16a34a' }}
-                  disabled={stockInSubmitting}
+                  disabled={stockInSubmitting || !isStockInValid}
                 >
                   {stockInSubmitting ? 'Đang cập nhật...' : 'Xác nhận nhập kho'}
                 </button>

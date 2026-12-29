@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Eye, Check, MapPin, Star, BookOpen } from 'lucide-react';
+import { Plus, Eye, Check, MapPin, BookOpen } from 'lucide-react';
 
 /**
  * Component BookCard - Thiết kế chuẩn Impeccable cho Desktop (TV3):
@@ -75,11 +75,6 @@ const BookCard = ({
                             <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00666B] bg-[#e0eff0] px-2.5 py-0.5 rounded-full border border-teal-200/60">
                                 {book.category}
                             </span>
-                            {docTypeLabel && (
-                                <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                                    {docTypeLabel}
-                                </span>
-                            )}
                             <span className="text-[11px] font-mono text-slate-400 font-semibold">
                                 {book.code}
                             </span>
@@ -105,6 +100,11 @@ const BookCard = ({
                                 </>
                             )}
                         </div>
+                        {docTypeLabel && (
+                            <p className="text-[11px] text-slate-500 font-medium">
+                                {docTypeLabel}
+                            </p>
+                        )}
 
                         {/* Vị trí kệ & Tình trạng kho */}
                         <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
@@ -141,13 +141,8 @@ const BookCard = ({
                     </div>
                 </div>
 
-                {/* Khối bên phải: Đánh giá & Các nút thao tác */}
-                <div className="flex md:flex-col items-center md:items-end justify-between w-full md:w-auto gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-                    <div className="flex items-center gap-1 text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200/80">
-                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                        <span>{book.rating || 4.9}</span>
-                        <span className="text-slate-400 font-normal text-[11px]">({book.borrowCount || 100})</span>
-                    </div>
+                {/* Khối bên phải: Các nút thao tác */}
+                <div className="flex md:flex-col items-center md:items-end justify-end w-full md:w-auto gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
 
                     <div className="flex items-center gap-2">
                         <button
@@ -261,12 +256,8 @@ const BookCard = ({
             {/* 2. THÔNG TIN SÁCH */}
             <div className="p-3.5 sm:p-4 md:p-5 flex-1 flex flex-col justify-between gap-3 sm:gap-4 bg-white">
                 <div className="space-y-1.5 min-w-0">
-                    {/* Dòng đánh giá sao & mã sách */}
-                    <div className="flex items-center justify-between text-xs gap-2">
-                        <span className="font-bold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-0.5 rounded-md flex items-center gap-1 text-[11px] shrink-0">
-                            ★ {book.rating || 4.9}
-                            <span className="text-slate-400 font-normal">({book.borrowCount || 120})</span>
-                        </span>
+                    {/* Dòng mã sách */}
+                    <div className="flex items-center justify-end text-xs gap-2">
                         <span className="text-[11px] font-mono text-slate-500 font-medium truncate">
                             {book.code}
                         </span>
@@ -281,10 +272,17 @@ const BookCard = ({
                         {book.title}
                     </h3>
 
-                    {/* Tác giả & Năm */}
-                    <p className="text-xs text-slate-500 truncate font-medium">
-                        Tác giả: <span className="text-slate-700 font-semibold">{book.author}</span>
-                    </p>
+                    {/* Tác giả & Loại tài liệu */}
+                    <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs text-slate-500 truncate font-medium">
+                            Tác giả: <span className="text-slate-700 font-semibold">{book.author}</span>
+                        </p>
+                        {docTypeLabel && (
+                            <p className="text-[11px] text-slate-400 font-medium truncate">
+                                {docTypeLabel}
+                            </p>
+                        )}
+                    </div>
 
                     {/* Vị trí kệ sách */}
                     {book.location && (
@@ -301,11 +299,6 @@ const BookCard = ({
                                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                                 <span className="truncate">{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
                             </div>
-                            {docTypeLabel && (
-                                <div className="w-full h-8 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold flex items-center justify-center">
-                                    <span className="truncate">{docTypeLabel}</span>
-                                </div>
-                            )}
                         </div>
                         {campusStockEntries.length > 0 && (
                             <div className="grid grid-cols-3 gap-1.5 w-full text-center">

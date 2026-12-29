@@ -87,6 +87,8 @@ public class SecurityConfig {
                         "/api/auth/register/status",
                         "/api/auth/register/resend"
                 ).permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/ai/chat", "/api/ai/search-intent", "/api/ai/feedback").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/ai/metrics").hasRole("ADMIN")
                 .requestMatchers("/api/qr/my-student-card").authenticated()
                 .requestMatchers("/api/qr/**", "/api/scanner/**", "/api/payments/webhook/**").permitAll()
                 .requestMatchers("/ws/**", "/ws-qr/**", "/ws-raw/**").permitAll()

@@ -28,6 +28,9 @@ axiosClient.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    if (String(config.url || '').includes('/ai/')) {
+      config.timeout = Math.max(Number(config.timeout) || 0, 30000);
+    }
     return config;
   },
   (error) => {

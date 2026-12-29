@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowUp,
   BookOpen,
+  Bot,
   MapPin,
   Plus,
   Check,
@@ -15,16 +17,20 @@ import {
   CheckCircle2,
   FileText,
   Building2,
-  Star,
   Sparkles,
   ShieldCheck,
   X,
   Zap,
 } from "lucide-react";
-import BookCard from "../components/common/BookCard";
+import { MobileBookCard } from "./BookListPageMobile";
 import { bookApi } from "../services/bookApi";
 import { MAX_BOOKS_PER_STUDENT } from "../services/borrowApi";
 import { getBookCampusQty, getCampusInfo } from "../utils/campusStock";
+import {
+  hasValidAuthToken,
+  loadBookmarkedIds,
+  toggleBookmarkedId,
+} from "../utils/studentSession";
 
 /**
  * BookDetailPage - Giao diện Chi tiết giáo trình & Tài liệu học thuật (Mobile Web & Tablet < 1024px - TV2)
@@ -33,22 +39,11 @@ import { getBookCampusQty, getCampusInfo } from "../utils/campusStock";
  * 1. Bố cục cuộn 1 cột (Single-column vertical scroll) tối ưu hoàn toàn cho màn hình di động 375px đến 1023px.
  * 2. Bìa sách 3D vật lý chuẩn nhận diện Thư viện UTH kết hợp thông số tài liệu tra cứu.
  * 3. Thẻ vị trí kệ sách cụ thể (Khu vực, Kệ A1-D3, Tầng) và tình trạng khả dụng liên thông 3 cơ sở UTH.
- * 4. Hệ thống 4 tab nội dung trực quan: Tổng quan, Mục lục, Bản sao tại 3 cơ sở, Đánh giá sinh viên.
+ * 4. Hệ thống 3 tab nội dung trực quan: Tổng quan, Mục lục, Bản sao tại 3 cơ sở.
  * 5. Danh mục 4 quy định cốt lõi UTH (BR01 tối đa 20 cuốn, BR02 45 ngày, BR03 gia hạn +45 ngày, BR04 phạt quá hạn).
  * 6. Khối sách cùng chuyên ngành đề xuất (Related Books).
  * 7. NÚT THÊM GIỎ MƯỢN DÍNH ĐÁY (Sticky Bottom Bar) luôn nổi ở đáy màn hình kèm nút Mượn ngay và xem giỏ.
  */
-const BOOKMARKS_KEY = "uth_mobile_bookmarks";
-
-function readStoredBookmarks() {
-  try {
-    const raw = localStorage.getItem(BOOKMARKS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
 
 export default function BookDetailPage({
   book: propBook,
@@ -60,6 +55,7 @@ export default function BookDetailPage({
   isAlreadyBorrowed = false,
   borrowedBookIds = [],
   onOpenCart,
+  onOpenAi,
   allBooks = [],
   cartItems = [],
   onSelectBook,
@@ -68,15 +64,23 @@ export default function BookDetailPage({
   onShowToast,
   activeLoansCount = 0,
 }) {
+  const navigate = useNavigate();
   const [fetchedBook, setFetchedBook] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [bookmarkedIds, setBookmarkedIds] = useState(() =>
-    readStoredBookmarks(),
-  );
+  const [bookmarkedIds, setBookmarkedIds] = useState(() => loadBookmarkedIds());
+  useEffect(() => {
+    const syncBookmarks = () => setBookmarkedIds(loadBookmarkedIds());
+    window.addEventListener("uth-bookmarks-changed", syncBookmarks);
+    window.addEventListener("uth-auth-changed", syncBookmarks);
+    return () => {
+      window.removeEventListener("uth-bookmarks-changed", syncBookmarks);
+      window.removeEventListener("uth-auth-changed", syncBookmarks);
+    };
+  }, []);
   const [tabState, setTabState] = useState({
     bookId: propBook?.id,
     tab: "overview",
-  }); // 'overview' | 'toc' | 'copies' | 'reviews'
+  }); // 'overview' | 'toc' | 'copies'
   const activeTab =
     tabState.bookId === propBook?.id ? tabState.tab : "overview";
   const setActiveTab = (tab) => setTabState({ bookId: propBook?.id, tab });
@@ -138,7 +142,9 @@ export default function BookDetailPage({
       ? { ...propBook, ...fetchedBook.data }
       : propBook;
   const isBookmarked = Boolean(
-    book?.id && bookmarkedIds.some((id) => String(id) === String(book.id)),
+    hasValidAuthToken() &&
+      book?.id &&
+      bookmarkedIds.some((id) => String(id) === String(book.id)),
   );
   const availableQty = Math.max(0, Number(book?.availableQuantity) || 0);
   const isAvailable = availableQty > 0;
@@ -210,20 +216,24 @@ export default function BookDetailPage({
     showToast("Đã sao chép liên kết tài liệu vào bộ nhớ tạm!");
   };
 
-  // Lưu sách quan tâm vào localStorage
+  // Lưu sách quan tâm theo tài khoản đăng nhập (bắt buộc đã đăng nhập)
   const handleToggleBookmark = () => {
-    const nextState = !isBookmarked;
-    const nextList = nextState
-      ? Array.from(new Set([...bookmarkedIds, book.id]))
-      : bookmarkedIds.filter((id) => String(id) !== String(book.id));
-    setBookmarkedIds(nextList);
-    try {
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(nextList));
-    } catch {
-      // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
+    if (!book?.id) return;
+    if (!hasValidAuthToken()) {
+      showToast("Vui lòng đăng nhập để lưu sách quan tâm!");
+      navigate("/login", { state: { from: `/books/${book.id}` } });
+      return;
     }
+    const result = toggleBookmarkedId(book.id);
+    if (result.requiresAuth) {
+      navigate("/login", { state: { from: `/books/${book.id}` } });
+      return;
+    }
+    setBookmarkedIds(result.ids);
     showToast(
-      nextState ? "Đã lưu vào danh mục sách quan tâm!" : "Đã bỏ lưu tài liệu.",
+      result.isBookmarked
+        ? "Đã lưu vào danh mục sách quan tâm!"
+        : "Đã bỏ lưu tài liệu.",
     );
   };
 
@@ -249,7 +259,7 @@ export default function BookDetailPage({
       activeLoansCount + cartCount >= MAX_BOOKS_PER_STUDENT
     ) {
       showToast(
-        `Lưu ý hạn mức ${MAX_BOOKS_PER_STUDENT} cuốn (BR01): bạn đang giữ ${activeLoansCount} cuốn và giỏ hiện có ${cartCount} cuốn.`,
+        `Lưu ý hạn mức ${MAX_BOOKS_PER_STUDENT} cuốn: bạn đang giữ ${activeLoansCount} cuốn và giỏ hiện có ${cartCount} cuốn.`,
       );
     }
     if (onAddToCart) {
@@ -358,40 +368,6 @@ export default function BookDetailPage({
     },
   ];
 
-  // Dữ liệu nhận xét tham khảo từ sinh viên UTH
-  const studentReviews = [
-    {
-      id: 1,
-      studentName: "Trần Minh Quân",
-      studentClass: "Kỹ thuật Phần mềm K21 · UTH",
-      rating: 5,
-      date: "02/03/2026",
-      content:
-        "Giáo trình viết rất rõ ràng, ví dụ bám sát nội dung thi kết thúc môn của thầy cô bộ môn. Đề xuất các bạn nên mượn cuốn này ngay từ đầu kỳ!",
-      helpfulCount: 24,
-    },
-    {
-      id: 2,
-      studentName: "Lê Thảo My",
-      studentClass: "Kinh tế Vận tải K22 · UTH",
-      rating: 5,
-      date: "28/02/2026",
-      content:
-        "Sách in đẹp, giấy dày dặn, hình vẽ sơ đồ rất trực quan. Các case study ở Chương 4 giải quyết đúng bài tập lớn nhóm mình đang làm.",
-      helpfulCount: 16,
-    },
-    {
-      id: 3,
-      studentName: "Nguyễn Văn Đạt",
-      studentClass: "Logistics & Chuỗi cung ứng K20 · UTH",
-      rating: 4,
-      date: "15/02/2026",
-      content:
-        "Kiến thức chuẩn xác. Phần bài tập có lời giải chi tiết giúp tự học hiệu quả. Thư viện có nhiều bản sao nên đặt mượn rất nhanh.",
-      helpfulCount: 9,
-    },
-  ];
-
   // Lọc sách liên quan cùng chuyên ngành
   const relatedBooks = allBooks
     .filter(
@@ -450,19 +426,18 @@ export default function BookDetailPage({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleToggleBookmark}
-            className={`p-2 rounded-xl transition-colors cursor-pointer ${
-              isBookmarked
-                ? "bg-amber-400 text-slate-950 font-bold"
-                : "bg-white/10 text-white hover:bg-white/20"
-            }`}
-            title="Lưu sách quan tâm"
-            aria-label="Lưu sách quan tâm"
-          >
-            <Bookmark className="w-4 h-4" />
-          </button>
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
+              title="Trợ lý ảo AI Thư viện UTH"
+              aria-label="Mở Trợ lý AI"
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>AI</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleShare}
@@ -578,18 +553,30 @@ export default function BookDetailPage({
               </p>
             </div>
 
-            {/* Đánh giá sao & Mã tài liệu có nút Copy */}
+            {/* Nút Lưu sách quan tâm nổi bật & dễ thấy */}
+            <button
+              type="button"
+              onClick={handleToggleBookmark}
+              title="Lưu sách quan tâm"
+              aria-label="Lưu sách quan tâm"
+              className={`w-full py-2.5 px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99] ${
+                isBookmarked
+                  ? "bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-400 shadow-sm"
+                  : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300/90"
+              }`}
+            >
+              <Bookmark
+                className={`w-4 h-4 shrink-0 ${isBookmarked ? "fill-slate-950 text-slate-950" : "text-amber-600"}`}
+              />
+              <span>{isBookmarked ? "Đã lưu vào sách quan tâm" : "Lưu vào sách quan tâm"}</span>
+            </button>
+
+            {/* Lượt mượn & Mã tài liệu có nút Copy */}
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 flex-wrap gap-2 text-xs">
               <div className="flex items-center gap-1.5">
-                <div className="flex items-center text-amber-500">
-                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                </div>
-                <strong className="font-bold text-slate-800 font-mono">
-                  {book.rating || "4.9"}
-                </strong>
-                <span className="text-slate-400 text-[11px]">
-                  ({Number(book.borrowCount || 0).toLocaleString("vi-VN")} lượt
-                  mượn · {studentReviews.length} nhận xét)
+                <span className="text-slate-500 text-[11px] font-medium">
+                  {Number(book.borrowCount || 0).toLocaleString("vi-VN")} lượt
+                  mượn
                 </span>
               </div>
 
@@ -663,7 +650,7 @@ export default function BookDetailPage({
             </div>
             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               <span className="text-[10px] text-slate-400 block font-medium">
-                Hạn mức mượn BR01:
+                Hạn mức mượn:
               </span>
               <strong className="text-sm font-black text-[#00666B] font-mono">
                 20 cuốn / SV
@@ -733,7 +720,7 @@ export default function BookDetailPage({
             <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-1">
               <div className="flex items-center gap-1.5 text-teal-700 font-bold text-[11px]">
                 <Clock className="w-3.5 h-3.5" />
-                <span>Thời hạn (BR02)</span>
+                <span>Thời hạn</span>
               </div>
               <strong className="block text-slate-900 font-black">
                 45 ngày
@@ -746,7 +733,7 @@ export default function BookDetailPage({
             <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-1">
               <div className="flex items-center gap-1.5 text-teal-700 font-bold text-[11px]">
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
-                <span>Gia hạn (BR03)</span>
+                <span>Gia hạn</span>
               </div>
               <strong className="block text-slate-900 font-black">
                 +45 ngày (tối đa 1 lần)
@@ -772,7 +759,7 @@ export default function BookDetailPage({
             <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-1">
               <div className="flex items-center gap-1.5 text-teal-700 font-bold text-[11px]">
                 <Calendar className="w-3.5 h-3.5 text-rose-500" />
-                <span>Phí trễ (BR04)</span>
+                <span>Phí trễ</span>
               </div>
               <strong className="block text-rose-600 font-black">
                 5.000đ/ngày
@@ -820,17 +807,6 @@ export default function BookDetailPage({
               }`}
             >
               Bản sao ({physicalCopies.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("reviews")}
-              className={`flex-1 py-2 px-3 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer text-center ${
-                activeTab === "reviews"
-                  ? "bg-white text-[#00666B] shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Đánh giá ({studentReviews.length})
             </button>
           </div>
 
@@ -1077,42 +1053,6 @@ export default function BookDetailPage({
               );
             })()}
 
-          {/* TAB 4: ĐÁNH GIÁ CỦA SINH VIÊN */}
-          {activeTab === "reviews" && (
-            <div className="space-y-2.5 text-xs">
-              {studentReviews.map((rev) => (
-                <div
-                  key={rev.id}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <strong className="block font-bold text-slate-900">
-                        {rev.studentName}
-                      </strong>
-                      <span className="text-[10px] text-slate-400">
-                        {rev.studentClass}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-0.5 text-amber-400">
-                      {[...Array(rev.rating)].map((_, i) => (
-                        <Star
-                          key={i}
-                          className="w-3 h-3 fill-amber-400 text-amber-400"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <p className="text-slate-700 text-xs leading-relaxed font-normal">
-                    {rev.content}
-                  </p>
-                  <span className="text-[10px] text-slate-400 block pt-1">
-                    {rev.date}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
         </section>
 
         {/* 5. SÁCH CÙNG CHUYÊN NGÀNH ĐỀ XUẤT (Related Books) */}
@@ -1133,7 +1073,7 @@ export default function BookDetailPage({
                 );
                 return (
                   <div key={relBook.id} className="relative h-full">
-                    <BookCard
+                    <MobileBookCard
                       book={relBook}
                       onAddToCart={handleSafeRelatedAddToCart}
                       onViewDetail={(item) =>
@@ -1143,17 +1083,6 @@ export default function BookDetailPage({
                       isAlreadyBorrowed={isRelBorrowed}
                       viewMode="grid"
                     />
-                    {isSelected && !isRelBorrowed && onRemoveFromCart && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveFromCart(relBook)}
-                        className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-600/95 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm cursor-pointer"
-                        aria-label={`Hủy chọn ${relBook.title}`}
-                      >
-                        <X className="w-3 h-3" />
-                        <span>Hủy chọn</span>
-                      </button>
-                    )}
                   </div>
                 );
               })}

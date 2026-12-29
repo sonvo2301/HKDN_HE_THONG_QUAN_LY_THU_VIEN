@@ -17,7 +17,7 @@ import java.util.List;
 
 /**
  * Repository thao tác dữ liệu bảng 'borrow_details'
- * Quản lý từng cuốn sách đang mượn, gia hạn trực tuyến (+14 ngày, tối đa 1 lần) và quét quá hạn
+ * Quản lý từng cuốn sách đang mượn, gia hạn trực tuyến (+45 ngày, tối đa 1 lần) và quét quá hạn
  */
 @Repository
 public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long> {
@@ -155,6 +155,22 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
            "GROUP BY bd.book.category " +
            "ORDER BY COUNT(bd.id) DESC")
     List<Object[]> findTopCategoriesByUser(@Param("userId") Long userId);
+
+    /**
+     * Đếm số bản ghi đặt mượn chưa gắn mã bản sao (đang ở NEW / PROCESSING / READY_FOR_PICKUP) nhóm theo cơ sở
+     */
+    @Query("SELECT UPPER(COALESCE(bd.borrowOrder.pickupCampus, 'CS1')), COUNT(bd) " +
+           "FROM BorrowDetail bd " +
+           "WHERE bd.book.id = :bookId " +
+           "AND bd.bookCopy IS NULL " +
+           "AND bd.status IN :detailStatuses " +
+           "AND bd.borrowOrder.status IN :pendingOrderStatuses " +
+           "GROUP BY UPPER(COALESCE(bd.borrowOrder.pickupCampus, 'CS1'))")
+    List<Object[]> countPendingUnboundByBookGroupedByCampus(
+            @Param("bookId") Long bookId,
+            @Param("detailStatuses") Collection<BorrowDetailStatus> detailStatuses,
+            @Param("pendingOrderStatuses") Collection<BorrowOrderStatus> pendingOrderStatuses
+    );
 
     /**
      * Đếm tổng lượt mượn theo từng đầu sách trên toàn hệ thống

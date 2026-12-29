@@ -12,6 +12,8 @@ const StudentLayout = ({
   onOpenCart,
   searchQuery,
   setSearchQuery,
+  totalTitles,
+  onFilterCatalog,
 }) => {
   const navigate = useNavigate();
   return (
@@ -36,7 +38,12 @@ const StudentLayout = ({
       </main>
 
       {/* Footer Hoàn chỉnh Thư viện UTH */}
-      <FooterPC setActiveTab={setActiveTab} onOpenCart={onOpenCart} />
+      <FooterPC
+        setActiveTab={setActiveTab}
+        onOpenCart={onOpenCart}
+        totalTitles={totalTitles}
+        onFilterCatalog={onFilterCatalog}
+      />
 
       {/* Trợ lý ảo Chatbot AI (Giai đoạn 2 - Gemini AI) */}
       <ChatBotWidget

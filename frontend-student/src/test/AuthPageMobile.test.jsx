@@ -15,9 +15,10 @@ vi.mock('../services/authApi', () => ({
 describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
   });
 
-  it('renders login form, fills demo account, and submits credentials', async () => {
+  it('renders blank login fields and submits only the credentials entered by the student', async () => {
     authApi.login.mockResolvedValueOnce({
       success: true,
       user: { fullName: 'Võ Hoàng Phúc', studentId: 'sv2026', email: 'sv2026@ut.edu.vn' },
@@ -32,14 +33,22 @@ describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
     );
 
     expect(screen.getByText('Chào mừng bạn trở lại!')).toBeInTheDocument();
+    expect(screen.queryByText(/Cổng sinh viên/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cổng Thư viện Sinh viên/i)).not.toBeInTheDocument();
     expect(screen.getByText('2.000+')).toBeInTheDocument();
     expect(screen.getByLabelText(/Mã số sinh viên hoặc email/i)).toHaveAttribute(
       'autoCapitalize',
       'none'
     );
 
-    const demoBtn = screen.getByRole('button', { name: /Võ Hoàng Phúc/i });
-    fireEvent.click(demoBtn);
+    const idInput = screen.getByLabelText(/Mã số sinh viên hoặc email/i);
+    const passwordInput = screen.getByPlaceholderText('Nhập mật khẩu tài khoản');
+    expect(idInput).toHaveValue('');
+    expect(passwordInput).toHaveValue('');
+    expect(screen.queryByText(/Điền nhanh tài khoản mẫu UTH/i)).not.toBeInTheDocument();
+
+    fireEvent.change(idInput, { target: { value: 'sv2026' } });
+    fireEvent.change(passwordInput, { target: { value: 'Matkhau@123' } });
 
     const submitBtn = screen.getByRole('button', { name: /Đăng nhập thư viện/i });
     fireEvent.click(submitBtn);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LoanHistoryTableViewPC from '../components/responsive/LoanHistoryTableViewPC';
 import borrowApi from '../services/borrowApi';
@@ -47,29 +47,19 @@ describe('LoanHistoryTableViewPC Component (TV3 Desktop Web)', () => {
     expect(screen.getByText('100%')).toBeInTheDocument();
     expect(screen.queryByText(/Infinity/i)).not.toBeInTheDocument();
     expect(screen.getByText(/25\.000 đ/)).toBeInTheDocument();
-    expect(screen.getByText('Cần nộp phạt (BR01)')).toBeInTheDocument();
+    expect(screen.getByText('Cần nộp phạt')).toBeInTheDocument();
   });
 
-  it('mở modal Biên nhận điện tử và gọi onBorrowAgain khi bấm Mượn lại', async () => {
+  it('không hiển thị hồ sơ mẫu khi API trả danh sách rỗng', async () => {
     borrowApi.getMyOrders.mockResolvedValueOnce([]);
     borrowApi.getMyFines.mockResolvedValueOnce([]);
-    const onBorrowAgain = vi.fn();
-
-    render(<LoanHistoryTableViewPC onBorrowAgain={onBorrowAgain} />);
+    render(<LoanHistoryTableViewPC onBorrowAgain={vi.fn()} />);
 
     await waitFor(() => {
       expect(borrowApi.getMyOrders).toHaveBeenCalled();
     });
 
-    const receiptBtns = screen.getAllByRole('button', { name: /Biên lai/i });
-    fireEvent.click(receiptBtns[0]);
-    expect(screen.getByText('Biên Nhận Mượn Trả Tài Liệu')).toBeInTheDocument();
-
-    const closeBtn = screen.getByRole('button', { name: /^Đóng$/i });
-    fireEvent.click(closeBtn);
-
-    const borrowAgainBtns = screen.getAllByRole('button', { name: /Mượn lại/i });
-    fireEvent.click(borrowAgainBtns[0]);
-    expect(onBorrowAgain).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Không tìm thấy hồ sơ mượn trả nào')).toBeInTheDocument();
+    expect(screen.queryByText('Giải tích 1 - Giáo trình Đại học Giao thông Vận tải')).not.toBeInTheDocument();
   });
 });

@@ -21,7 +21,6 @@ import {
   Boxes,
   Laptop,
   MapPin,
-  ShoppingBag,
   Cpu,
   Wrench,
   Anchor,
@@ -30,26 +29,31 @@ import {
   Leaf,
   FlaskConical,
   Scale,
-} from "lucide-react";
-import StudentLayout from "../components/layout/StudentLayout";
-import BookCard from "../components/common/BookCard";
-import BookCardSkeleton from "../components/common/BookCardSkeleton";
-import RecommendationControls from "../components/common/RecommendationControls";
-import CartDrawer from "../components/common/CartDrawer";
-import ReturnQrModal from "../components/common/ReturnQrModal";
-import BookDetailPage from "../components/pages/BookDetailPage";
-import LoansTableViewPC from "../components/responsive/LoansTableViewPC";
-import LoanHistoryTableViewPC from "../components/responsive/LoanHistoryTableViewPC";
-import BookListPage from "./BookListPage";
-import CheckoutSchedulePage from "./CheckoutSchedulePage";
-import bookApi from "../services/bookApi";
-import borrowApi from "../services/borrowApi";
-import { useRecommendations } from "../hooks/useRecommendations";
-import { loadCartItems, saveCartItems } from "../utils/studentSession";
-import mockBooks from "../mockPCBooks.json";
-import campusesData from "../data/campusesData";
-import CampusExplorerSection from "../components/pages/sections/CampusExplorerSection";
-import AcademicServicesSection from "../components/pages/sections/AcademicServicesSection";
+} from 'lucide-react';
+import StudentLayout from '../components/layout/StudentLayout';
+import BookCard from '../components/common/BookCard';
+import BookCardSkeleton from '../components/common/BookCardSkeleton';
+import RecommendationControls from '../components/common/RecommendationControls';
+import CartDrawer from '../components/common/CartDrawer';
+import ReturnQrModal from '../components/common/ReturnQrModal';
+import BookDetailPage from '../components/pages/BookDetailPage';
+import LoansTableViewPC from '../components/responsive/LoansTableViewPC';
+import LoanHistoryTableViewPC from '../components/responsive/LoanHistoryTableViewPC';
+import BookListPage from './BookListPage';
+import CheckoutSchedulePage from './CheckoutSchedulePage';
+import UserProfilePage from './UserProfilePage';
+import bookApi from '../services/bookApi';
+import borrowApi from '../services/borrowApi';
+import { useRecommendations } from '../hooks/useRecommendations';
+import {
+  loadCartItems,
+  saveCartItems,
+  hasValidAuthToken,
+} from "../utils/studentSession";
+import mockBooks from '../mockPCBooks.json';
+import campusesData from '../data/campusesData';
+import CampusExplorerSection from '../components/pages/sections/CampusExplorerSection';
+import AcademicServicesSection from '../components/pages/sections/AcademicServicesSection';
 
 const CARD_THEMES = {
   teal: {
@@ -206,7 +210,9 @@ export default function DesktopApp() {
           ? "history"
           : location.pathname === "/checkout"
             ? "checkout"
-            : "home";
+            : location.pathname === "/profile"
+              ? "profile"
+              : "home";
   const [heroCampus, setHeroCampus] = useState(1); // 1: Cơ sở 1, 2: Cơ sở 2, 3: Cơ sở 3
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
@@ -395,6 +401,10 @@ export default function DesktopApp() {
 
   // Đồng bộ tab và URL khi đổi tab (tự động xóa bộ lọc khi rời trang Kho sách)
   const setActiveTab = (tab) => {
+    if (['loans', 'history', 'checkout', 'profile'].includes(tab) && !hasValidAuthToken()) {
+      navigate('/login', { state: { from: `/${tab}` } });
+      return;
+    }
     setSelectedBookDetail(null);
     if (tab !== "catalog") {
       resetCatalogFilters();
@@ -413,6 +423,8 @@ export default function DesktopApp() {
       navigate("/history");
     } else if (tab === "checkout" && location.pathname !== "/checkout") {
       navigate("/checkout");
+    } else if (tab === "profile" && location.pathname !== "/profile") {
+      navigate("/profile");
     }
   };
 
@@ -450,7 +462,7 @@ export default function DesktopApp() {
 
   // Giỏ mượn sách khởi tạo: Tự động khôi phục từ localStorage dùng chung giữa Mobile & Desktop
   const [cartItems, setCartItems] = useState(() =>
-    loadCartItems([mockBooks[0], mockBooks[1]]),
+    loadCartItems([], mockBooks.slice(0, 2).map((book) => book.id)),
   );
 
   // Tự động loại bỏ khỏi giỏ các cuốn sinh viên đang mượn hoặc đã đặt giữ
@@ -476,6 +488,10 @@ export default function DesktopApp() {
 
   const handleAddToCart = (book) => {
     if (!book) return;
+    if (!hasValidAuthToken()) {
+      navigate('/login', { state: { from: '/checkout' } });
+      return;
+    }
     const bookIdKey = String(book.id ?? book.bookId ?? "");
     if (bookIdKey && borrowedBookIdSet.has(bookIdKey)) {
       showToast(
@@ -607,6 +623,11 @@ export default function DesktopApp() {
       onOpenCart={() => setIsCartOpen(true)}
       searchQuery={searchQuery}
       setSearchQuery={setSearchQuery}
+      totalTitles={catalogStats.totalTitles}
+      onFilterCatalog={(filters) => {
+        resetCatalogFilters(filters);
+        setActiveTab("catalog");
+      }}
     >
       {/* NẾU ĐANG XEM TRANG CHI TIẾT SÁCH (Hiển thị trang riêng biệt theo URL /books/:id, không dùng popup) */}
       {viewingBook ? (
@@ -653,18 +674,18 @@ export default function DesktopApp() {
 
                     <p className="text-xs sm:text-sm text-teal-100/90 leading-relaxed font-normal">
                       Quản lý chi tiết hạn hoàn trả các giáo trình đang giữ, gia
-                      hạn trực tuyến thêm 45 ngày (BR03) và nhận sách tại quầy
+                      hạn trực tuyến thêm 45 ngày và nhận sách tại quầy
                       Pick & Go.
                     </p>
 
                     <div className="flex items-center gap-4 pt-1 text-xs text-teal-200/90 flex-wrap font-medium">
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                        Thời hạn mượn: 45 ngày (BR02)
+                        Thời hạn mượn: 45 ngày
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                        Gia hạn online: 1 lần (+45 ngày) (BR03)
+                        Gia hạn online: 1 lần (+45 ngày)
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
@@ -1116,9 +1137,6 @@ export default function DesktopApp() {
                             <Sparkles className="w-3 h-3 text-amber-300" />
                             <span>Ấn bản tiêu điểm 2024</span>
                           </span>
-                          <span className="text-xs font-bold text-amber-300 bg-black/30 px-2.5 py-1 rounded-md border border-white/10">
-                            ★ {featuredBook.rating || "4.9"}
-                          </span>
                         </div>
 
                         {/* Bìa 3D sách trung tâm */}
@@ -1447,6 +1465,18 @@ export default function DesktopApp() {
               onShowToast={showToast}
             />
           )}
+          {/* 5. MÀN HÌNH TÀI KHOẢN & THẺ BẠN ĐỌC (USER PROFILE) */}
+          {activeTab === "profile" && (
+            <UserProfilePage
+              initialTab={new URLSearchParams(location.search).get("tab") || "card"}
+              onShowToast={showToast}
+              onBack={() => setActiveTab("home")}
+              onAddToCart={handleAddToCart}
+              onViewDetail={handleViewBookDetail}
+              cartItems={cartItems}
+              borrowedBookIds={borrowedBookIds}
+            />
+          )}
         </>
       )}
 
@@ -1473,43 +1503,7 @@ export default function DesktopApp() {
         order={qrModalOrder}
       />
 
-      {/* Floating Cart Quick Access Pill (Desktop) */}
-      {cartItems.length > 0 && !isCartOpen && (
-        <aside
-          aria-label="Xem giỏ mượn nhanh"
-          className="fixed bottom-8 right-8 z-40 hidden lg:block animate-in fade-in slide-in-from-bottom duration-300 select-none"
-        >
-          <button
-            type="button"
-            onClick={() => setIsCartOpen(true)}
-            className="group flex items-center gap-3 bg-gradient-to-r from-[#002b2e] to-[#00474b] hover:from-[#002022] hover:to-[#00383b] text-white p-2.5 pl-4 pr-4 rounded-2xl shadow-2xl border-2 border-teal-400/40 hover:border-amber-400 transition-all hover:scale-105 active:scale-95 cursor-pointer ring-4 ring-black/10"
-          >
-            <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shadow-md group-hover:rotate-6 transition-transform">
-              <ShoppingBag className="w-5 h-5 stroke-[2.5]" />
-            </div>
-            <div className="text-left">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-black text-amber-300 uppercase tracking-widest">
-                  Pick & Go · UTH
-                </span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              </div>
-              <div className="text-xs font-black tracking-tight flex items-center gap-1.5 mt-0.5">
-                <span>Giỏ mượn:</span>
-                <span className="text-amber-300 font-mono text-sm">
-                  {cartItems.length}/20
-                </span>
-                <span>cuốn</span>
-              </div>
-            </div>
-            <div className="ml-1 w-8 h-8 rounded-xl bg-white/10 group-hover:bg-amber-400 group-hover:text-slate-950 flex items-center justify-center transition-colors">
-              <ArrowRight className="w-4 h-4" />
-            </div>
-          </button>
-        </aside>
-      )}
-
-      {/* Toast thông báo Desktop cao cấp — render qua Portal trên tất cả modal */}
+      {/* Toast thông báo Desktop cao cấp — luôn nằm dưới thanh navbar */}
       {toastMessage &&
         createPortal(
           (() => {
@@ -1521,7 +1515,7 @@ export default function DesktopApp() {
               <aside
                 role="status"
                 aria-live="polite"
-                className={`fixed top-5 z-[10050] animate-in fade-in slide-in-from-top-3 duration-200 select-none ${
+                className={`fixed top-20 z-[10050] animate-in fade-in slide-in-from-top-3 duration-200 select-none ${
                   isCartOpen
                     ? "right-0 w-full max-w-xl px-4 sm:px-5"
                     : "right-6 w-[calc(100%-3rem)] max-w-md"

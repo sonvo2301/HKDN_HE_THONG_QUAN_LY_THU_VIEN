@@ -1,7 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import borrowApi from '../../services/borrowApi';
-import { getStoredStudentProfile, clearAuthSession, mapLoanFromApi } from '../../utils/studentSession';
+import authApi from '../../services/authApi';
+import {
+  getStoredStudentProfile,
+  hasValidAuthToken,
+  clearAuthSession,
+  mapLoanFromApi,
+} from '../../utils/studentSession';
 import {
   Search,
   ShoppingBag,
@@ -12,32 +18,13 @@ import {
   BookMarked,
   ChevronDown,
   X,
-  Clock,
   CheckCircle2,
   AlertCircle,
-  FileText,
   History,
-  LogOut
+  LogOut,
+  UserRound,
+  Bookmark
 } from 'lucide-react';
-
-const DEFAULT_NOTIFICATIONS = [
-  {
-    id: 'default-due',
-    type: 'warning',
-    title: 'Sách sắp đến hạn trả hôm nay!',
-    message: 'Cuốn "Lập trình Python" đến hạn trả. Bấm để gia hạn trực tuyến.',
-    time: '10 phút trước',
-    tab: 'loans',
-  },
-  {
-    id: 'default-ready',
-    type: 'info',
-    title: 'Đơn mượn sẵn sàng tại quầy',
-    message: 'Thủ thư đã gom xong tài liệu. Nhận tại quầy tiếp nhận trước 17:30.',
-    time: '1 giờ trước',
-    tab: 'loans',
-  },
-];
 
 const NavbarPC = ({
   activeTab = 'catalog',
@@ -51,14 +38,25 @@ const NavbarPC = ({
   const [showProfile, setShowProfile] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [loanSummary, setLoanSummary] = useState({
-    activeCount: 4,
-    nearestDue: '29/10',
-    totalFine: 30000,
-    notifications: DEFAULT_NOTIFICATIONS,
+    activeCount: 0,
+    nearestDue: 'Không có',
+    totalFine: 0,
+    notifications: [],
     isUnavailable: false,
   });
   const navigate = useNavigate();
-  const studentProfile = getStoredStudentProfile();
+  const [studentProfile, setStudentProfile] = useState(() => getStoredStudentProfile());
+
+  // Đồng bộ hồ sơ sinh viên từ localStorage & API khi đăng nhập / cập nhật hồ sơ
+  useEffect(() => {
+    const syncProfile = () => setStudentProfile(getStoredStudentProfile());
+    syncProfile();
+    if (hasValidAuthToken()) {
+      authApi.getMe().then(syncProfile).catch(() => {});
+    }
+    window.addEventListener('uth-auth-changed', syncProfile);
+    return () => window.removeEventListener('uth-auth-changed', syncProfile);
+  }, []);
 
   const notifRef = useRef(null);
   const profileRef = useRef(null);
@@ -129,7 +127,7 @@ const NavbarPC = ({
               id: 'unpaid-fines',
               type: 'warning',
               title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${unpaidFinesTotal.toLocaleString('vi-VN')} đ)`,
-              message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách mới (BR01).',
+              message: 'Vui lòng thanh toán tại quầy để mở khóa quyền mượn sách mới.',
               time: 'Cần xử lý',
               tab: 'history',
             });
@@ -472,6 +470,10 @@ const NavbarPC = ({
             <button
               type="button"
               onClick={() => {
+                if (!hasValidAuthToken()) {
+                  navigate('/login');
+                  return;
+                }
                 setShowProfile(!showProfile);
                 setShowNotifications(false);
               }}
@@ -500,7 +502,7 @@ const NavbarPC = ({
 
             {/* Dropdown Profile - Nâng cấp cỡ chữ lớn, rõ nét và dễ đọc */}
             {showProfile && (
-              <div className="absolute right-0 mt-2.5 w-84 sm:w-88 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200/90 z-50 animate-in fade-in duration-150 overflow-hidden divide-y divide-slate-100">
+              <div className="absolute right-0 mt-2.5 w-[340px] sm:w-[372px] max-w-[calc(100vw-1rem)] bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200/90 z-50 animate-in fade-in duration-150 overflow-hidden divide-y divide-slate-100">
                 {/* Header người dùng */}
                 <div className="p-4 bg-gradient-to-br from-slate-50 to-teal-50/50">
                   <div className="flex items-center gap-3">
@@ -530,18 +532,18 @@ const NavbarPC = ({
 
                   {/* Chỉ số nhanh thư viện */}
                   <div className="mt-3.5 grid grid-cols-3 gap-2 pt-3 border-t border-slate-200/70 text-center">
-                    <div className="bg-white rounded-xl py-2 px-1 sm:px-2 border border-slate-100 shadow-2xs">
-                      <span className="block text-[11px] sm:text-xs text-slate-500 font-medium whitespace-nowrap">Đang mượn</span>
-                      <strong className="block text-sm font-bold text-slate-900 mt-0.5 tabular-nums">{loanSummary.activeCount} cuốn</strong>
+                    <div className="bg-white rounded-xl py-2.5 px-2 border border-slate-100 shadow-2xs min-w-0">
+                      <span className="block text-[11px] text-slate-500 font-medium leading-tight">Đang mượn</span>
+                      <strong className="block text-sm font-bold text-slate-900 mt-1 tabular-nums">{loanSummary.activeCount} cuốn</strong>
                     </div>
-                    <div className="bg-white rounded-xl py-2 px-1 sm:px-2 border border-slate-100 shadow-2xs">
-                      <span className="block text-[11px] sm:text-xs text-slate-500 font-medium whitespace-nowrap">Hạn gần nhất</span>
-                      <strong className="block text-sm font-bold text-amber-700 mt-0.5 tabular-nums">{loanSummary.nearestDue}</strong>
+                    <div className="bg-white rounded-xl py-2.5 px-2 border border-slate-100 shadow-2xs min-w-0">
+                      <span className="block text-[11px] text-slate-500 font-medium leading-tight">Hạn gần nhất</span>
+                      <strong className="block text-sm font-bold text-amber-700 mt-1 tabular-nums">{loanSummary.nearestDue}</strong>
                     </div>
-                    <div className="bg-white rounded-xl py-2 px-1 sm:px-2 border border-slate-100 shadow-2xs">
-                      <span className="block text-[11px] sm:text-xs text-slate-500 font-medium whitespace-nowrap">Phí phạt</span>
+                    <div className="bg-white rounded-xl py-2.5 px-2 border border-slate-100 shadow-2xs min-w-0">
+                      <span className="block text-[11px] text-slate-500 font-medium leading-tight">Phí phạt</span>
                       <strong
-                        className={`block text-sm font-bold mt-0.5 tabular-nums ${
+                        className={`block text-sm font-bold mt-1 tabular-nums ${
                           loanSummary.totalFine > 0 ? 'text-rose-700' : 'text-emerald-700'
                         }`}
                       >
@@ -559,19 +561,20 @@ const NavbarPC = ({
                     type="button"
                     onClick={() => {
                       setShowProfile(false);
-                      if (setActiveTab) setActiveTab('loans');
+                      if (setActiveTab) setActiveTab('profile');
+                      else navigate('/profile');
                     }}
                     className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors text-left cursor-pointer group"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#00666B] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <Clock className="w-4 h-4" />
+                    <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <UserRound className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <strong className="block text-sm font-bold text-slate-800 group-hover:text-[#00666B] leading-snug">
-                        Sách đang mượn & Gia hạn
+                        Tài khoản &amp; Thẻ bạn đọc
                       </strong>
                       <span className="block text-xs text-slate-500 mt-0.5">
-                        Quản lý {loanSummary.activeCount} tài liệu và gia hạn trực tuyến
+                        Đổi thông tin, mật khẩu và mã QR sinh viên
                       </span>
                     </div>
                   </button>
@@ -580,19 +583,19 @@ const NavbarPC = ({
                     type="button"
                     onClick={() => {
                       setShowProfile(false);
-                      if (setActiveTab) setActiveTab('history');
+                      navigate('/profile?tab=bookmarks');
                     }}
                     className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors text-left cursor-pointer group"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <FileText className="w-4 h-4" />
+                    <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Bookmark className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <strong className="block text-sm font-bold text-slate-800 group-hover:text-[#00666B] leading-snug">
-                        Lịch sử mượn trả & Phí phạt
+                        Sách quan tâm đã lưu
                       </strong>
                       <span className="block text-xs text-slate-500 mt-0.5">
-                        Xem chi tiết các lượt mượn đã hoàn tất
+                        Xem lại các giáo trình bạn đã đánh dấu
                       </span>
                     </div>
                   </button>

@@ -77,7 +77,7 @@ public class BorrowController {
     }
 
     /**
-     * Gia hạn sách trực tuyến (+7 ngày, tối đa 2 lần khi sách chưa quá hạn)
+     * Gia hạn sách trực tuyến (+45 ngày, tối đa 1 lần khi sách chưa quá hạn)
      */
     @PostMapping("/{borrowDetailId}/renew")
     public ResponseEntity<ApiResponse<Map<String, Object>>> renewBorrowedBook(
@@ -85,7 +85,7 @@ public class BorrowController {
             @AuthenticationPrincipal User currentUser
     ) {
         Map<String, Object> responseData = borrowService.renewBorrowedBook(borrowDetailId, currentUser);
-        return ResponseEntity.ok(ApiResponse.success("Gia hạn sách trực tuyến thành công (+7 ngày)", responseData));
+        return ResponseEntity.ok(ApiResponse.success("Gia hạn sách trực tuyến thành công (+45 ngày)", responseData));
     }
 
     /**

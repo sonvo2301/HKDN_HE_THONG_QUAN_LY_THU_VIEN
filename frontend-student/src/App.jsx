@@ -1,7 +1,8 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import useMediaQuery from './hooks/useMediaQuery';
+import { hasValidAuthToken } from './utils/studentSession';
 
 // Code-splitting các phân hệ Mobile (TV2), Desktop (TV3) và Auth
 const MobileApp = lazy(() => import('./pages/MobileApp'));
@@ -27,10 +28,18 @@ function PageLoadingFallback() {
 }
 
 function MainAppSwitcher() {
+  const location = useLocation();
   // Tối ưu hóa Session 20: Dùng useMediaQuery để Conditional Rendering thực sự,
   // chỉ mount DesktopApp (TV3) khi >= 768px và MobileApp (TV2) khi < 768px.
   // Tránh duplicate API calls, duplicate timers và tiết kiệm 50% DOM node.
   const isDesktop = useMediaQuery('(min-width: 768px)');
+  const requiresStudentAccount = ['/loans', '/history', '/checkout', '/profile'].includes(
+    location.pathname
+  );
+
+  if (requiresStudentAccount && !hasValidAuthToken()) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
 
   if (!isDesktop) {
     return <MobileApp />;
@@ -44,6 +53,7 @@ function MainAppSwitcher() {
       <Route path="/loans" element={<DesktopApp />} />
       <Route path="/history" element={<DesktopApp />} />
       <Route path="/checkout" element={<DesktopApp />} />
+      <Route path="/profile" element={<DesktopApp />} />
       <Route path="/home" element={<Navigate to="/" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

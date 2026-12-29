@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Award,
   BookOpen,
   Bookmark,
+  Bot,
   Plus,
   X,
   ShoppingBag,
@@ -14,8 +18,11 @@ import {
   Headphones,
   QrCode,
   RefreshCw,
+  RotateCcw,
+  Send,
   ChevronRight,
   HelpCircle,
+  KeyRound,
   Bell,
   LogOut,
   Check,
@@ -23,6 +30,9 @@ import {
   Copy,
   Loader2,
   Share2,
+  ThumbsDown,
+  ThumbsUp,
+  UserRound,
   WifiOff,
 } from "lucide-react";
 import BookDetailPageMobile from "./BookDetailPageMobile";
@@ -33,8 +43,8 @@ import LoanHistoryPage from "./LoanHistoryPage";
 import CartDrawerMobile from "../components/responsive/CartDrawerMobile";
 import BottomNavMobile from "../components/layout/BottomNavMobile";
 import ReturnQrModal from "../components/common/ReturnQrModal";
-import ChatBotWidget from "../components/common/ChatBotWidget";
 import CheckoutSchedulePage from "./CheckoutSchedulePage";
+import UserProfilePage from "./UserProfilePage";
 import authApi from "../services/authApi";
 import bookApi from "../services/bookApi";
 import {
@@ -43,6 +53,11 @@ import {
   MAX_BOOKS_PER_STUDENT,
 } from "../services/borrowApi";
 import paymentApi from "../services/paymentApi";
+import {
+  sendMessageToAI,
+  submitChatFeedback,
+} from "../services/aiChatService";
+import { QUICK_SUGGESTIONS, BOT_NAME } from "../data/chatbotKnowledge";
 import { normalizeCampusCode, getCampusInfo } from "../utils/campusStock";
 import {
   loadCartItems,
@@ -51,8 +66,517 @@ import {
   hasValidAuthToken,
   clearAuthSession,
   mapLoanFromApi,
+  loadBookmarkedIds,
+  saveBookmarkedIds,
 } from "../utils/studentSession";
 import mockBooks from "../mockPCBooks.json";
+
+const MOBILE_AI_SOURCE_LABELS = {
+  ai: "Trợ lý AI",
+  instant: "Hướng dẫn nhanh",
+  personal: "Tài khoản của bạn",
+  fallback: "Trả lời ngoại tuyến",
+  guardrail: "Phạm vi hỗ trợ",
+};
+
+function createMobileAiRequestId() {
+  return (
+    globalThis.crypto?.randomUUID?.() ||
+    `local-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
+}
+
+function createMobileAiWelcomeMessage() {
+  return {
+    id: "welcome",
+    role: "model",
+    text: `Chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nHỏi mình nhanh về tìm sách, giờ mở cửa, mượn trả, gia hạn hoặc tiền phạt nhé.`,
+    timestamp: new Date(),
+  };
+}
+
+function formatMobileAiBookShelf(book) {
+  const shelf = book?.shelfLocation || book?.location || "A1";
+  return String(shelf).toLowerCase().includes("kệ") ? shelf : `Kệ ${shelf}`;
+}
+
+function getMobileAiNavShortcuts(text = "") {
+  const shortcuts = [];
+  if (text.includes("/books")) {
+    shortcuts.push({ tab: "catalog", label: "Kho sách & Giáo trình" });
+  }
+  if (text.includes("/loans")) {
+    shortcuts.push({ tab: "loans", label: "Sách đang mượn" });
+  }
+  if (text.includes("/history")) {
+    shortcuts.push({ tab: "history", label: "Lịch sử mượn trả" });
+  }
+  if (text.includes("/checkout")) {
+    shortcuts.push({ tab: "checkout", label: "Đặt lịch Pick & Go" });
+  }
+  return shortcuts.slice(0, 2);
+}
+
+function MobileAiFullscreenView({
+  isOpen,
+  onClose,
+  messages,
+  setMessages,
+  onNavigateToBook,
+  onNavigateToTab,
+}) {
+  const [inputMessage, setInputMessage] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const messagesContainerRef = useRef(null);
+  const inputRef = useRef(null);
+  const chatGenerationRef = useRef(0);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const prevOverflow =
+      typeof document !== "undefined" ? document.body.style.overflow : "";
+    if (typeof document !== "undefined") {
+      document.body.style.overflow = "hidden";
+    }
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      if (typeof document !== "undefined") {
+        document.body.style.overflow = prevOverflow;
+      }
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const focusTimer = setTimeout(() => {
+      inputRef.current?.focus?.({ preventScroll: true });
+    }, 120);
+    return () => clearTimeout(focusTimer);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const container = messagesContainerRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [isOpen, messages.length, isLoading]);
+
+  const handleSendMessage = async (textToSend) => {
+    const text = (textToSend ?? inputMessage).trim();
+    if (!text || isLoading) return;
+
+    const requestGen = chatGenerationRef.current;
+    const userMsg = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      text,
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => [...prev, userMsg]);
+    setInputMessage("");
+    setIsLoading(true);
+
+    try {
+      const conversationHistory = messages
+        .map((m) => ({
+          role: m.role,
+          text: m.text,
+          isPrivate: m.isPrivate,
+        }))
+        .filter((message) => !message.isPrivate);
+
+      const response = await sendMessageToAI(conversationHistory, text);
+      if (chatGenerationRef.current !== requestGen) return;
+      if (response?.isPrivate) {
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === userMsg.id
+              ? { ...message, isPrivate: true }
+              : message,
+          ),
+        );
+      }
+
+      const aiMsg = {
+        id: `ai-${Date.now()}`,
+        requestId: response?.requestId || createMobileAiRequestId(),
+        role: "model",
+        text: response?.text || "",
+        matchedBooks: response?.matchedBooks,
+        isFallback: response?.isFallback,
+        isPrivate: response?.isPrivate,
+        source: response?.source,
+        generatedAt: response?.generatedAt,
+        timestamp: new Date(),
+      };
+      setMessages((prev) => [...prev, aiMsg]);
+    } catch {
+      if (chatGenerationRef.current !== requestGen) return;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `error-${Date.now()}`,
+          requestId: createMobileAiRequestId(),
+          role: "model",
+          text: "Xin lỗi bạn, có sự cố tạm thời khi xử lý tin nhắn. Bạn thử lại giúp mình nhé! 🙏",
+          source: "fallback",
+          timestamp: new Date(),
+        },
+      ]);
+    } finally {
+      if (chatGenerationRef.current === requestGen) {
+        setIsLoading(false);
+      }
+    }
+  };
+
+  const handleResetChat = () => {
+    chatGenerationRef.current += 1;
+    setIsLoading(false);
+    setMessages([createMobileAiWelcomeMessage()]);
+  };
+
+  const handleMessageFeedback = async (message, helpful) => {
+    if (
+      !message.requestId ||
+      ["sending", "sent"].includes(message.feedbackStatus)
+    ) {
+      return;
+    }
+    setMessages((current) =>
+      current.map((item) =>
+        item.id === message.id ? { ...item, feedbackStatus: "sending" } : item,
+      ),
+    );
+    try {
+      await submitChatFeedback({
+        requestId: message.requestId,
+        helpful,
+        source: message.source || "fallback",
+      });
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id
+            ? { ...item, feedbackStatus: "sent", helpful }
+            : item,
+        ),
+      );
+    } catch {
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id ? { ...item, feedbackStatus: "error" } : item,
+        ),
+      );
+    }
+  };
+
+  const renderFormattedText = (text) => {
+    if (!text) return null;
+    return text.split("\n").map((line, idx) => {
+      const trimmed = line.trim();
+      const isBullet = trimmed.startsWith("- ") || trimmed.startsWith("* ");
+      const displayLine = isBullet ? trimmed.slice(2) : line;
+      const parts = displayLine.split(/(\*\*.*?\*\*|`.*?`)/g);
+      return (
+        <span
+          key={idx}
+          className={`block leading-relaxed ${
+            isBullet
+              ? 'pl-3 relative before:content-["•"] before:absolute before:left-0 before:text-[#00666B] before:font-bold'
+              : ""
+          } ${trimmed === "" ? "h-2" : "min-h-[1.25rem]"}`}
+        >
+          {parts.map((part, pIdx) => {
+            if (part.startsWith("**") && part.endsWith("**")) {
+              return (
+                <strong key={pIdx} className="font-bold text-teal-950">
+                  {part.slice(2, -2)}
+                </strong>
+              );
+            }
+            if (part.startsWith("`") && part.endsWith("`")) {
+              return (
+                <code
+                  key={pIdx}
+                  className="bg-teal-100/70 text-[#00666B] px-1 py-0.5 rounded text-[11px] font-mono font-semibold"
+                >
+                  {part.slice(1, -1)}
+                </code>
+              );
+            }
+            return part;
+          })}
+        </span>
+      );
+    });
+  };
+
+  if (!isOpen) return null;
+
+  const overlayNode = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Trợ lý ảo AI Thư viện UTH"
+      className="fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-white flex flex-col font-sans print:hidden"
+    >
+      {/* Header toàn màn hình */}
+      <div className="bg-gradient-to-r from-[#00666B] via-[#007379] to-[#005155] px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] text-white flex items-center justify-between gap-2 shadow-md shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="relative shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-sm flex items-center justify-center border border-white/20 shadow-inner">
+              <Bot className="w-6 h-6 text-white" />
+            </div>
+            <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#00666B]" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-bold text-sm text-white truncate">
+                {BOT_NAME}
+              </h2>
+              <span className="px-1.5 py-0.5 bg-amber-400 text-slate-950 text-[9px] font-black rounded-md border border-white/30 uppercase shrink-0">
+                AI
+              </span>
+            </div>
+            <p className="text-[11px] text-teal-200/90 flex items-center gap-1 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <span className="truncate">
+                Sẵn sàng giải đáp &amp; tư vấn giáo trình
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleResetChat}
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/90 hover:text-white transition-colors cursor-pointer"
+            title="Bắt đầu lại cuộc trò chuyện"
+            aria-label="Bắt đầu lại cuộc trò chuyện"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer"
+            title="Đóng Trợ lý AI"
+            aria-label="Đóng Trợ lý AI"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Vùng hiển thị tin nhắn */}
+      <div
+        ref={messagesContainerRef}
+        className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-b from-teal-50/30 via-slate-50/50 to-white text-xs select-text"
+      >
+        {messages.map((msg) => {
+          const isUser = msg.role === "user";
+          return (
+            <div
+              key={msg.id}
+              className={`flex flex-col ${isUser ? "items-end" : "items-start"} space-y-1.5`}
+            >
+              <div
+                className={`max-w-[88%] rounded-2xl p-3.5 shadow-sm ${
+                  isUser
+                    ? "bg-[#00666B] text-white rounded-br-sm font-medium"
+                    : "bg-white border border-teal-100/80 text-slate-800 rounded-bl-sm"
+                }`}
+              >
+                {isUser ? msg.text : renderFormattedText(msg.text)}
+
+                {!isUser &&
+                  Array.isArray(msg.matchedBooks) &&
+                  msg.matchedBooks.length > 0 && (
+                    <div className="mt-3 pt-2.5 border-t border-teal-100 space-y-1.5">
+                      <p className="text-[10px] font-bold text-teal-800 uppercase tracking-wider flex items-center gap-1">
+                        <BookOpen className="w-3 h-3 text-[#00666B]" /> Sách gợi
+                        ý trong thư viện:
+                      </p>
+                      {msg.matchedBooks.map((book) => (
+                        <button
+                          key={book.id}
+                          type="button"
+                          onClick={() => {
+                            onClose?.();
+                            onNavigateToBook?.(book.id);
+                          }}
+                          className="w-full text-left bg-teal-50/70 hover:bg-teal-100/70 border border-teal-200/80 rounded-xl p-2 flex items-center justify-between transition-colors cursor-pointer group"
+                        >
+                          <div className="min-w-0 pr-2">
+                            <h4 className="font-bold text-slate-900 truncate text-[11px] group-hover:text-[#00666B]">
+                              {book.title}
+                            </h4>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              {formatMobileAiBookShelf(book)} • Còn{" "}
+                              {book.availableQuantity ?? 0} cuốn
+                              {book.documentType
+                                ? ` • ${book.documentType}`
+                                : ""}
+                            </p>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#00666B] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                {!isUser &&
+                  onNavigateToTab &&
+                  getMobileAiNavShortcuts(msg.text).length > 0 && (
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap gap-1.5">
+                      {getMobileAiNavShortcuts(msg.text).map((shortcut) => (
+                        <button
+                          key={shortcut.tab}
+                          type="button"
+                          onClick={() => {
+                            onClose?.();
+                            onNavigateToTab(shortcut.tab);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666B] text-[10px] font-bold border border-teal-200/80 transition-colors cursor-pointer"
+                        >
+                          <span>{shortcut.label}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                {!isUser && msg.id !== "welcome" && (
+                  <div className="mt-2.5 pt-2 border-t border-slate-100">
+                    <p className="text-[9px] text-slate-500">
+                      Nguồn:{" "}
+                      {MOBILE_AI_SOURCE_LABELS[msg.source] ||
+                        "Trợ lý thư viện"}
+                      {msg.source === "ai" && msg.generatedAt
+                        ? ` · ${new Date(msg.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                        : ""}
+                    </p>
+                    {msg.feedbackStatus === "sent" ? (
+                      <p
+                        className="mt-1 text-[10px] text-emerald-700"
+                        role="status"
+                      >
+                        Cảm ơn bạn đã góp ý!
+                      </p>
+                    ) : (
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="text-[10px] text-slate-500">
+                          Hữu ích không?
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Phản hồi hữu ích"
+                          title="Câu trả lời hữu ích"
+                          disabled={msg.feedbackStatus === "sending"}
+                          onClick={() => handleMessageFeedback(msg, true)}
+                          className="p-1 text-slate-500 hover:text-emerald-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          <ThumbsUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Phản hồi chưa hữu ích"
+                          title="Câu trả lời chưa hữu ích"
+                          disabled={msg.feedbackStatus === "sending"}
+                          onClick={() => handleMessageFeedback(msg, false)}
+                          className="p-1 text-slate-500 hover:text-rose-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          <ThumbsDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                    {msg.feedbackStatus === "error" && (
+                      <p className="text-[10px] text-rose-700" role="alert">
+                        Chưa gửi được phản hồi. Bạn có thể thử lại.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+              <span className="text-[9px] text-slate-400 px-1">
+                {new Date(msg.timestamp).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            </div>
+          );
+        })}
+
+        {isLoading && (
+          <div className="flex items-center gap-2 text-slate-500 bg-white border border-teal-100 rounded-2xl px-4 py-2.5 w-fit shadow-sm">
+            <Loader2 className="w-4 h-4 text-[#00666B] animate-spin" />
+            <span className="text-[11px] font-medium text-slate-600">
+              Đang trả lời...
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Gợi ý nhanh */}
+      <div className="px-3 py-2 bg-slate-50/90 border-t border-slate-100 overflow-x-auto flex gap-1.5 no-scrollbar shrink-0">
+        {QUICK_SUGGESTIONS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => handleSendMessage(item.label.replace(/^.*? /, ""))}
+            disabled={isLoading}
+            className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-teal-50 border border-teal-200/80 text-[11px] font-semibold text-slate-700 hover:text-[#00666B] shrink-0 transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Ô nhập tin nhắn */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSendMessage();
+        }}
+        className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white border-t border-teal-100 flex items-center gap-2 select-text shrink-0"
+      >
+        <input
+          ref={inputRef}
+          type="text"
+          value={inputMessage}
+          onChange={(e) => setInputMessage(e.target.value)}
+          placeholder="Hỏi về sách, quy định, 3 cơ sở UTH..."
+          disabled={isLoading}
+          className="flex-1 bg-slate-100/80 focus:bg-white border border-transparent focus:border-[#00666B] rounded-xl px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-all placeholder:text-slate-400"
+        />
+        <button
+          type="submit"
+          disabled={!inputMessage.trim() || isLoading}
+          className="w-10 h-10 rounded-xl bg-[#00666B] hover:bg-[#004f53] disabled:bg-slate-200 text-white disabled:text-slate-400 flex items-center justify-center transition-all shadow-sm cursor-pointer disabled:cursor-not-allowed shrink-0"
+          title="Gửi câu hỏi"
+          aria-label="Gửi câu hỏi"
+        >
+          <Send className="w-4 h-4" />
+        </button>
+      </form>
+    </div>
+  );
+
+  if (typeof document !== "undefined") {
+    return createPortal(overlayNode, document.body);
+  }
+  return overlayNode;
+}
 
 function formatIsoDateVi(dateStr) {
   if (!dateStr) return "";
@@ -84,35 +608,8 @@ function extractBookIdFromPath(pathname = "") {
   }
 }
 
-const DEFAULT_MOBILE_NOTIFICATIONS = [
-  {
-    id: "default-due",
-    type: "warning",
-    title: "Sách sắp đến hạn trả hôm nay!",
-    message: 'Cuốn "Lập trình Python" đến hạn trả. Bấm để gia hạn trực tuyến.',
-    time: "10 phút trước",
-    tab: "loans",
-  },
-  {
-    id: "default-ready",
-    type: "info",
-    title: "Đơn mượn sẵn sàng tại quầy",
-    message:
-      "Thủ thư đã gom xong tài liệu. Nhận tại quầy tiếp nhận trước 17:30.",
-    time: "1 giờ trước",
-    tab: "loans",
-  },
-];
-
-const BOOKMARKS_KEY = "uth_mobile_bookmarks";
 const RECENTLY_VIEWED_KEY = "uth_mobile_recently_viewed";
 const EMAIL_REMINDER_KEY = "uth_mobile_email_reminder";
-const PREFERRED_CAMPUS_KEY = "uth_mobile_preferred_campus";
-const CAMPUS_OPTIONS = [
-  { id: "CS1", label: "Cơ sở 1" },
-  { id: "CS2", label: "Cơ sở 2" },
-  { id: "CS3", label: "Cơ sở 3" },
-];
 
 function readEmailReminderEnabled() {
   try {
@@ -120,25 +617,6 @@ function readEmailReminderEnabled() {
     return raw === null ? true : raw === "true";
   } catch {
     return true;
-  }
-}
-
-function readPreferredCampus() {
-  try {
-    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
-    return ["CS1", "CS2", "CS3"].includes(raw) ? raw : "CS1";
-  } catch {
-    return "CS1";
-  }
-}
-
-function readMobileBookmarks() {
-  try {
-    const raw = localStorage.getItem(BOOKMARKS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
   }
 }
 
@@ -166,7 +644,6 @@ export default function MobileApp({ onLogout } = {}) {
   const [studentProfile, setStudentProfile] = useState(() =>
     getStoredStudentProfile(),
   );
-  const [showStudentQr, setShowStudentQr] = useState(false);
   const [studentQrData, setStudentQrData] = useState(null);
   const [studentQrLoading, setStudentQrLoading] = useState(false);
   const [studentQrError, setStudentQrError] = useState("");
@@ -178,27 +655,24 @@ export default function MobileApp({ onLogout } = {}) {
   const routeBookId = extractBookIdFromPath(location.pathname);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [isAiOpen, setIsAiOpen] = useState(false);
+  const [aiMessages, setAiMessages] = useState(() => [
+    createMobileAiWelcomeMessage(),
+  ]);
   const [isCatalogFilterOpen, setIsCatalogFilterOpen] = useState(false);
   const [isSubModalOpen, setIsSubModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [emailReminderEnabled, setEmailReminderEnabled] = useState(() =>
     readEmailReminderEnabled(),
   );
-  const [preferredCampus, setPreferredCampus] = useState(() =>
-    readPreferredCampus(),
-  );
   const [notificationsRead, setNotificationsRead] = useState(false);
-  const [notifications, setNotifications] = useState(
-    DEFAULT_MOBILE_NOTIFICATIONS,
-  );
-  const prevNotifSigRef = useRef(
-    DEFAULT_MOBILE_NOTIFICATIONS.map((n) => n.id).join("|"),
-  );
+  const [notifications, setNotifications] = useState([]);
+  const prevNotifSigRef = useRef("");
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
   const [bookmarkedIds, setBookmarkedIds] = useState(() =>
-    readMobileBookmarks(),
+    loadBookmarkedIds(),
   );
   const [recentlyViewedIds, setRecentlyViewedIds] = useState(() =>
     readRecentlyViewed(),
@@ -237,7 +711,7 @@ export default function MobileApp({ onLogout } = {}) {
   }
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState(() =>
-    loadCartItems(hasValidAuthToken() ? [] : [mockBooks[0], mockBooks[1]]),
+    loadCartItems([], mockBooks.slice(0, 2).map((book) => book.id)),
   );
   const [toastMessage, setToastMessage] = useState("");
   const toastTimerRef = useRef(null);
@@ -250,6 +724,10 @@ export default function MobileApp({ onLogout } = {}) {
   // Đồng bộ URL khi chuyển tab trên Mobile <-> Desktop (xóa bộ lọc khi rời Kho sách)
   const setActiveTab = (tab) => {
     const normalized = tab === "catalog" ? "search" : tab;
+    if (['loans', 'history'].includes(normalized) && !hasValidAuthToken()) {
+      navigate('/login', { state: { from: `/${normalized}` } });
+      return;
+    }
     if (normalized !== "search") {
       resetMobileFilters();
     }
@@ -332,6 +810,7 @@ export default function MobileApp({ onLogout } = {}) {
         "/loans",
         "/history",
         "/checkout",
+        "/profile",
         "/login",
         "/register",
       ].includes(path) || Boolean(extractBookIdFromPath(path));
@@ -423,13 +902,40 @@ export default function MobileApp({ onLogout } = {}) {
       });
   };
 
+  // Tự động nạp mã QR thẻ sinh viên khi mở trang Thông tin tài khoản
+  useEffect(() => {
+    if (!isDrawerOpen || !hasValidAuthToken() || studentQrData?.dataUri) {
+      return undefined;
+    }
+    let cancelled = false;
+    paymentApi
+      .getMyStudentCardQr()
+      .then((res) => {
+        if (cancelled) return;
+        setStudentQrData(res || null);
+        setStudentQrError(
+          res?.dataUri ? "" : "Chưa nhận được ảnh QR từ máy chủ.",
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setStudentQrData(null);
+        setStudentQrError(
+          "Không thể tải mã QR trực tuyến — dùng mã MSSV dự phòng.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDrawerOpen, studentQrData?.dataUri]);
+
   // Nạp thông báo nhắc hạn trả sách động khi đã đăng nhập + lắng nghe sự kiện đồng bộ đơn & tài khoản
   useEffect(() => {
     let cancelled = false;
 
     const loadStudentSummary = () => {
       if (!hasValidAuthToken()) {
-        setNotifications(DEFAULT_MOBILE_NOTIFICATIONS);
+        setNotifications([]);
         setActiveLoansCount(0);
         setOverdueCount(0);
         setUnpaidFinesTotal(0);
@@ -495,7 +1001,7 @@ export default function MobileApp({ onLogout } = {}) {
               type: "warning",
               title: `Có ${unpaidFines.length} khoản phạt chưa nộp (${totalUnpaid.toLocaleString("vi-VN")} đ)`,
               message:
-                "Vui lòng kiểm tra mục Phiếu mượn hoặc thanh toán để mở khóa quyền mượn (BR01).",
+                "Vui lòng kiểm tra mục Phiếu mượn hoặc thanh toán để mở khóa quyền mượn.",
               time: "Cần xử lý",
               tab: "loans",
             });
@@ -559,7 +1065,7 @@ export default function MobileApp({ onLogout } = {}) {
               campus: campusInfo.fullName,
               pickupDate: rawPickupDate
                 ? formatIsoDateVi(rawPickupDate)
-                : "Trong vòng 48h (BR05)",
+                : "Trong vòng 48h",
               books: orderBooks,
               status: order.status,
               qrCodeBase64: order.qrCodeBase64 || null,
@@ -585,24 +1091,33 @@ export default function MobileApp({ onLogout } = {}) {
 
     const syncAuthAndSummary = () => {
       setStudentProfile(getStoredStudentProfile());
+      setBookmarkedIds(loadBookmarkedIds());
       setStudentQrData(null);
       loadStudentSummary();
+    };
+    const syncBookmarksOnly = () => {
+      setBookmarkedIds(loadBookmarkedIds());
     };
 
     loadStudentSummary();
     window.addEventListener("uth-orders-changed", loadStudentSummary);
     window.addEventListener("uth-auth-changed", syncAuthAndSummary);
+    window.addEventListener("uth-bookmarks-changed", syncBookmarksOnly);
 
     return () => {
       cancelled = true;
       window.removeEventListener("uth-orders-changed", loadStudentSummary);
       window.removeEventListener("uth-auth-changed", syncAuthAndSummary);
+      window.removeEventListener("uth-bookmarks-changed", syncBookmarksOnly);
     };
   }, []);
 
   // Khóa cuộn nền & đóng nhanh các Sheet / Ngăn kéo / Modal bằng phím Escape
   useEffect(() => {
-    const hasOverlay = isDrawerOpen || isNotifOpen || isRulesModalOpen;
+    const hasOverlay =
+      (isDrawerOpen && location.pathname !== "/profile") ||
+      isNotifOpen ||
+      isRulesModalOpen;
     if (!hasOverlay) return undefined;
 
     const prevOverflow =
@@ -625,7 +1140,7 @@ export default function MobileApp({ onLogout } = {}) {
       }
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isDrawerOpen, isNotifOpen, isRulesModalOpen]);
+  }, [isDrawerOpen, isNotifOpen, isRulesModalOpen, location.pathname]);
 
   // Đồng bộ hồ sơ sinh viên thật qua authApi.getMe() nếu có JWT hợp lệ
   useEffect(() => {
@@ -689,11 +1204,7 @@ export default function MobileApp({ onLogout } = {}) {
   const handleRemoveBookmark = (bookId) => {
     const next = bookmarkedIds.filter((id) => String(id) !== String(bookId));
     setBookmarkedIds(next);
-    try {
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
-    } catch {
-      // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
-    }
+    saveBookmarkedIds(next);
     showMobileToast("Đã bỏ lưu tài liệu khỏi danh mục quan tâm.");
   };
 
@@ -734,6 +1245,10 @@ export default function MobileApp({ onLogout } = {}) {
 
   const handleAddToCart = (book) => {
     if (!book) return;
+    if (!hasValidAuthToken()) {
+      navigate('/login', { state: { from: '/checkout' } });
+      return;
+    }
     const rawId = book.bookId ?? book.id;
     const numericIdStr =
       rawId !== undefined && rawId !== null && /^\d+$/.test(String(rawId))
@@ -796,7 +1311,7 @@ export default function MobileApp({ onLogout } = {}) {
     }
     if (cartItems.length >= MAX_BOOKS_PER_STUDENT) {
       showMobileToast(
-        `Giỏ mượn đã đạt tối đa ${MAX_BOOKS_PER_STUDENT} cuốn theo quy định UTH (BR01).`,
+        `Giỏ mượn đã đạt tối đa ${MAX_BOOKS_PER_STUDENT} cuốn theo quy định UTH.`,
       );
       return;
     }
@@ -820,8 +1335,8 @@ export default function MobileApp({ onLogout } = {}) {
     if (remainingSlots === 0) {
       showMobileToast(
         activeLoansCount > 0
-          ? `Đã đạt giới hạn 20 cuốn (đang mượn ${activeLoansCount} + giỏ ${cartItems.length}) theo quy định UTH (BR01).`
-          : "Giỏ mượn đã đạt tối đa 20 cuốn theo quy định UTH (BR01).",
+          ? `Đã đạt giới hạn 20 cuốn (đang mượn ${activeLoansCount} + giỏ ${cartItems.length}) theo quy định UTH.`
+          : "Giỏ mượn đã đạt tối đa 20 cuốn theo quy định UTH.",
       );
       return;
     }
@@ -855,7 +1370,7 @@ export default function MobileApp({ onLogout } = {}) {
     const added = newItems.slice(0, remainingSlots);
     setCartItems((prev) => [...prev, ...added]);
     const cappedNote =
-      newItems.length > remainingSlots ? " (đạt trần 20 cuốn BR01)" : "";
+      newItems.length > remainingSlots ? " (đạt trần 20 cuốn)" : "";
     showMobileToast(
       `Đã thêm ${added.length} cuốn từ ${comboTitle || "combo học phần"} vào giỏ mượn${cappedNote}!`,
     );
@@ -928,7 +1443,7 @@ export default function MobileApp({ onLogout } = {}) {
     <div
       role={isErrorToast ? "alert" : "status"}
       aria-live="polite"
-      className={`fixed bottom-20 left-4 right-4 z-[110] bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold max-w-sm mx-auto ${
+      className={`fixed top-16 left-4 right-4 z-[110] bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold max-w-sm mx-auto ${
         isErrorToast ? "border border-rose-500/50" : ""
       }`}
     >
@@ -940,6 +1455,98 @@ export default function MobileApp({ onLogout } = {}) {
       <span>{toastMessage}</span>
     </div>
   ) : null;
+
+  const aiOverlayNode = (
+    <MobileAiFullscreenView
+      isOpen={isAiOpen}
+      onClose={() => setIsAiOpen(false)}
+      messages={aiMessages}
+      setMessages={setAiMessages}
+      onNavigateToBook={(bookId) => {
+        const book = books.find((b) => String(b.id) === String(bookId));
+        if (book) {
+          handleOpenMobileDetail(book);
+        } else {
+          navigate(`/books/${bookId}`);
+        }
+      }}
+      onNavigateToTab={(tab) => {
+        if (tab === "checkout") {
+          if (cartItems.length > 0) {
+            setScheduleData({ mode: "pickup", items: cartItems });
+          } else {
+            setIsCartOpen(true);
+          }
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
+        setActiveTab(
+          tab === "catalog" ? "search" : tab === "home" ? "home" : tab,
+        );
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }}
+    />
+  );
+
+  if (location.pathname === "/profile") {
+    const tabParam = new URLSearchParams(location.search).get("tab") || "card";
+    const fromAccountDrawer = Boolean(location.state?.fromAccountDrawer);
+    const isPasswordOnly = fromAccountDrawer || tabParam === "password";
+    const handleProfileBack = () => {
+      if (fromAccountDrawer) {
+        const returnPath = location.state?.returnPath || "/";
+        setIsDrawerOpen(true);
+        navigate(returnPath);
+      } else {
+        navigate("/");
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-[#f4f8f7] pb-24">
+        <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-3 sm:px-6 flex items-center justify-between gap-2 shadow-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={handleProfileBack}
+              className="p-1.5 rounded-xl hover:bg-white/10 active:bg-white/20 text-white cursor-pointer transition-colors"
+              aria-label="Quay lại"
+              title="Quay lại"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <span className="text-sm font-bold text-white truncate">
+              {isPasswordOnly ? "Đổi mật khẩu" : "Tài khoản sinh viên UTH"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsAiOpen(true)}
+            className="h-9 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+            aria-label="Mở Trợ lý AI"
+            title="Trợ lý ảo AI Thư viện UTH"
+          >
+            <Bot className="w-4 h-4 shrink-0" />
+            <span>AI</span>
+          </button>
+        </header>
+        <div className="p-4">
+          <UserProfilePage
+            initialTab={isPasswordOnly ? "password" : tabParam}
+            passwordOnly={isPasswordOnly}
+            onShowToast={showMobileToast}
+            onBack={handleProfileBack}
+            onAddToCart={handleAddToCart}
+            onViewDetail={handleOpenMobileDetail}
+            cartItems={cartItems}
+            borrowedBookIds={borrowedBookIds}
+          />
+        </div>
+        {aiOverlayNode}
+        {toastNode}
+      </div>
+    );
+  }
 
   // Ưu tiên màn hình đặt lịch (kể cả khi mở từ CartDrawerMobile bên trong /books/:id)
   if (effectiveScheduleData) {
@@ -955,6 +1562,7 @@ export default function MobileApp({ onLogout } = {}) {
               navigate("/books");
             }
           }}
+          onOpenAi={() => setIsAiOpen(true)}
           onConfirm={(order) => {
             if (effectiveScheduleData.mode === "pickup") {
               const borrowedIds = Array.isArray(order?.books)
@@ -988,6 +1596,7 @@ export default function MobileApp({ onLogout } = {}) {
           }}
           onShowToast={showMobileToast}
         />
+        {aiOverlayNode}
         {toastNode}
       </div>
     );
@@ -1016,11 +1625,15 @@ export default function MobileApp({ onLogout } = {}) {
           )}
           borrowedBookIds={borrowedBookIds}
           onOpenCart={() => setIsCartOpen(true)}
+          onOpenAi={() => {
+            setIsCartOpen(false);
+            setIsAiOpen(true);
+          }}
           allBooks={books}
           cartItems={cartItems}
           onSelectBook={handleOpenMobileDetail}
           cartCount={cartItems.length}
-          hideFloatingActions={isCartOpen || Boolean(mobileQrOrder)}
+          hideFloatingActions={isCartOpen || Boolean(mobileQrOrder) || isAiOpen}
           onShowToast={showMobileToast}
           activeLoansCount={activeLoansCount}
         />
@@ -1041,6 +1654,10 @@ export default function MobileApp({ onLogout } = {}) {
           onCheckoutSuccess={handleMobileCheckoutSuccess}
           onShowToast={showMobileToast}
           onOpenSchedulePage={(items) => {
+            if (!hasValidAuthToken()) {
+              navigate('/login', { state: { from: '/checkout' } });
+              return;
+            }
             setIsCartOpen(false);
             setScheduleData({ mode: "pickup", items });
           }}
@@ -1050,6 +1667,7 @@ export default function MobileApp({ onLogout } = {}) {
           onClose={() => setMobileQrOrder(null)}
           order={mobileQrOrder}
         />
+        {aiOverlayNode}
         {toastNode}
       </div>
     );
@@ -1057,7 +1675,7 @@ export default function MobileApp({ onLogout } = {}) {
 
   return (
     <div className="min-h-screen bg-[#f4f8f7] flex flex-col justify-between text-slate-800">
-      <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-4 sm:px-6 md:px-8 flex items-center justify-between shadow-md">
+      <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-3 sm:px-6 md:px-8 flex items-center justify-between shadow-md">
         {/* Vùng logo góc trái: bấm để quay về Trang chủ từ bất kỳ tab nào */}
         <button
           type="button"
@@ -1075,20 +1693,32 @@ export default function MobileApp({ onLogout } = {}) {
           <div className="w-8 h-8 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-lg shadow-inner">
             <BookOpen className="w-4 h-4 text-white" />
           </div>
-          <div>
-            <h1 className="text-sm font-bold leading-tight flex items-center gap-1.5">
-              Thư viện{" "}
-              <span className="text-[10px] text-teal-200 px-1 py-0.5 bg-white/15 rounded">
-                UTH
-              </span>
-            </h1>
-            <p className="text-[10px] text-teal-100/80">
-              Cổng Sinh Viên (Mobile &amp; Tablet)
-            </p>
-          </div>
+          <h1 className="text-sm font-bold leading-tight flex items-center gap-1.5 whitespace-nowrap shrink-0">
+            Thư viện{" "}
+            <span className="text-[10px] text-teal-200 px-1 py-0.5 bg-white/15 rounded">
+              UTH
+            </span>
+          </h1>
         </button>
 
         <div className="flex items-center gap-1.5">
+          {/* Nút Trợ lý AI riêng biệt mở toàn màn hình */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsAiOpen(true);
+              setIsDrawerOpen(false);
+              setIsNotifOpen(false);
+              setIsCartOpen(false);
+            }}
+            className="h-9 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+            aria-label="Mở Trợ lý AI"
+            title="Trợ lý ảo AI Thư viện UTH"
+          >
+            <Bot className="w-4 h-4 shrink-0" />
+            <span>AI</span>
+          </button>
+
           {/* Nút Chuông Thông Báo (Đồng bộ NavbarPC TV3) */}
           <button
             type="button"
@@ -1137,7 +1767,11 @@ export default function MobileApp({ onLogout } = {}) {
           <button
             type="button"
             onClick={() => {
-              setBookmarkedIds(readMobileBookmarks());
+              if (!hasValidAuthToken()) {
+                navigate('/login');
+                return;
+              }
+              setBookmarkedIds(loadBookmarkedIds());
               setIsDrawerOpen((prev) => !prev);
               setIsNotifOpen(false);
             }}
@@ -1331,7 +1965,7 @@ export default function MobileApp({ onLogout } = {}) {
                   <li className="flex items-center gap-1.5">
                     <Headphones className="w-3 h-3 text-teal-400 shrink-0" />
                     <span className="text-[11px] text-teal-100/70">
-                      thuvien@ut.edu.vn
+                      thuvienuth@gmail.com
                     </span>
                   </li>
                 </ul>
@@ -1375,129 +2009,78 @@ export default function MobileApp({ onLogout } = {}) {
       )}
 
       {/* ============================================================
-          2. THÔNG TIN SINH VIÊN & ĐĂNG XUẤT (Khi ấn Avatar User "NL")
+          2. THÔNG TIN TÀI KHOẢN TOÀN MÀN HÌNH (Khi ấn Avatar User)
       ============================================================ */}
-      {/* Backdrop mờ cho User Drawer */}
-      <div
-        onClick={() => setIsDrawerOpen(false)}
-        className={`fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm transition-opacity duration-300 ${
-          isDrawerOpen
-            ? "opacity-100 pointer-events-auto"
-            : "opacity-0 pointer-events-none"
-        }`}
-        aria-hidden
-      />
-
-      {/* Sheet Thông Tin Sinh Viên */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Thông tin tài khoản"
-        aria-hidden={!isDrawerOpen}
-        className={`fixed inset-x-0 bottom-0 z-50 max-w-lg mx-auto bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 transform transition-transform duration-300 ease-out max-h-[85vh] flex flex-col ${
-          isDrawerOpen
-            ? "translate-y-0 visible pointer-events-auto"
-            : "translate-y-full invisible pointer-events-none"
-        }`}
-        style={{
-          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1.25rem)",
-        }}
-      >
-        {/* Handle kéo */}
+      {isDrawerOpen && (
         <div
-          className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 mb-2 cursor-pointer"
-          onClick={() => setIsDrawerOpen(false)}
-        />
-
-        {/* Tiêu đề Drawer */}
-        <div className="px-5 pb-3 flex items-center justify-between border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-teal-600" />
-            <h2 className="text-base font-bold text-slate-800">
-              Thông tin tài khoản
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsDrawerOpen(false)}
-            className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-all cursor-pointer"
-            aria-label="Đóng"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Thân Drawer cuộn được */}
-        <div className="overflow-y-auto px-4 py-3.5 space-y-3.5">
-          {/* Card Thẻ Sinh Viên UTH */}
-          <div className="p-4 bg-gradient-to-br from-[#00666b] via-teal-700 to-teal-800 text-white rounded-2xl shadow-sm relative overflow-hidden">
-            <div className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-white/20 border-2 border-white/30 text-white flex items-center justify-center font-bold text-lg shadow-inner shrink-0">
-                {studentProfile.initials}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold truncate">
-                    {studentProfile.fullName}
-                  </h3>
-                  <span className="px-2 py-0.5 text-[9px] font-extrabold bg-emerald-400 text-slate-900 rounded-full shrink-0">
-                    {studentProfile.cardStatus}
-                  </span>
-                </div>
-                <p className="text-teal-200 text-xs mt-0.5">
-                  MSSV:{" "}
-                  <span className="font-semibold text-white">
-                    {studentProfile.studentId}
-                  </span>
-                </p>
-                <p className="text-teal-100/80 text-[11px] truncate">
-                  {studentProfile.email} • {studentProfile.major}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !showStudentQr;
-                  setShowStudentQr(next);
-                  if (next) {
-                    fetchStudentCardQr(false);
-                  }
-                }}
-                className="shrink-0 px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-bold flex flex-col items-center gap-0.5 cursor-pointer transition-colors"
-                title="Mở thẻ thư viện số QR"
-              >
-                <QrCode className="w-4 h-4" />
-                <span>{showStudentQr ? "Ẩn QR" : "Thẻ QR"}</span>
-              </button>
+          role="dialog"
+          aria-modal="true"
+          aria-label="Thông tin tài khoản"
+          className="fixed inset-0 z-[70] h-[100dvh] w-full bg-[#f4f8f7] flex flex-col overflow-hidden"
+        >
+          {/* Header cố định trên cùng */}
+          <div className="bg-white border-b border-slate-200 px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#00666b]" />
+              <h2 className="text-base font-bold text-slate-800">
+                Thông tin tài khoản
+              </h2>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsDrawerOpen(false)}
+              className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center transition-all cursor-pointer"
+              aria-label="Đóng"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            {showStudentQr && (
-              <div className="mt-3 p-3 rounded-xl bg-white text-slate-900 flex items-center justify-between gap-3 shadow-sm">
+          {/* Thân trang cuộn toàn chiều cao */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-4 max-w-2xl w-full mx-auto">
+            {/* Card Thẻ Sinh Viên UTH */}
+            <div className="p-4 bg-gradient-to-br from-[#00666b] via-teal-700 to-teal-800 text-white rounded-2xl shadow-sm relative overflow-hidden space-y-3.5">
+              <div className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
+
+              {/* Avatar + Tên sinh viên căn giữa cùng hàng */}
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-white/20 border-2 border-white/30 text-white flex items-center justify-center font-bold text-lg shadow-inner shrink-0">
+                  {studentProfile.initials}
+                </div>
+                <h3 className="text-base font-bold text-white truncate min-w-0">
+                  {studentProfile.fullName}
+                </h3>
+              </div>
+
+              {/* Khối Mã QR Thẻ Sinh Viên luôn hiển thị sẵn */}
+              <div className="p-3.5 rounded-xl bg-white text-slate-900 flex items-center justify-between gap-3 shadow-sm">
                 <div className="flex items-center gap-3 min-w-0">
                   {studentQrLoading ? (
-                    <div className="w-16 h-16 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
-                      <Loader2 className="w-6 h-6 text-[#00666b] animate-spin" />
+                    <div className="w-24 h-24 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
+                      <Loader2 className="w-7 h-7 text-[#00666b] animate-spin" />
                     </div>
                   ) : studentQrData?.dataUri ? (
                     <img
                       src={studentQrData.dataUri}
-                      alt={`Mã QR thẻ sinh viên ${studentProfile.studentId}`}
-                      className="w-16 h-16 rounded-xl border border-teal-200 bg-white p-1 object-contain shrink-0"
+                      alt={`Mã QR thẻ sinh viên ${studentQrData?.studentCode || studentProfile.studentId}`}
+                      className="w-24 h-24 rounded-xl border border-teal-200 bg-white p-1 object-contain shrink-0"
                     />
                   ) : (
-                    <div className="w-16 h-16 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
-                      <QrCode className="w-9 h-9 text-[#00666b]" />
+                    <div className="w-24 h-24 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
+                      <QrCode className="w-11 h-11 text-[#00666b]" />
                     </div>
                   )}
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-0.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#00666b] block">
                       Thẻ Thư Viện Số UTH
                     </span>
                     <strong className="font-mono text-sm font-black text-slate-900 block truncate tabular-nums">
-                      {studentQrData?.studentId || studentProfile.studentId}
+                      {studentQrData?.studentCode ||
+                        studentQrData?.studentId ||
+                        studentProfile.studentId ||
+                        "—"}
                     </strong>
-                    <span className="text-[10px] text-slate-500 block truncate">
+                    <span className="text-[10.5px] text-slate-500 block leading-snug">
                       {studentQrLoading
                         ? "Đang tạo mã QR thẻ sinh viên..."
                         : studentQrError ||
@@ -1505,7 +2088,7 @@ export default function MobileApp({ onLogout } = {}) {
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-col items-center gap-1.5 shrink-0">
                   {hasValidAuthToken() && (
                     <button
                       type="button"
@@ -1523,294 +2106,330 @@ export default function MobileApp({ onLogout } = {}) {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard
-                        ?.writeText(studentProfile.studentId)
-                        .catch(() => {});
-                      showMobileToast(
-                        `Đã sao chép MSSV: ${studentProfile.studentId}`,
-                      );
+                      const code =
+                        studentQrData?.studentCode ||
+                        studentQrData?.studentId ||
+                        studentProfile.studentId;
+                      if (!code) return;
+                      navigator.clipboard?.writeText(code).catch(() => {});
+                      showMobileToast(`Đã sao chép MSSV: ${code}`);
                     }}
                     aria-label="Sao chép MSSV"
+                    title="Sao chép MSSV"
                     className="p-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 shrink-0 cursor-pointer"
                   >
                     <Copy className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-            )}
 
-            {latestPendingOrder && (
+              {latestPendingOrder && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    setMobileQrOrder({ mode: "pickup", ...latestPendingOrder });
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-between gap-2 shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      Mở QR đơn chờ nhận (
+                      {latestPendingOrder.orderCode || latestPendingOrder.code})
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              )}
+
+              {/* Chỉ số Giỏ mượn & Tiền phạt (đã bỏ ô Cơ sở chính) */}
+              <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/15 text-center">
+                <div className="bg-white/10 rounded-xl py-2 px-2">
+                  <div className="text-[10px] text-teal-200">Giỏ mượn</div>
+                  <div className="text-xs font-bold text-white mt-0.5">
+                    {cartItems.length} / 20 cuốn
+                  </div>
+                </div>
+                <div className="bg-white/10 rounded-xl py-2 px-2">
+                  <div className="text-[10px] text-teal-200">Tiền phạt</div>
+                  <div
+                    className={`text-xs font-bold mt-0.5 ${
+                      unpaidFinesTotal > 0 ? "text-rose-300" : "text-emerald-300"
+                    }`}
+                  >
+                    {unpaidFinesTotal > 0
+                      ? `${unpaidFinesTotal.toLocaleString("vi-VN")} đ`
+                      : "0 VNĐ"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Huy hiệu Bạn đọc UTH / Cảnh báo quá hạn nổi bật */}
+              <div
+                className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
+                  overdueCount === 0 && unpaidFinesTotal === 0
+                    ? "bg-emerald-400/15 border-emerald-300/30 text-emerald-100"
+                    : "bg-rose-600/90 border-rose-300/70 text-white shadow-sm"
+                }`}
+              >
+                <span className="flex items-center gap-1.5 font-bold min-w-0">
+                  {overdueCount === 0 && unpaidFinesTotal === 0 ? (
+                    <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-100 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {overdueCount === 0 && unpaidFinesTotal === 0
+                      ? "Huy hiệu Bạn đọc gương mẫu UTH"
+                      : "Cần chú ý hạn trả / phí phạt"}
+                  </span>
+                </span>
+                <span
+                  className={`text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                    overdueCount === 0 && unpaidFinesTotal === 0
+                      ? "bg-white/15"
+                      : "bg-white/25 text-white"
+                  }`}
+                >
+                  {overdueCount === 0 && unpaidFinesTotal === 0
+                    ? "Đúng hạn 100%"
+                    : `${overdueCount} quá hạn`}
+                </span>
+              </div>
+            </div>
+
+            {/* Khung Thông tin cá nhân đầy đủ */}
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-2.5">
+              <div className="flex items-center gap-1.5 pb-2 border-b border-slate-100">
+                <UserRound className="w-4 h-4 text-[#00666b]" />
+                <span className="text-xs font-bold text-slate-800">
+                  Thông tin cá nhân
+                </span>
+              </div>
+              <div className="space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Họ và tên</span>
+                  <span className="font-semibold text-slate-800 text-right">
+                    {studentProfile.fullName || "—"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Mã số sinh viên</span>
+                  <span className="font-mono font-semibold text-slate-800 text-right">
+                    {studentQrData?.studentCode ||
+                      studentProfile.studentId ||
+                      studentProfile.username ||
+                      "—"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Email</span>
+                  <span className="font-medium text-slate-800 text-right break-all">
+                    {studentQrData?.email || studentProfile.email || "—"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Chuyên ngành</span>
+                  <span className="font-medium text-slate-800 text-right">
+                    {studentQrData?.major ||
+                      studentProfile.major ||
+                      "Chưa cập nhật"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Số điện thoại</span>
+                  <span className="font-medium text-slate-800 text-right">
+                    {studentProfile.phone || "Chưa cập nhật"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Sách quan tâm đã lưu (Bookmark từ BookDetailPage) */}
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Bookmark className="w-3.5 h-3.5 text-[#00666b]" />
+                  <span className="text-xs font-bold text-slate-800">
+                    Sách quan tâm đã lưu ({savedBooks.length})
+                  </span>
+                </div>
+                {savedBooks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleShareSavedBooks}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 text-[10px] font-bold cursor-pointer"
+                    aria-label="Chia sẻ danh sách sách quan tâm"
+                  >
+                    <Share2 className="w-3 h-3" />
+                    <span>Chia sẻ</span>
+                  </button>
+                )}
+              </div>
+              {savedBooks.length === 0 ? (
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Chưa có sách nào được lưu. Bấm biểu tượng đánh dấu trong trang
+                  chi tiết sách để lưu lại.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                  {savedBooks.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl p-2 border border-slate-100"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDrawerOpen(false);
+                          handleOpenMobileDetail(item);
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <p className="text-xs font-bold text-slate-800 truncate hover:text-[#00666b]">
+                          {item.title}
+                        </p>
+                        <p className="text-[10px] text-slate-500 truncate">
+                          {item.author}
+                        </p>
+                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleAddToCart(item)}
+                          className="w-7 h-7 rounded-lg bg-teal-50 text-[#00666b] hover:bg-[#00666b] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          title="Thêm vào giỏ mượn"
+                          aria-label={`Thêm ${item.title} vào giỏ mượn`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveBookmark(item.id)}
+                          className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
+                          title="Bỏ lưu"
+                          aria-label={`Bỏ lưu ${item.title}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Tiện ích tài khoản & Quy định */}
+            <div className="space-y-1 bg-white rounded-2xl p-2 border border-slate-200/80 shadow-sm">
               <button
                 type="button"
                 onClick={() => {
                   setIsDrawerOpen(false);
-                  setMobileQrOrder({ mode: "pickup", ...latestPendingOrder });
+                  setIsRulesModalOpen(true);
                 }}
-                className="mt-3 w-full px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-between gap-2 shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+                className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition-colors text-left cursor-pointer"
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <QrCode className="w-4 h-4 shrink-0" />
-                  <span className="truncate">
-                    Mở QR đơn chờ nhận (
-                    {latestPendingOrder.orderCode || latestPendingOrder.code})
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
+                    <HelpCircle className="w-4 h-4" />
                   </span>
-                </span>
-                <ChevronRight className="w-4 h-4 shrink-0" />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">
+                      Nội quy &amp; Hướng dẫn mượn trả
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      Quy định hạn mức sách &amp; đối soát phạt
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
               </button>
-            )}
 
-            {/* Chỉ số theo quy tắc nghiệp vụ BR01 & BR04 */}
-            <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/15 text-center">
-              <div className="bg-white/10 rounded-xl py-1.5 px-1">
-                <div className="text-[10px] text-teal-200">Giỏ mượn</div>
-                <div className="text-xs font-bold text-white mt-0.5">
-                  {cartItems.length} / 20 cuốn
-                </div>
-              </div>
-              <div className="bg-white/10 rounded-xl py-1.5 px-1">
-                <div className="text-[10px] text-teal-200">Tiền phạt</div>
-                <div
-                  className={`text-xs font-bold mt-0.5 ${
-                    unpaidFinesTotal > 0 ? "text-rose-300" : "text-emerald-300"
-                  }`}
-                >
-                  {unpaidFinesTotal > 0
-                    ? `${unpaidFinesTotal.toLocaleString("vi-VN")} đ`
-                    : "0 VNĐ"}
-                </div>
-              </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={emailReminderEnabled}
                 onClick={() => {
-                  const idx = CAMPUS_OPTIONS.findIndex(
-                    (c) => c.id === preferredCampus,
-                  );
-                  const next =
-                    CAMPUS_OPTIONS[(idx + 1) % CAMPUS_OPTIONS.length];
-                  setPreferredCampus(next.id);
+                  const next = !emailReminderEnabled;
+                  setEmailReminderEnabled(next);
                   try {
-                    localStorage.setItem(PREFERRED_CAMPUS_KEY, next.id);
+                    localStorage.setItem(EMAIL_REMINDER_KEY, String(next));
                   } catch {
                     // Bỏ qua lỗi bộ nhớ trình duyệt
                   }
                   showMobileToast(
-                    `Đã đặt cơ sở mặc định: ${next.label} (${next.id})`,
+                    next
+                      ? `Đã bật nhắc hạn trả sách qua email ${studentProfile.email} (trước 2 ngày).`
+                      : "Đã tắt thông báo nhắc hạn qua email.",
                   );
                 }}
-                className="bg-white/10 hover:bg-white/20 rounded-xl py-1.5 px-1 transition-colors cursor-pointer"
-                title="Chạm để đổi cơ sở chính mặc định"
-                aria-label="Đổi cơ sở chính mặc định"
+                className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition-colors text-left cursor-pointer"
               >
-                <div className="text-[10px] text-teal-200">Cơ sở chính</div>
-                <div className="text-xs font-bold text-white mt-0.5">
-                  {CAMPUS_OPTIONS.find((c) => c.id === preferredCampus)
-                    ?.label || "Cơ sở 1"}
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">
+                      Thông báo nhắc hạn qua Email
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {emailReminderEnabled
+                        ? "Đang bật (Nhắc trước hạn 2 ngày)"
+                        : "Đang tắt"}
+                    </div>
+                  </div>
                 </div>
+                <span
+                  className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                    emailReminderEnabled
+                      ? "bg-[#00666b] justify-end"
+                      : "bg-slate-300 justify-start"
+                  }`}
+                >
+                  <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+                </span>
               </button>
             </div>
 
-            {/* Huy hiệu Bạn đọc UTH */}
-            <div
-              className={`mt-2.5 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
-                overdueCount === 0 && unpaidFinesTotal === 0
-                  ? "bg-emerald-400/15 border-emerald-300/30 text-emerald-100"
-                  : "bg-amber-400/15 border-amber-300/30 text-amber-100"
-              }`}
-            >
-              <span className="flex items-center gap-1.5 font-bold min-w-0">
-                <Award className="w-4 h-4 text-amber-300 shrink-0" />
-                <span className="truncate">
-                  {overdueCount === 0 && unpaidFinesTotal === 0
-                    ? "Huy hiệu Bạn đọc gương mẫu UTH"
-                    : "Cần chú ý hạn trả / phí phạt"}
-                </span>
-              </span>
-              <span className="text-[10px] font-mono font-extrabold bg-white/15 px-2 py-0.5 rounded-full shrink-0">
-                {overdueCount === 0 && unpaidFinesTotal === 0
-                  ? "Đúng hạn 100%"
-                  : `${overdueCount} quá hạn`}
-              </span>
-            </div>
-          </div>
-
-          {/* Sách quan tâm đã lưu (Bookmark từ BookDetailPage) */}
-          <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Bookmark className="w-3.5 h-3.5 text-[#00666b]" />
-                <span className="text-xs font-bold text-slate-800">
-                  Sách quan tâm đã lưu ({savedBooks.length})
-                </span>
-              </div>
-              {savedBooks.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleShareSavedBooks}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 text-[10px] font-bold cursor-pointer"
-                  aria-label="Chia sẻ danh sách sách quan tâm"
-                >
-                  <Share2 className="w-3 h-3" />
-                  <span>Chia sẻ</span>
-                </button>
-              )}
-            </div>
-            {savedBooks.length === 0 ? (
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                Chưa có sách nào được lưu. Bấm biểu tượng đánh dấu trong trang
-                chi tiết sách để lưu lại.
-              </p>
-            ) : (
-              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
-                {savedBooks.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-2 bg-white rounded-xl p-2 border border-slate-100 shadow-sm"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDrawerOpen(false);
-                        handleOpenMobileDetail(item);
-                      }}
-                      className="flex-1 min-w-0 text-left cursor-pointer"
-                    >
-                      <p className="text-xs font-bold text-slate-800 truncate hover:text-[#00666b]">
-                        {item.title}
-                      </p>
-                      <p className="text-[10px] text-slate-500 truncate">
-                        {item.author}
-                      </p>
-                    </button>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleAddToCart(item)}
-                        className="w-7 h-7 rounded-lg bg-teal-50 text-[#00666b] hover:bg-[#00666b] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                        title="Thêm vào giỏ mượn"
-                        aria-label={`Thêm ${item.title} vào giỏ mượn`}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveBookmark(item.id)}
-                        className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
-                        title="Bỏ lưu"
-                        aria-label={`Bỏ lưu ${item.title}`}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Tiện ích tài khoản & Quy định */}
-          <div className="space-y-1 bg-slate-50 rounded-2xl p-2 border border-slate-100">
-            <button
-              type="button"
-              onClick={() => {
-                setIsDrawerOpen(false);
-                setIsRulesModalOpen(true);
-              }}
-              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-white active:bg-slate-100 transition-colors text-left cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
-                  <HelpCircle className="w-4 h-4" />
-                </span>
-                <div>
-                  <div className="text-xs font-semibold text-slate-800">
-                    Nội quy &amp; Hướng dẫn mượn trả
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Quy định hạn mức sách &amp; đối soát phạt
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={emailReminderEnabled}
-              onClick={() => {
-                const next = !emailReminderEnabled;
-                setEmailReminderEnabled(next);
-                try {
-                  localStorage.setItem(EMAIL_REMINDER_KEY, String(next));
-                } catch {
-                  // Bỏ qua lỗi bộ nhớ trình duyệt
+            {/* Nút Đổi mật khẩu & Đăng xuất */}
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  navigate("/profile?tab=password", {
+                    state: {
+                      fromAccountDrawer: true,
+                      returnPath: location.pathname,
+                    },
+                  })
                 }
-                showMobileToast(
-                  next
-                    ? `Đã bật nhắc hạn trả sách qua email ${studentProfile.email} (trước 2 ngày).`
-                    : "Đã tắt thông báo nhắc hạn qua email.",
-                );
-              }}
-              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-white active:bg-slate-100 transition-colors text-left cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-                  <Bell className="w-4 h-4" />
-                </span>
-                <div>
-                  <div className="text-xs font-semibold text-slate-800">
-                    Thông báo nhắc hạn qua Email
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    {emailReminderEnabled
-                      ? "Đang bật (Nhắc trước hạn 2 ngày)"
-                      : "Đang tắt"}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                  emailReminderEnabled
-                    ? "bg-[#00666b] justify-end"
-                    : "bg-slate-300 justify-start"
-                }`}
+                className="w-full py-3 px-3 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
               >
-                <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
-              </span>
-            </button>
-          </div>
+                <KeyRound className="w-4 h-4 text-[#00666b] shrink-0" />
+                <span>Đổi mật khẩu</span>
+              </button>
 
-          {/* Cụm nút Đổi tài khoản / Đăng ký & Đăng xuất */}
-          <div className="pt-1 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIsDrawerOpen(false);
-                navigate("/register");
-              }}
-              className="py-3 px-3 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-100 text-[#00666b] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
-            >
-              <Plus className="w-4 h-4 text-[#00666b] shrink-0" />
-              <span>Đăng ký mới</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsDrawerOpen(false);
-                if (hasValidAuthToken()) {
-                  clearAuthSession();
-                  onLogout?.();
-                }
-                navigate("/login");
-              }}
-              className="py-3 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
-            >
-              <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{hasValidAuthToken() ? "Đăng xuất" : "Đăng nhập"}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  if (hasValidAuthToken()) {
+                    clearAuthSession();
+                    onLogout?.();
+                  }
+                  navigate("/login");
+                }}
+                className="w-full py-3 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
+              >
+                <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{hasValidAuthToken() ? "Đăng xuất" : "Đăng nhập"}</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Ngăn kéo Thông Báo Nhắc Hạn Trả Sách & Đơn Pick & Go */}
       {isNotifOpen && (
@@ -1989,34 +2608,34 @@ export default function MobileApp({ onLogout } = {}) {
             <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 text-xs text-slate-700">
               <div className="p-3 rounded-2xl bg-[#f4f8f7] border border-teal-100 space-y-1">
                 <strong className="text-[#00666b] block">
-                  Quy tắc nghiệp vụ UTH (BR01 – BR06)
+                  Quy tắc nghiệp vụ UTH 
                 </strong>
                 <ul className="space-y-1 text-[11px] leading-relaxed">
                   <li>
-                    • <strong>BR01 (Hạn mức):</strong> Mượn tối đa{" "}
+                    • <strong>Hạn mức:</strong> Mượn tối đa{" "}
                     <strong>20 cuốn</strong> cùng lúc; tạm khóa nếu còn nợ phạt
                     chưa thanh toán.
                   </li>
                   <li>
-                    • <strong>BR02 (Thời hạn):</strong> <strong>45 ngày</strong>{" "}
+                    • <strong>Thời hạn:</strong> <strong>45 ngày</strong>{" "}
                     kể từ ngày nhận sách tại quầy.
                   </li>
                   <li>
-                    • <strong>BR03 (Gia hạn):</strong> Tối đa{" "}
+                    • <strong>Gia hạn:</strong> Tối đa{" "}
                     <strong>1 lần</strong> online (+45 ngày/lần) khi sách chưa
                     quá hạn.
                   </li>
                   <li>
-                    • <strong>BR04 (Phí trễ hạn):</strong>{" "}
+                    • <strong>Phí trễ hạn:</strong>{" "}
                     <strong>5.000 VNĐ/ngày/cuốn</strong> quá hạn.
                   </li>
                   <li>
-                    • <strong>BR05 (Giữ đơn):</strong> Thủ thư giữ đơn tại quầy
+                    • <strong>Giữ đơn:</strong> Thủ thư giữ đơn tại quầy
                     trong <strong>48 giờ</strong>; quá 48h hệ thống tự hủy hoàn
                     kho.
                   </li>
                   <li>
-                    • <strong>BR06 (Hẹn trả):</strong> Ngày hẹn trả sách trong
+                    • <strong>Hẹn trả:</strong> Ngày hẹn trả sách trong
                     hạn không vượt quá hạn trả hiện tại.
                   </li>
                 </ul>
@@ -2053,7 +2672,8 @@ export default function MobileApp({ onLogout } = {}) {
         !isCartOpen &&
         !isCatalogFilterOpen &&
         !isSubModalOpen &&
-        !isRulesModalOpen && (
+        !isRulesModalOpen &&
+        !isAiOpen && (
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
@@ -2065,40 +2685,8 @@ export default function MobileApp({ onLogout } = {}) {
           </button>
         )}
 
-      {/* Trợ lý ảo Chatbot AI trên Mobile – Tự động ẩn khi đang mở Giỏ sách hoặc Bottom Sheet tránh che nút CTA */}
-      {!isCartOpen &&
-        !isDrawerOpen &&
-        !isNotifOpen &&
-        !mobileQrOrder &&
-        !isCatalogFilterOpen &&
-        !isSubModalOpen &&
-        !isRulesModalOpen && (
-          <ChatBotWidget
-            onNavigateToBook={(bookId) => {
-              const book = books.find((b) => String(b.id) === String(bookId));
-              if (book) {
-                handleOpenMobileDetail(book);
-              } else {
-                navigate(`/books/${bookId}`);
-              }
-            }}
-            onNavigateToTab={(tab) => {
-              if (tab === "checkout") {
-                if (cartItems.length > 0) {
-                  setScheduleData({ mode: "pickup", items: cartItems });
-                } else {
-                  setIsCartOpen(true);
-                }
-                window.scrollTo({ top: 0, behavior: "smooth" });
-                return;
-              }
-              setActiveTab(
-                tab === "catalog" ? "search" : tab === "home" ? "home" : tab,
-              );
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-          />
-        )}
+      {/* Giao diện Trợ lý ảo AI toàn màn hình (Portal) */}
+      {aiOverlayNode}
 
       {/* Thanh điều hướng cố định đáy màn hình đồng bộ TV2 */}
       <BottomNavMobile
@@ -2113,7 +2701,7 @@ export default function MobileApp({ onLogout } = {}) {
         hasOverdueWarning={overdueCount > 0}
         isDrawerOpen={isDrawerOpen}
         onDrawerOpen={() => {
-          setBookmarkedIds(readMobileBookmarks());
+          setBookmarkedIds(loadBookmarkedIds());
           setIsDrawerOpen(true);
           setIsNotifOpen(false);
         }}
@@ -2132,6 +2720,7 @@ export default function MobileApp({ onLogout } = {}) {
           isSubModalOpen ||
           isCatalogFilterOpen ||
           isCartOpen ||
+          isAiOpen ||
           Boolean(mobileQrOrder)
         }
       />

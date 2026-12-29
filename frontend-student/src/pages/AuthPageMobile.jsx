@@ -22,28 +22,10 @@ import {
   FileText,
   Loader2,
   MapPin,
-  Sparkles,
   LogIn,
   UserPlus,
   Check,
 } from 'lucide-react';
-
-const DEMO_ACCOUNTS = [
-  {
-    id: '2151053001',
-    label: 'Nguyễn Văn A',
-    code: '2151053001',
-    password: 'Matkhau@123',
-    major: 'CNTT',
-  },
-  {
-    id: 'sv2026',
-    label: 'Võ Hoàng Phúc',
-    code: 'sv2026',
-    password: 'Matkhau@123',
-    major: 'Logistics',
-  },
-];
 
 const REMEMBER_LOGIN_ID_KEY = 'uth_remembered_login_id';
 
@@ -96,10 +78,10 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
 
   // State - Đăng nhập (ưu tiên dữ liệu vừa đăng ký chuyển sang từ /register hoặc MSSV đã ghi nhớ)
   const [loginIdentifier, setLoginIdentifier] = useState(
-    () => routeState.registeredIdentifier || readRememberedLoginId() || '2151053001'
+    () => routeState.registeredIdentifier || readRememberedLoginId()
   );
   const [loginPassword, setLoginPassword] = useState(
-    () => routeState.registeredPassword || 'Matkhau@123'
+    () => routeState.registeredPassword || ''
   );
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -438,7 +420,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
       );
       if (onAuthSuccess) {
         onAuthSuccess({
-          name: user.fullName || user.name || 'Nguyễn Văn A',
+          name: user.fullName || user.name || 'Sinh viên',
           studentId: user.studentId || user.username || cleanId,
           email: user.email || `${cleanId}@ut.edu.vn`,
         });
@@ -538,13 +520,6 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
     }
   };
 
-  const handleSelectDemoAccount = (account) => {
-    setLoginIdentifier(account.code);
-    setLoginPassword(account.password);
-    setErrorMsg('');
-    showToast(`Đã điền tài khoản mẫu: ${account.label} (${account.code})`);
-  };
-
   const openForgotPassword = () => {
     if (!forgotEmail && loginIdentifier.trim()) {
       setForgotEmail(loginIdentifier.trim());
@@ -607,17 +582,12 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
             <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-[#00666b] shadow-sm group-hover:scale-105 transition-transform shrink-0">
               <BookOpen className="w-[18px] h-[18px] text-[#00666b]" />
             </div>
-            <div className="flex flex-col leading-none">
-              <div className="flex items-center gap-1.5">
-                <span className="text-base sm:text-lg font-black text-white tracking-tight font-heading whitespace-nowrap">
-                  Thư viện
-                </span>
-                <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white/20 text-white uppercase tracking-wider shrink-0">
-                  UTH
-                </span>
-              </div>
-              <span className="text-[10px] font-medium text-teal-100/90 tracking-tight hidden sm:inline mt-0.5">
-                Cổng sinh viên di động
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="text-base sm:text-lg font-black text-white tracking-tight font-heading whitespace-nowrap">
+                Thư viện
+              </span>
+              <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white/20 text-white uppercase tracking-wider shrink-0">
+                UTH
               </span>
             </div>
           </Link>
@@ -707,7 +677,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                     </div>
                     <div className="min-w-0">
                       <span className="text-[10px] font-extrabold uppercase tracking-widest text-teal-200 block">
-                        Cổng Thư viện Sinh viên UTH
+                        Thư viện Đại học UTH
                       </span>
                       <h2 className="text-sm xs:text-base sm:text-lg font-black text-white leading-snug font-heading mt-0.5 truncate">
                         Mở sách hay, khơi nguồn tri thức.
@@ -957,48 +927,6 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                       )}
                     </button>
                   </form>
-
-                  {/* Điền nhanh tài khoản mẫu 1 chạm */}
-                  <div className="rounded-2xl bg-[#f4f8f7] border border-teal-200/70 p-3.5 space-y-2.5 select-none">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#00666b]">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Điền nhanh tài khoản mẫu UTH</span>
-                      </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-[#00666b]">
-                        Tài khoản mẫu sinh viên
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
-                      {DEMO_ACCOUNTS.map((acc) => {
-                        const isSelected = loginIdentifier.trim() === acc.code;
-                        return (
-                          <button
-                            key={acc.id}
-                            type="button"
-                            onClick={() => handleSelectDemoAccount(acc)}
-                            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-white border-[#00666b] ring-2 ring-[#00666b]/15 shadow-sm'
-                                : 'bg-white/80 hover:bg-white border-slate-200/90 hover:border-teal-300'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <span className="block text-xs font-bold text-slate-800 truncate">
-                                {acc.label}
-                              </span>
-                              <span className="block text-[11px] font-mono text-slate-500 tabular-nums">
-                                {acc.code} · {acc.major}
-                              </span>
-                            </div>
-                            {isSelected && (
-                              <CheckCircle2 className="w-4 h-4 text-[#00666b] shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
 
                   <div className="space-y-3.5 pt-0.5">
                     <div className="text-center text-xs sm:text-[13px] text-slate-600">
@@ -1613,7 +1541,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                 <div>
                   <strong className="block text-slate-900 font-bold">Quét QR nhận sách trong 48h</strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
-                    Đưa mã QR trên điện thoại cho thủ thư quầy Pick &amp; Go để nhận sách ngay (BR05).
+                    Đưa mã QR trên điện thoại cho thủ thư quầy Pick &amp; Go để nhận sách ngay.
                   </p>
                 </div>
               </div>
@@ -1784,16 +1712,16 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
             <div className="overflow-y-auto space-y-3 text-xs text-slate-600 leading-relaxed pr-1">
               <div className="p-3.5 bg-[#f4f8f7] rounded-2xl border border-teal-100 space-y-1">
                 <h4 className="font-bold text-slate-900 text-sm">
-                  1. Định mức mượn tài liệu (BR01 - BR05)
+                  1. Định mức mượn tài liệu
                 </h4>
                 <p>
-                  Sinh viên được mượn tối đa <strong className="tabular-nums">20</strong> cuốn trong <strong className="tabular-nums">45</strong> ngày (BR02), gia hạn trực tuyến tối đa <strong className="tabular-nums">1</strong> lần, mỗi lần thêm <strong className="tabular-nums">45</strong> ngày (BR03). Đơn đặt trước được giữ tại quầy <strong className="tabular-nums">48h</strong> (BR05).
+                  Sinh viên được mượn tối đa <strong className="tabular-nums">20</strong> cuốn trong <strong className="tabular-nums">45</strong> ngày, gia hạn trực tuyến tối đa <strong className="tabular-nums">1</strong> lần, mỗi lần thêm <strong className="tabular-nums">45</strong> ngày. Đơn đặt trước được giữ tại quầy <strong className="tabular-nums">48h</strong>.
                 </p>
               </div>
               <div className="p-3.5 bg-[#f4f8f7] rounded-2xl border border-teal-100 space-y-1">
                 <h4 className="font-bold text-slate-900 text-sm">2. Bảo quản học liệu chung</h4>
                 <p>
-                  Giữ nguyên vẹn mã vạch định danh và trang sách. Phí trả trễ hạn áp dụng <strong className="tabular-nums">5.000đ</strong>/cuốn/ngày (BR04).
+                  Giữ nguyên vẹn mã vạch định danh và trang sách. Phí trả trễ hạn áp dụng <strong className="tabular-nums">5.000đ</strong>/cuốn/ngày.
                 </p>
               </div>
               <div className="p-3.5 bg-[#f4f8f7] rounded-2xl border border-teal-100 space-y-1">

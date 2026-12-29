@@ -413,13 +413,13 @@ export default function UserManagementPage() {
             <table className="fit-table">
               <thead>
                 <tr>
-                  <th style={{ width: '12%' }}>TÊN ĐĂNG NHẬP / MSSV</th>
-                  <th style={{ width: '14%' }}>HỌ VÀ TÊN</th>
-                  <th style={{ width: '20%' }}>LIÊN HỆ</th>
+                  <th style={{ width: '13%' }}>TÊN ĐĂNG NHẬP / MSSV</th>
+                  <th style={{ width: '15%' }}>HỌ VÀ TÊN</th>
+                  <th style={{ width: '23%' }}>LIÊN HỆ</th>
                   <th style={{ width: '13%' }}>VAI TRÒ</th>
                   <th style={{ width: '12%' }}>TRẠNG THÁI</th>
                   <th style={{ width: '10%' }}>NGÀY TẠO</th>
-                  <th style={{ width: '19%', textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '14%', textAlign: 'right' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>

@@ -12,7 +12,7 @@ import { normalizeCampusCode, getCampusInfo } from '../utils/campusStock';
  * - Hủy đơn mượn khi chưa nhận sách: POST /api/borrows/{orderId}/cancel
  */
 
-export const MAX_BOOKS_PER_STUDENT = 20; // Quy định BR01
+export const MAX_BOOKS_PER_STUDENT = 20; // Quy định thư viện
 
 export function countActiveBorrowDetails(loans = []) {
   if (!Array.isArray(loans)) return 0;
@@ -92,7 +92,7 @@ export const borrowApi = {
     }
 
     if (bookIds.length > MAX_BOOKS_PER_STUDENT) {
-      throw new Error(`Vượt quá hạn mức mượn tối đa ${MAX_BOOKS_PER_STUDENT} cuốn / sinh viên (Quy định BR01)`);
+      throw new Error(`Vượt quá hạn mức mượn tối đa ${MAX_BOOKS_PER_STUDENT} cuốn / sinh viên (Quy định thư viện)`);
     }
 
     if (!pickupDate) {
@@ -177,7 +177,7 @@ export const borrowApi = {
         totalOverdueFine: totalUnpaid,
         activeBorrowCount,
         remainingQuota,
-        reason: `Bạn có ${unpaidFines.length} khoản phạt chưa thanh toán (${totalUnpaid.toLocaleString('vi-VN')} đ). Vui lòng hoàn tất nộp phạt trước khi mượn sách mới (BR01).`,
+        reason: `Bạn có ${unpaidFines.length} khoản phạt chưa thanh toán (${totalUnpaid.toLocaleString('vi-VN')} đ). Vui lòng hoàn tất nộp phạt trước khi mượn sách mới.`,
       };
     }
 
@@ -210,7 +210,7 @@ export const borrowApi = {
         totalOverdueFine: 0,
         activeBorrowCount,
         remainingQuota,
-        reason: `Vượt hạn mức mượn sách tối đa ${MAX_BOOKS_PER_STUDENT} cuốn. Hiện bạn đang giữ ${activeBorrowCount} cuốn, chỉ có thể mượn thêm tối đa ${remainingQuota} cuốn (BR01).`,
+        reason: `Vượt hạn mức mượn sách tối đa ${MAX_BOOKS_PER_STUDENT} cuốn. Hiện bạn đang giữ ${activeBorrowCount} cuốn, chỉ có thể mượn thêm tối đa ${remainingQuota} cuốn.`,
       };
     }
 

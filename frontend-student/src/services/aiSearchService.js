@@ -5,14 +5,11 @@
  * Khả năng:
  * 1. Chống lỗi gõ tiếng Việt không dấu (Accent-insensitive)
  * 2. Khoan dung lỗi chính tả / gõ nhầm phím (Typo-tolerant Fuzzy Matching qua Damerau-Levenshtein)
- * 3. Tìm kiếm theo ngôn ngữ tự nhiên / Ý định (AI Semantic Query Expansion qua Gemini API)
+ * 3. Tìm kiếm theo ngôn ngữ tự nhiên / Ý định (AI Semantic Query Expansion qua backend)
  * 4. Đồng bộ 12 chuyên ngành đào tạo chuẩn UTH & 12 vị trí kệ A1–D3
  */
 
-export const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const getGeminiEndpoint = () =>
-  `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+import axiosClient from "./axiosClient";
 
 export const UTH_CATEGORIES = [
   'Công nghệ thông tin',
@@ -43,6 +40,8 @@ const CONVERSATION_STOP_WORDS = new Set([
   'moi', 'can', 'tim', 'kiem', 'uth', 'co', 'khong', 'giup', 'minh', 'em', 'ban',
   'hoi', 'muon', 'doc', 'nao', 'cuon', 'quyen', 'nhe', 'voi', 'a', 'da', 'xin',
   'goi', 'y', 'tu', 'van', 'la', 'gi', 'o', 'dau', 'duoc', 'hay', 'xem',
+  'neu', 'toi', 'dang', 'ngoi', 'thi', 'nay', 'kia', 'vay', 'sao', 'lay', 'qua',
+  'sang', 'nua', 'nha', 'day', 'chua', 'roi', 'ma',
 ]);
 
 /**
@@ -102,22 +101,25 @@ export function levenshteinDistance(a, b) {
  */
 export function isTokenMatch(queryToken, targetText) {
   if (!queryToken || !targetText) return false;
-  
-  // 1. Khớp chuỗi con chính xác
-  if (targetText.includes(queryToken)) return true;
 
-  // 2. Tách từ trong văn bản để kiểm tra khoảng cách Damerau-Levenshtein (khoan dung sai chính tả)
-  const targetWords = targetText.split(/\s+/).filter(Boolean);
-  
+  // 1. Cụm nhiều từ: khớp chuỗi con chính xác (ví dụ "vi mo")
+  if (queryToken.includes(' ')) {
+    return targetText.includes(queryToken);
+  }
+
+  // 2. Tách từ trong văn bản để tránh khớp nhầm chuỗi con trong từ khác (vd: "so" trong "co so", "lay" trong "xay")
+  const targetWords = targetText.split(/[^a-z0-9]+/).filter(Boolean);
+
   for (const word of targetWords) {
     if (word === queryToken) return true;
-    if (word.startsWith(queryToken) && queryToken.length >= 3) return true;
+    if (word.startsWith(queryToken) && queryToken.length >= 4) return true;
 
     const len = Math.max(queryToken.length, word.length);
+    if (queryToken.length < 4) continue;
     const dist = levenshteinDistance(queryToken, word);
 
-    // Cho phép sai 1 ký tự với từ ngắn 3-4 ký tự
-    if (len <= 4 && dist <= 1) {
+    // Cho phép sai 1 ký tự với từ 4 ký tự
+    if (len === 4 && dist <= 1) {
       return true;
     }
     // Cho phép sai tối đa 2 ký tự với từ >= 5 ký tự (ví dụ: "phyton" vs "python", "logictis" vs "logistics")
@@ -422,47 +424,12 @@ export async function expandQueryWithAI(userQuery) {
     return cached;
   }
 
-  // 1. Thử gọi Google Gemini API nếu có API key
-  if (GEMINI_API_KEY && query.length >= 3) {
+  // Gemini được gọi qua backend để API key không xuất hiện trong bundle trình duyệt.
+  if (query.length >= 3) {
     try {
-      const categoryUnion = [...UTH_CATEGORIES.map((c) => `"${c}"`), '"ALL"'].join(' | ');
-      const prompt = `
-Bạn là AI chuyên gia Phân tích Ý định Tìm kiếm (Search Intent & Typo Correction) của Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH).
-Sinh viên đang tìm kiếm với truy vấn: "${query}".
-
-Hãy phân tích và trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm markdown \`\`\`json):
-{
-  "correctedQuery": "Từ khóa chuẩn sau khi sửa lỗi chính tả / viết hoa / có dấu (nếu người dùng gõ sai)",
-  "keywords": ["từ khóa 1", "từ khóa 2", "từ khóa 3"],
-  "category": ${categoryUnion},
-  "explanation": "Câu giải thích ngắn gọn 1 câu về ý định tìm kiếm của sinh viên"
-}
-`.trim();
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000); // 4s timeout
-
-      const response = await fetch(getGeminiEndpoint(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 250,
-          },
-        }),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (response.ok) {
-        const data = await response.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const cleanedJson = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
-        const parsed = JSON.parse(cleanedJson);
-
+      const response = await axiosClient.post('/ai/search-intent', { query });
+      const parsed = response?.data ?? response;
+      if (parsed?.success) {
         const aiResult = {
           success: true,
           originalQuery: query,
@@ -474,14 +441,14 @@ Hãy phân tích và trả về DUY NHẤT một chuỗi JSON hợp lệ (không
           category: normalizeUthCategory(parsed.category),
           explanation:
             parsed.explanation || `AI đã tối ưu tìm kiếm cho: "${parsed.correctedQuery || query}"`,
-          isAiGenerated: true,
+          isAiGenerated: Boolean(parsed.aiGenerated),
         };
 
         setCachedResult(cacheKey, aiResult);
         return aiResult;
       }
     } catch (err) {
-      console.warn('[aiSearchService.expandQueryWithAI] Fallback về bộ quy tắc nội bộ:', err.message);
+      console.warn('[aiSearchService.expandQueryWithAI] Fallback về bộ quy tắc nội bộ:', err?.message || err);
     }
   }
 

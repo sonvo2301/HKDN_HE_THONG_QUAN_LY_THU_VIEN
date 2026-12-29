@@ -10,6 +10,7 @@ import {
   Expand,
   MapPin,
   BookOpen,
+  Bot,
   AlertCircle,
   AlertTriangle,
   ChevronRight,
@@ -25,6 +26,7 @@ import {
   computeConsolidatedReturnFinePreview,
   computeLoanOverdueForDate,
   LATE_FINE_PER_DAY,
+  MAX_RENEWALS_ALLOWED,
   returnApi,
 } from "../services/returnApi";
 import bookApi from "../services/bookApi";
@@ -170,6 +172,7 @@ export default function CheckoutSchedulePageMobile({
   onBack,
   onConfirm,
   onShowToast,
+  onOpenAi,
 }) {
   const isReturn = mode === "return";
 
@@ -693,7 +696,7 @@ export default function CheckoutSchedulePageMobile({
             "Bạn đang có sách quá hạn chưa đóng phạt. Vui lòng quét QR đóng phạt trước!"
           : isQuotaExceeded
             ? remainingQuota > 0
-              ? `Vượt hạn mức tối đa ${maxSlots} cuốn (BR01): đang mượn ${activeBorrowCount} + chọn ${bookCount} = ${projectedTotal}/${maxSlots}. Vui lòng bỏ tích bớt ${exceededBy} cuốn!`
+              ? `Vượt hạn mức tối đa ${maxSlots} cuốn: đang mượn ${activeBorrowCount} + chọn ${bookCount} = ${projectedTotal}/${maxSlots}. Vui lòng bỏ tích bớt ${exceededBy} cuốn!`
               : `Bạn đã đạt tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Vui lòng hoàn trả bớt sách trước khi mượn mới.`
             : noSlotAvailableForDate
               ? `Đã hết ca tiếp nhận trong ngày tại ${campusObj.name}, vui lòng chọn ngày khác.`
@@ -725,8 +728,8 @@ export default function CheckoutSchedulePageMobile({
       effectivePickupDate > maxReturnDateInfo.iso
     ) {
       const msg = maxReturnDateInfo.hasOverdue
-        ? `Có sách đã quá hạn — vui lòng đặt lịch trả trong vòng 3 ngày tới (tối đa ${maxReturnDateInfo.vi}) theo quy định BR06!`
-        : `Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`;
+        ? `Có sách đã quá hạn — vui lòng đặt lịch trả trong vòng 3 ngày tới (tối đa ${maxReturnDateInfo.vi}) theo quy định thư viện!`
+        : `Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định thư viện!`;
       setErrorMessage(msg);
       if (onShowToast) onShowToast(msg);
       return;
@@ -813,8 +816,8 @@ export default function CheckoutSchedulePageMobile({
         ? getCampusInfo(enforcedReturnCampus)
         : campusObj;
     const formattedDueDate = expectedDueDate
-      ? `${String(expectedDueDate).slice(0, 10).split("-").reverse().join("/")} (45 ngày - BR02)`
-      : "45 ngày kể từ khi nhận sách tại quầy (BR02)";
+      ? `${String(expectedDueDate).slice(0, 10).split("-").reverse().join("/")} (45 ngày)`
+      : "45 ngày kể từ khi nhận sách tại quầy";
     const order = {
       mode: isReturn ? "return" : "pickup",
       code: generatedCode || fallbackCode,
@@ -873,14 +876,26 @@ export default function CheckoutSchedulePageMobile({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div>
-            <h1 className="text-sm font-bold leading-tight">
+          <div className="flex-1 min-w-0">
+            <h1 className="text-sm font-bold leading-tight truncate">
               Đặt lịch thành công!
             </h1>
             <p className="text-[10px] text-teal-100/80">
               Thư viện UTH · Pick &amp; Go
             </p>
           </div>
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+              title="Trợ lý ảo AI Thư viện UTH"
+              aria-label="Mở Trợ lý AI"
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>AI</span>
+            </button>
+          )}
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center p-5 space-y-5">
@@ -1128,12 +1143,26 @@ export default function CheckoutSchedulePageMobile({
             Thư viện UTH · Pick & Go
           </p>
         </div>
-        {/* Badge BR05 */}
-        {!isReturn && (
-          <span className="shrink-0 text-[10px] font-bold text-amber-900 bg-amber-300 px-2 py-0.5 rounded-full">
-            Giữ 48h (BR05)
-          </span>
-        )}
+        {/* Badge BR05 & nút AI */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isReturn && (
+            <span className="shrink-0 text-[10px] font-bold text-amber-900 bg-amber-300 px-2 py-0.5 rounded-full">
+              Giữ 48h
+            </span>
+          )}
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+              title="Trợ lý ảo AI Thư viện UTH"
+              aria-label="Mở Trợ lý AI"
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>AI</span>
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Nội dung cuộn */}
@@ -1190,7 +1219,7 @@ export default function CheckoutSchedulePageMobile({
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div>
                     <strong className="block text-rose-900">
-                      Vượt hạn mức {maxSlots} cuốn (BR01) — Đã chặn mượn sách!
+                      Vượt hạn mức {maxSlots} cuốn — Đã chặn mượn sách!
                     </strong>
                     <p className="text-rose-800 leading-snug mt-0.5">
                       {remainingQuota > 0
@@ -1301,41 +1330,84 @@ export default function CheckoutSchedulePageMobile({
                           {(book.code || "BK").split("-")[0]}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-bold text-slate-800 leading-snug line-clamp-2">
-                            {book.title}
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                            {book.author} ·{" "}
-                            <span className="font-mono">{book.code}</span>
-                          </p>
                           {isReturn ? (
-                            <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                              {book.dueDate && (
-                                <span className="text-[10px] font-mono text-slate-500">
-                                  Hạn trả: {book.dueDate}
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <p
+                                  className="flex-1 min-w-0 text-xs font-bold text-slate-800 truncate"
+                                  title={book.title}
+                                >
+                                  {book.title}
+                                </p>
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-[#00666b] border border-teal-200 shrink-0">
+                                  {normalizeCampusCode(
+                                    book.campusCode ||
+                                      book.pickupCampus ||
+                                      book.campus,
+                                  ) ||
+                                    enforcedReturnCampus ||
+                                    "CS1"}
                                 </span>
-                              )}
+                              </div>
+                              <div className="flex items-center justify-between gap-1.5 text-[10px] text-slate-500 min-w-0">
+                                <div className="flex items-center gap-1 min-w-0 flex-1">
+                                  <span
+                                    className="font-mono font-semibold text-slate-600 truncate"
+                                    title={book.code || undefined}
+                                  >
+                                    {book.code || "—"}
+                                  </span>
+                                  <span
+                                    className="text-slate-300 shrink-0"
+                                    aria-hidden="true"
+                                  >
+                                    •
+                                  </span>
+                                  <span className="shrink-0 whitespace-nowrap">
+                                    Gia hạn:{" "}
+                                    {book.renewCount ?? book.renewalCount ?? 0}/
+                                    {MAX_RENEWALS_ALLOWED}
+                                  </span>
+                                </div>
+                                {book.dueDate && (
+                                  <span className="font-mono font-semibold text-slate-700 shrink-0 whitespace-nowrap ml-auto">
+                                    Hạn: {book.dueDate}
+                                  </span>
+                                )}
+                              </div>
                               {returnProjected &&
                                 returnProjected.overdueDays > 0 && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                                    Quá hạn {returnProjected.overdueDays} ngày (
-                                    {returnProjected.fineAmount.toLocaleString(
-                                      "vi-VN",
-                                    )}
-                                    đ)
-                                  </span>
+                                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                                      Quá hạn {returnProjected.overdueDays} ngày
+                                      (
+                                      {returnProjected.fineAmount.toLocaleString(
+                                        "vi-VN",
+                                      )}
+                                      đ)
+                                    </span>
+                                  </div>
                                 )}
                             </div>
                           ) : (
-                            <span
-                              className={`inline-block mt-1 text-[10px] font-bold ${
-                                isOk ? "text-emerald-700" : "text-rose-700"
-                              }`}
-                            >
-                              {isOk
-                                ? `Còn ${campusQty} cuốn tại ${selectedCampus}`
-                                : `Hết tại ${selectedCampus}${alts.length > 0 ? ` · Còn: ${alts.map((a) => `${a.code}(${a.qty})`).join(", ")}` : ""}`}
-                            </span>
+                            <>
+                              <p className="text-xs font-bold text-slate-800 leading-snug line-clamp-2">
+                                {book.title}
+                              </p>
+                              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                                {book.author} ·{" "}
+                                <span className="font-mono">{book.code}</span>
+                              </p>
+                              <span
+                                className={`inline-block mt-1 text-[10px] font-bold ${
+                                  isOk ? "text-emerald-700" : "text-rose-700"
+                                }`}
+                              >
+                                {isOk
+                                  ? `Còn ${campusQty} cuốn tại ${selectedCampus}`
+                                  : `Hết tại ${selectedCampus}${alts.length > 0 ? ` · Còn: ${alts.map((a) => `${a.code}(${a.qty})`).join(", ")}` : ""}`}
+                              </span>
+                            </>
                           )}
                         </div>
                       </li>
@@ -1487,12 +1559,12 @@ export default function CheckoutSchedulePageMobile({
             </h2>
             {!isReturn ? (
               <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                Giữ đơn 48h (BR05)
+                Giữ đơn 48h
               </span>
             ) : maxReturnDateInfo.vi ? (
               <span className="text-[10px] text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                Tối đa {maxReturnDateInfo.vi} (BR06
-                {maxReturnDateInfo.hasOverdue ? " · +3 ngày" : ""})
+                Tối đa {maxReturnDateInfo.vi}
+                {maxReturnDateInfo.hasOverdue ? " · +3 ngày" : ""}
               </span>
             ) : null}
           </div>
@@ -1523,14 +1595,14 @@ export default function CheckoutSchedulePageMobile({
               <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
                 <Info className="w-3 h-3 shrink-0" />
                 Đặt lịch trong vòng 7 ngày tới; đơn giữ quầy 48h kể từ giờ hẹn
-                (BR05).
+.
               </p>
             ) : maxReturnDateInfo.vi ? (
               <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1 mt-0.5">
                 <Info className="w-3 h-3 shrink-0" />
                 {maxReturnDateInfo.hasOverdue
-                  ? `Có sách đã quá hạn — theo quy định BR06, vui lòng đặt lịch mang trả trong vòng 3 ngày tới (tối đa ${maxReturnDateInfo.vi}).`
-                  : `Theo quy định BR06, ngày hẹn trả sớm không được vượt quá hạn trả ${maxReturnDateInfo.vi}.`}
+                  ? `Có sách đã quá hạn — theo quy định thư viện, vui lòng đặt lịch mang trả trong vòng 3 ngày tới (tối đa ${maxReturnDateInfo.vi}).`
+                  : `theo quy định thư viện, ngày hẹn trả sớm không được vượt quá hạn trả ${maxReturnDateInfo.vi}.`}
               </p>
             ) : null}
           </div>
@@ -1717,15 +1789,15 @@ export default function CheckoutSchedulePageMobile({
                   vào khay chờ trước giờ bạn tới.
                 </li>
                 <li>
-                  • <strong>Thời hạn mượn (BR02):</strong> 45 ngày kể từ khi
+                  • <strong>Thời hạn mượn:</strong> 45 ngày kể từ khi
                   nhận tại quầy.
                 </li>
                 <li>
-                  • <strong>Bảo lưu đơn (BR05):</strong> Hủy tự động & phục hồi
+                  • <strong>Bảo lưu đơn:</strong> Hủy tự động & phục hồi
                   kho sau 48h không đến lấy.
                 </li>
                 <li>
-                  • <strong>Gia hạn (BR03):</strong> Tối đa 1 lần (+45 ngày/lần)
+                  • <strong>Gia hạn:</strong> Tối đa 1 lần (+45 ngày/lần)
                   trực tuyến hoặc tại quầy.
                 </li>
               </>
@@ -1736,15 +1808,15 @@ export default function CheckoutSchedulePageMobile({
                   nhận trong dưới 30 giây.
                 </li>
                 <li>
-                  • <strong>Phí trễ hạn (BR04):</strong> 5.000 VNĐ / ngày /
+                  • <strong>Phí trễ hạn:</strong> 5.000 VNĐ / ngày /
                   cuốn, tính tự động trên hệ thống.
                 </li>
                 <li>
-                  • <strong>Hẹn trả (BR06):</strong> Ngày hẹn trả không vượt quá
+                  • <strong>Hẹn trả:</strong> Ngày hẹn trả không vượt quá
                   hạn trả; phiếu có hiệu lực hết ngày hẹn.
                 </li>
                 <li>
-                  • <strong>Phong tỏa (BR01):</strong> Tài khoản bị khóa mượn
+                  • <strong>Phong tỏa:</strong> Tài khoản bị khóa mượn
                   mới nếu còn phí phạt chưa thanh toán.
                 </li>
               </>

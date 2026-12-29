@@ -233,3 +233,74 @@ Mọi API trong hệ thống đều trả về theo định dạng thống nhấ
     "fineStatus": "PAID"
   }
   ```
+
+---
+
+### 🤖 2.6. Trợ lý AI Thủ thư số UTH
+
+Gemini chỉ được gọi từ backend; không cấu hình khóa AI trong biến môi trường `VITE_*` của frontend. Backend giới hạn nội dung request và tốc độ gọi. Câu hỏi về tài khoản cá nhân phải được xử lý qua API nghiệp vụ đã xác thực, không đưa lịch sử riêng tư vào prompt.
+
+#### `POST /api/ai/chat`
+
+* **Quyền:** Công khai; giới hạn 15 yêu cầu/phút theo địa chỉ client.
+* **Mô tả:** Trả lời câu hỏi thư viện. Backend tự tải lại sách theo ID từ danh mục trước khi đưa tham chiếu vào prompt; ID không tồn tại bị bỏ qua.
+* **Request:**
+  ```json
+  {
+    "message": "Tìm sách logistics",
+    "history": [
+      { "role": "user", "text": "Tôi cần giáo trình chuyên ngành" },
+      { "role": "model", "text": "Bạn muốn tìm ngành nào?" }
+    ],
+    "bookIds": [301, 302]
+  }
+  ```
+* `message` tối đa 1.200 ký tự; `history` tối đa 8 lượt; mỗi lượt chỉ nhận `user` hoặc `model`; `bookIds` tối đa 12 ID.
+* **Response (`data`):**
+  ```json
+  {
+    "requestId": "d5f7aeba-60f0-43c0-a780-6ca2048a7df4",
+    "text": "Các tài liệu phù hợp đã được xác minh trong danh mục.",
+    "matchedBooks": [
+      {
+        "id": 301,
+        "title": "Quản trị chuỗi cung ứng",
+        "author": "Nguyễn Văn A",
+        "code": "UTH-LOG-007",
+        "category": "Logistics & Quản lý chuỗi cung ứng",
+        "shelfLocation": "B1",
+        "availableQuantity": 4,
+        "totalQuantity": 6,
+        "cs1Quantity": 2,
+        "cs2Quantity": 1,
+        "cs3Quantity": 1
+      }
+    ],
+    "source": "ai",
+    "intent": "book_search",
+    "generatedAt": "2026-12-25T10:00:00"
+  }
+  ```
+* Backend trả `source` là `ai`, `instant` hoặc `guardrail`. Các câu hỏi tài khoản bị backend chặn khỏi Gemini và lịch sử tương ứng bị loại khỏi prompt; frontend có thể gắn `personal` hoặc `fallback` cho câu trả lời xử lý cục bộ.
+
+#### `POST /api/ai/search-intent`
+
+* **Quyền:** Công khai; giới hạn 30 yêu cầu/phút theo địa chỉ client.
+* **Request:** `{ "query": "lap trinh phyton" }` (tối đa 200 ký tự).
+* **Response (`data`):** `{ "success": true, "originalQuery": "lap trinh phyton", "correctedQuery": "lập trình Python", "keywords": ["python"], "category": "Công nghệ thông tin", "explanation": "Tìm sách CNTT", "aiGenerated": true }`. Danh mục luôn được chuẩn hóa về một trong 12 ngành UTH hoặc `ALL`.
+
+#### `POST /api/ai/feedback`
+
+* **Quyền:** Công khai; giới hạn 30 yêu cầu/phút. Chỉ lưu mã request, lượt hữu ích, nguồn phản hồi và thời điểm; không lưu câu hỏi, tài khoản hay IP.
+* **Request:** `{ "requestId": "d5f7aeba-60f0-43c0-a780-6ca2048a7df4", "helpful": true, "source": "ai" }`.
+* `source` thuộc một trong `ai`, `instant`, `personal`, `fallback`, `guardrail`; gửi lại cùng `requestId` sẽ cập nhật phiếu đánh giá.
+
+#### `GET /api/ai/metrics`
+
+* **Quyền:** Chỉ `ADMIN`.
+* **Response (`data`):** `{ "totalVotes": 20, "helpfulVotes": 15, "notHelpfulVotes": 5, "helpfulRatePercent": 75.0 }` — tổng hợp 30 ngày gần nhất.
+
+#### Cấu hình backend
+
+* `GEMINI_API_KEY`: khóa Gemini chỉ đặt ở môi trường backend / `.env` gốc.
+* `GEMINI_MODEL`: tùy chọn, mặc định `gemini-2.0-flash-lite`.

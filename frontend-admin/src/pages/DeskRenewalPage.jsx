@@ -444,7 +444,7 @@ export default function DeskRenewalPage() {
               {successResult.renewedItems.map((it) => (
                 <li key={it.borrowDetailId}>
                   <strong>{it.bookTitle}</strong>
-                  {it.copyCode ? ` (${it.copyCode})` : ''}: {it.oldDueDate} → <strong>{it.newDueDate}</strong> (Lượt {it.renewalCount}/2)
+                  {it.copyCode ? ` (${it.copyCode})` : ''}: {it.oldDueDate} → <strong>{it.newDueDate}</strong> (Lượt {it.renewalCount}/{it.maxRenewals || 1})
                 </li>
               ))}
             </ul>

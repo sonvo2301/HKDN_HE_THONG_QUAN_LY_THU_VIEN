@@ -40,7 +40,7 @@ export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
         <aside
           role="status"
           aria-live="polite"
-          className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-3 duration-200 select-none max-w-sm"
+          className="fixed top-20 right-6 z-[10050] animate-in fade-in slide-in-from-top-3 duration-200 select-none max-w-sm"
         >
           <div className="relative overflow-hidden rounded-2xl bg-slate-900/95 text-white p-3.5 pl-4 pr-4 shadow-2xl shadow-slate-950/40 border border-slate-700/80 backdrop-blur-md ring-1 ring-white/10 flex items-center gap-3">
             <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-teal-400 via-emerald-400 to-teal-400" />
@@ -90,17 +90,17 @@ export default function ActiveLoansPage({ onNavigateCatalog, onShowToast }) {
 
             <p className="text-xs sm:text-sm text-teal-100/90 leading-relaxed font-normal">
               Quản lý chi tiết hạn hoàn trả các giáo trình đang giữ, gia hạn
-              trực tuyến thêm 45 ngày (BR03) và nhận sách tại quầy Pick & Go.
+              trực tuyến thêm 45 ngày và nhận sách tại quầy Pick & Go.
             </p>
 
             <div className="flex items-center gap-4 pt-1 text-xs text-teal-200/90 flex-wrap font-medium">
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                Thời hạn mượn: 14 ngày (BR02)
+                Thời hạn mượn: 14 ngày
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />
-                Gia hạn online: 1 lần (+45 ngày) (BR03)
+                Gia hạn online: 1 lần (+45 ngày)
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-300" />

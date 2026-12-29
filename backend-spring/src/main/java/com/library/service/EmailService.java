@@ -1,6 +1,7 @@
 package com.library.service;
 
 import com.library.util.EmailTemplateHelper;
+import jakarta.annotation.PostConstruct;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
@@ -9,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -28,7 +30,7 @@ import java.util.regex.Pattern;
 public class EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
-    private static final String DEFAULT_FROM_EMAIL = "thuvien@ut.edu.vn";
+    private static final String DEFAULT_FROM_EMAIL = "thuvienuth@gmail.com";
     private static final String QR_CID = "qrCodeImage";
     private static final Pattern INLINE_PNG_DATA_URI = Pattern
             .compile("src=\"data:image/png;base64,([A-Za-z0-9+/=\\r\\n]+)\"");
@@ -45,6 +47,25 @@ public class EmailService {
     public EmailService(JavaMailSender mailSender, EmailTemplateHelper emailTemplateHelper) {
         this.mailSender = mailSender;
         this.emailTemplateHelper = emailTemplateHelper;
+    }
+
+    @PostConstruct
+    public void normalizeMailCredentials() {
+        this.fromEmail = this.fromEmail != null ? this.fromEmail.trim() : "";
+        this.mailPassword = this.mailPassword != null ? this.mailPassword.replaceAll("\\s+", "") : "";
+        if (this.mailSender instanceof JavaMailSenderImpl impl) {
+            if (impl.getUsername() != null) {
+                impl.setUsername(impl.getUsername().trim());
+            }
+            if (impl.getPassword() != null) {
+                impl.setPassword(impl.getPassword().replaceAll("\\s+", ""));
+            }
+        }
+        if (isMailConfigured()) {
+            log.info("SMTP đã cấu hình với tài khoản: {}", this.fromEmail);
+        } else {
+            log.warn("SMTP chưa cấu hình MAIL_USERNAME / MAIL_PASSWORD trong môi trường.");
+        }
     }
 
     public boolean isMailConfigured() {
@@ -140,6 +161,9 @@ public class EmailService {
                     <p style="font-size: 12px; word-break: break-all; color: #0f766e; background: #f0fdfa; padding: 10px 12px; border-radius: 8px; border: 1px solid #99f6e4;">%s</p>
                     <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Nếu bạn không thực hiện đăng ký này, vui lòng bỏ qua email.</p>
                   </div>
+                  <div style="background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 14px 28px; text-align: center; font-size: 12px; color: #64748b;">
+                    Email hỗ trợ: <a href="mailto:thuvienuth@gmail.com" style="color: #00666B; text-decoration: none; font-weight: 600;">thuvienuth@gmail.com</a> | Hotline: (028) 3899 2862
+                  </div>
                 </div>
                 """
                 .formatted(safeName, safeId, safeUrl, safeUrl);
@@ -229,12 +253,15 @@ public class EmailService {
             String pickupDeadline,
             List<EmailTemplateHelper.BookItem> books,
             String qrDataUri) {
+        try {
+            String subject = "Đơn mượn sách #" + orderId + " đã sẵn sàng nhận tại quầy - Thư viện UTH";
+            String html = emailTemplateHelper.buildOrderReadyNoticeHtml(
+                    studentName, studentId, orderId, pickupDeadline, books, qrDataUri);
 
-        String subject = "Đơn mượn sách #" + orderId + " đã sẵn sàng nhận tại quầy - Thư viện UTH";
-        String html = emailTemplateHelper.buildOrderReadyNoticeHtml(
-                studentName, studentId, orderId, pickupDeadline, books, qrDataUri);
-
-        sendHtmlEmail(toEmail, subject, html);
+            sendHtmlEmail(toEmail, subject, html);
+        } catch (Exception e) {
+            log.error("Lỗi khi tạo/gửi email sẵn sàng nhận sách cho đơn #{} tới {}: {}", orderId, toEmail, e.getMessage(), e);
+        }
     }
 
     /*
@@ -265,12 +292,15 @@ public class EmailService {
             String dueDate,
             int daysRemaining,
             List<EmailTemplateHelper.BookItem> books) {
+        try {
+            String subject = "Nhắc nhở: Sắp đến hạn trả sách đơn #" + orderId + " - Thư viện UTH";
+            String html = emailTemplateHelper.buildDueReminderHtml(
+                    studentName, studentId, orderId, dueDate, daysRemaining, books);
 
-        String subject = "Nhắc nhở: Sắp đến hạn trả sách đơn #" + orderId + " - Thư viện UTH";
-        String html = emailTemplateHelper.buildDueReminderHtml(
-                studentName, studentId, orderId, dueDate, daysRemaining, books);
-
-        sendHtmlEmail(toEmail, subject, html);
+            sendHtmlEmail(toEmail, subject, html);
+        } catch (Exception e) {
+            log.error("Lỗi khi tạo/gửi email nhắc hạn cho đơn #{} tới {}: {}", orderId, toEmail, e.getMessage(), e);
+        }
     }
 
     /*
@@ -302,12 +332,15 @@ public class EmailService {
             int overdueDays,
             long estimatedFine,
             List<EmailTemplateHelper.BookItem> books) {
+        try {
+            String subject = "CẢNH BÁO QUÁ HẠN: Vui lòng hoàn trả sách đơn #" + orderId + " - Thư viện UTH";
+            String html = emailTemplateHelper.buildOverdueReminderHtml(
+                    studentName, studentId, orderId, dueDate, overdueDays, estimatedFine, books);
 
-        String subject = "CẢNH BÁO QUÁ HẠN: Vui lòng hoàn trả sách đơn #" + orderId + " - Thư viện UTH";
-        String html = emailTemplateHelper.buildOverdueReminderHtml(
-                studentName, studentId, orderId, dueDate, overdueDays, estimatedFine, books);
-
-        sendHtmlEmail(toEmail, subject, html);
+            sendHtmlEmail(toEmail, subject, html);
+        } catch (Exception e) {
+            log.error("Lỗi khi tạo/gửi email cảnh báo quá hạn cho đơn #{} tới {}: {}", orderId, toEmail, e.getMessage(), e);
+        }
     }
 
     /*
@@ -338,12 +371,15 @@ public class EmailService {
             List<EmailTemplateHelper.BookItem> books,
             long fineAmount,
             String fineReason) {
+        try {
+            String subject = "Xác nhận trả sách thành công #" + orderId + " - Thư viện UTH";
+            String html = emailTemplateHelper.buildReturnNoticeHtml(
+                    studentName, studentId, orderId, returnDate, books, fineAmount, fineReason);
 
-        String subject = "Xác nhận trả sách thành công #" + orderId + " - Thư viện UTH";
-        String html = emailTemplateHelper.buildReturnNoticeHtml(
-                studentName, studentId, orderId, returnDate, books, fineAmount, fineReason);
-
-        sendHtmlEmail(toEmail, subject, html);
+            sendHtmlEmail(toEmail, subject, html);
+        } catch (Exception e) {
+            log.error("Lỗi khi tạo/gửi email xác nhận trả sách cho đơn #{} tới {}: {}", orderId, toEmail, e.getMessage(), e);
+        }
     }
 
     /*

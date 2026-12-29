@@ -393,7 +393,7 @@ export default function CheckoutSchedulePagePC({
     if (isQuotaExceeded) {
       setErrorMessage(
         remainingQuota > 0
-          ? `Vượt hạn mức mượn tối đa ${maxSlots} cuốn (BR01). Hiện bạn đang mượn/đặt ${activeBorrowCount} cuốn và chọn ${selectedBooks.length} cuốn (tổng ${projectedTotal}/${maxSlots}). Vui lòng bỏ tích hoặc xóa bớt ít nhất ${exceededBy} cuốn!`
+          ? `Vượt hạn mức mượn tối đa ${maxSlots} cuốn. Hiện bạn đang mượn/đặt ${activeBorrowCount} cuốn và chọn ${selectedBooks.length} cuốn (tổng ${projectedTotal}/${maxSlots}). Vui lòng bỏ tích hoặc xóa bớt ít nhất ${exceededBy} cuốn!`
           : `Bạn đã đạt hạn mức tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Vui lòng hoàn trả bớt sách trước khi tạo đơn mượn mới.`,
       );
       return;
@@ -448,14 +448,14 @@ export default function CheckoutSchedulePagePC({
         pickupAddress: selectedCampusObj.address,
         pickupCounter: selectedCampusObj.counter,
         dueDate: result.expectedDueDate
-          ? `${String(result.expectedDueDate).split("-").reverse().join("/")} (45 ngày - BR02)`
-          : "45 ngày kể từ khi ký nhận tại quầy (BR02)",
+          ? `${String(result.expectedDueDate).split("-").reverse().join("/")} (45 ngày)`
+          : "45 ngày kể từ khi ký nhận tại quầy",
         books: [...selectedBooks],
         totalBooks: selectedBooks.length,
         status: result.status || "NEW",
         studentNote: studentNote.trim(),
         createdAt: new Date().toLocaleDateString("vi-VN"),
-        expireTime48h: "48 giờ sau khi đơn được soạn sẵn (BR05)",
+        expireTime48h: "48 giờ sau khi đơn được soạn sẵn",
         qrCodeBase64: result.qrCodeBase64,
       };
 
@@ -549,7 +549,7 @@ export default function CheckoutSchedulePagePC({
               }`}
             >
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-200/80 block">
-                Hạn mức BR01
+                Hạn mức mượn
               </span>
               <strong
                 className={`text-sm font-black font-mono ${
@@ -564,7 +564,7 @@ export default function CheckoutSchedulePagePC({
             </div>
             <div className="px-4 py-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 text-center flex flex-col items-center justify-center">
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-200/80 block">
-                Thời Hạn BR02
+                Thời Hạn Mượn
               </span>
               <strong className="text-sm font-black text-amber-300 font-mono">
                 45 ngày
@@ -620,7 +620,7 @@ export default function CheckoutSchedulePagePC({
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <strong className="text-rose-900 block">
-                      Vượt hạn mức mượn tối đa {maxSlots} cuốn (BR01) — Đã tạm
+                      Vượt hạn mức mượn tối đa {maxSlots} cuốn — Đã tạm
                       chặn mượn sách!
                     </strong>
                     <p className="text-[11px] text-rose-800 leading-relaxed">
@@ -857,19 +857,19 @@ export default function CheckoutSchedulePagePC({
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>
-                  Thời hạn mượn: <strong>45 ngày</strong> (BR02)
+                  Thời hạn mượn: <strong>45 ngày</strong>
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#00666B] shrink-0" />
                 <span>
-                  Gia hạn trực tuyến: <strong>+45 ngày</strong> (BR03)
+                  Gia hạn trực tuyến: <strong>+45 ngày</strong>
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
-                  Phạt quá hạn: <strong>5.000đ/ngày</strong> (BR04)
+                  Phạt quá hạn: <strong>5.000đ/ngày</strong>
                 </span>
               </div>
             </div>
@@ -1089,7 +1089,7 @@ export default function CheckoutSchedulePagePC({
             <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200/90 text-xs text-amber-900 space-y-1.5">
               <div className="flex items-center gap-2 font-bold text-amber-900">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Lưu ý quan trọng về đơn mượn (BR05)</span>
+                <span>Lưu ý quan trọng về đơn mượn</span>
               </div>
               <p className="text-[11px] text-amber-800 leading-relaxed">
                 Đơn hàng sẽ được tự động hủy và sách chuyển lại về kho chung nếu

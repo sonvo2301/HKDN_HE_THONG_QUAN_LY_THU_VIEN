@@ -150,6 +150,36 @@ export const authApi = {
   },
 
   /**
+   * Cập nhật thông tin cá nhân (họ tên, số điện thoại, chuyên ngành) của người dùng hiện tại
+   * @param {{ fullName: string, phone?: string, major?: string | null }} payload
+   */
+  async updateProfile({ fullName, phone = '', major = null }) {
+    const cleanMajor = typeof major === 'string' && major.trim() ? major.trim() : null;
+    const response = await axiosClient.patch('/auth/me', {
+      fullName: (fullName || '').trim(),
+      phone: (phone || '').trim() || null,
+      major: cleanMajor,
+    });
+    const user = response?.data || response;
+    if (user) {
+      saveAuthSession(null, user);
+    }
+    return user;
+  },
+
+  /**
+   * Đổi mật khẩu của người dùng hiện tại
+   * @param {{ currentPassword: string, newPassword: string }} payload
+   */
+  async changePassword({ currentPassword, newPassword }) {
+    const response = await axiosClient.post('/auth/change-password', {
+      currentPassword,
+      newPassword,
+    });
+    return response?.data || response;
+  },
+
+  /**
    * Cập nhật chuyên ngành đào tạo của sinh viên hiện tại
    * @param {string | null} major
    */

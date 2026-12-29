@@ -56,12 +56,12 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
   // Form State - Login
   const [loginIdentifier, setLoginIdentifier] = useState(() => {
     try {
-      return localStorage.getItem("uth_remembered_login_id") || "2151053001";
+      return localStorage.getItem("uth_remembered_login_id") || "";
     } catch {
-      return "2151053001";
+      return "";
     }
   });
-  const [loginPassword, setLoginPassword] = useState("Matkhau@123");
+  const [loginPassword, setLoginPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
@@ -314,7 +314,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
       );
       if (onAuthSuccess) {
         onAuthSuccess({
-          name: user.fullName || user.name || "Nguyễn Văn A",
+          name: user.fullName || user.name || "Sinh viên",
           studentId: user.studentId || user.username || loginIdentifier,
           email: user.email || `${loginIdentifier}@ut.edu.vn`,
         });
@@ -406,14 +406,6 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
           "Không thể đăng ký tài khoản. Vui lòng kiểm tra lại thông tin.",
       );
     }
-  };
-
-  // Điền nhanh thông tin sinh viên mẫu để trải nghiệm
-  const handleFillDemoStudent = () => {
-    setLoginIdentifier("2151053001");
-    setLoginPassword("Matkhau@123");
-    setErrorMsg("");
-    showToast("Đã điền tài khoản mẫu UTH: 2151053001");
   };
 
   return (
@@ -797,20 +789,6 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                       className="text-[#00666B] font-bold hover:underline cursor-pointer"
                     >
                       Đăng ký ngay
-                    </button>
-                  </div>
-
-                  {/* Nút hỗ trợ test tài khoản mẫu UTH */}
-                  <div className="text-center pt-0.5">
-                    <button
-                      type="button"
-                      onClick={handleFillDemoStudent}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 hover:bg-teal-50 text-[11px] font-medium text-slate-600 hover:text-[#00666B] transition-colors cursor-pointer border border-slate-200/80"
-                    >
-                      <span>Điền nhanh tài khoản mẫu:</span>
-                      <strong className="font-mono text-slate-800">
-                        2151053001
-                      </strong>
                     </button>
                   </div>
 
@@ -1412,7 +1390,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                   </strong>
                   <p className="text-slate-600 mt-0.5 leading-relaxed">
                     Xuất trình mã QR trên phiếu mượn tại quầy thủ thư để nhận
-                    sách. Đơn đặt trước được giữ trong 48h (BR05).
+                    sách. Đơn đặt trước được giữ trong 48h.
                   </p>
                 </div>
               </div>
@@ -1565,13 +1543,13 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
             <div className="overflow-y-auto space-y-3.5 text-xs text-slate-600 leading-relaxed pr-2">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <h4 className="font-bold text-slate-900 text-sm">
-                  1. Quy định mượn tài liệu (BR01 - BR05)
+                  1. Quy định mượn tài liệu
                 </h4>
                 <p>
                   Sinh viên được mượn tối đa 20 cuốn giáo trình trong thời hạn
-                  45 ngày (BR02). Được gia hạn trực tuyến tối đa 1 lần, mỗi lần
-                  thêm 45 ngày (BR03). Đơn đặt mượn trước được giữ tại quầy
-                  trong 48h (BR05).
+                  45 ngày. Được gia hạn trực tuyến tối đa 1 lần, mỗi lần
+                  thêm 45 ngày. Đơn đặt mượn trước được giữ tại quầy
+                  trong 48h.
                 </p>
               </div>
 
@@ -1581,7 +1559,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                 </h4>
                 <p>
                   Sinh viên có trách nhiệm bảo quản nguyên vẹn mã vạch, bìa và
-                  trang sách. Phí phạt trả trễ hạn là 5.000đ/cuốn/ngày (BR04).
+                  trang sách. Phí phạt trả trễ hạn là 5.000đ/cuốn/ngày.
                 </p>
               </div>
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import CartDrawerMobile from '../components/responsive/CartDrawerMobile';
 import borrowApi from '../services/borrowApi';
 
@@ -46,6 +46,10 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('renders books in Step 1 and shows Undo banner after removing an item', () => {
     const onRemoveItem = vi.fn();
     const onAddItem = vi.fn();
@@ -77,6 +81,9 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
   });
 
   it('navigates to Step 2, selects campus and submits borrow order with NEW status and expectedDueDate', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-28T08:00:00'));
+
     borrowApi.checkStudentBorrowEligibility.mockResolvedValue({ eligible: true });
     borrowApi.createBorrowOrder.mockResolvedValueOnce({
       orderCode: 'DH-UTH-2026-888',
@@ -121,7 +128,7 @@ describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
         expect.objectContaining({
           orderCode: 'DH-UTH-2026-888',
           status: 'NEW',
-          dueDate: '05/06/2026 (45 ngày - BR02)',
+          dueDate: '05/06/2026 (45 ngày)',
         })
       );
       expect(onClose).toHaveBeenCalled();

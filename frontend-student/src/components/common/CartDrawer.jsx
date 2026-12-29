@@ -416,7 +416,7 @@ export default function CartDrawer({
     if (isQuotaExceeded) {
       setErrorMsg(
         remainingQuota > 0
-          ? `Vượt hạn mức mượn tối đa ${maxSlots} cuốn (BR01). Hiện bạn đang mượn/đặt ${activeBorrowCount} cuốn và chọn ${selectedCount} cuốn (tổng ${projectedTotal}/${maxSlots}). Vui lòng bỏ tích hoặc xóa bớt ít nhất ${exceededBy} cuốn!`
+          ? `Vượt hạn mức mượn tối đa ${maxSlots} cuốn. Hiện bạn đang mượn/đặt ${activeBorrowCount} cuốn và chọn ${selectedCount} cuốn (tổng ${projectedTotal}/${maxSlots}). Vui lòng bỏ tích hoặc xóa bớt ít nhất ${exceededBy} cuốn!`
           : `Bạn đã đạt hạn mức tối đa ${activeBorrowCount}/${maxSlots} cuốn đang mượn/đặt. Vui lòng hoàn trả bớt sách trước khi tạo đơn mượn mới.`,
       );
       return;
@@ -465,7 +465,7 @@ export default function CartDrawer({
         orderId: res?.orderId,
         pickupDate: `${pickupDate} (${pickupTime})`,
         dueDate: res?.expectedDueDate
-          ? `${String(res.expectedDueDate).split("-").reverse().join("/")} (45 ngày - BR02)`
+          ? `${String(res.expectedDueDate).split("-").reverse().join("/")} (45 ngày)`
           : "45 ngày kể từ khi nhận sách tại quầy",
         campus: `${campusObj?.name} - ${campusObj?.address}`,
         pickupCampus: selectedCampus,
@@ -539,7 +539,7 @@ export default function CartDrawer({
             <div className="flex items-center justify-between text-[11px] font-bold mb-1.5">
               <span className="text-teal-100 flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5 text-amber-300" />
-                <span>Hạn mức mượn đồng thời (BR01):</span>
+                <span>Hạn mức mượn đồng thời:</span>
               </span>
               <span className="font-mono text-[11px]">
                 <strong
@@ -686,7 +686,7 @@ export default function CartDrawer({
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="font-bold text-rose-900 leading-snug">
-                      Vượt hạn mức mượn tối đa {maxSlots} cuốn (BR01) — Đã tạm
+                      Vượt hạn mức mượn tối đa {maxSlots} cuốn — Đã tạm
                       chặn mượn sách!
                     </p>
                     <p className="text-[11px] text-rose-800 leading-relaxed">
@@ -997,7 +997,7 @@ export default function CartDrawer({
                   <span>Thời Gian Hẹn Lấy Sách Tại Quầy</span>
                 </h3>
                 <span className="text-[11px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                  Giữ tối đa 48h (BR05)
+                  Giữ tối đa 48h
                 </span>
               </div>
 

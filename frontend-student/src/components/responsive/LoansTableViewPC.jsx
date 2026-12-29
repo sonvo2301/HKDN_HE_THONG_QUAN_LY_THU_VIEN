@@ -60,110 +60,8 @@ function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
  */
 export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
   const isDesktopTable = useMediaQuery("(min-width: 1024px)");
-  // Dữ liệu mẫu danh sách tài liệu đang mượn phong phú đại diện đầy đủ các trạng thái
-  const [loans, setLoans] = useState([
-    {
-      id: 1,
-      bookId: 101,
-      orderCode: "PM-UTH-2026-089",
-      title: "Lập trình Python từ cơ bản đến nâng cao",
-      code: "CNTT-PY-001",
-      author: "TS. Nguyễn Văn A",
-      category: "CÔNG NGHỆ THÔNG TIN",
-      publisher: "NXB Đại học Quốc gia TP.HCM",
-      publishYear: 2024,
-      borrowDate: "28/10/2026",
-      dueDate: "11/11/2026",
-      dueTimestamp: new Date("2026-11-11").getTime(),
-      totalDurationDays: 45,
-      elapsedDays: 6,
-      renewCount: 0,
-      daysLeft: 8,
-      status: "NORMAL", // NORMAL | WARNING | OVERDUE
-      campus: "Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)",
-      shelfLocation: "Khu CNTT · Kệ A2 - Tầng 3",
-      callNumber: "681.31 CNTT 2024",
-      coverBg: "#0f4c81",
-      copyBarcode: "UTH-BC-10101",
-      librarian: "Nguyễn Thị Mai (Mã NV: TT-04)",
-    },
-    {
-      id: 2,
-      bookId: 102,
-      orderCode: "PM-UTH-2026-089",
-      title: "Kinh tế học vi mô ứng dụng",
-      code: "KT-VM-002",
-      author: "PGS.TS Trần Thị B",
-      category: "KINH TẾ",
-      publisher: "NXB Kinh tế TP.HCM",
-      publishYear: 2023,
-      borrowDate: "25/10/2026",
-      dueDate: "10/11/2026",
-      dueTimestamp: new Date("2026-11-10").getTime(),
-      totalDurationDays: 52, // Đã gia hạn +45 ngày
-      elapsedDays: 19,
-      renewCount: 1,
-      daysLeft: 2,
-      status: "WARNING", // Sắp hết hạn trong <= 3 ngày
-      campus: "Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)",
-      shelfLocation: "Khu Kinh tế · Kệ B1 - Tầng 1",
-      callNumber: "338.5 KT 2023",
-      coverBg: "#065f46",
-      copyBarcode: "UTH-BC-10204",
-      librarian: "Nguyễn Thị Mai (Mã NV: TT-04)",
-    },
-    {
-      id: 3,
-      bookId: 103,
-      orderCode: "PM-UTH-2026-072",
-      title: "Quản trị Logistics và Chuỗi cung ứng toàn cầu",
-      code: "LG-SCM-003",
-      author: "TS. Lê Hoàng Nam",
-      category: "LOGISTICS",
-      publisher: "NXB Giao thông Vận tải",
-      publishYear: 2024,
-      borrowDate: "15/10/2026",
-      dueDate: "29/10/2026",
-      dueTimestamp: new Date("2026-10-29").getTime(),
-      totalDurationDays: 45,
-      elapsedDays: 20,
-      renewCount: 0,
-      daysLeft: -6, // Quá hạn 6 ngày
-      status: "OVERDUE",
-      fineAmount: 30000, // 6 ngày * 5.000 VNĐ (BR04)
-      campus: "Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)",
-      shelfLocation: "Khu Logistics · Kệ C3 - Tầng 2",
-      callNumber: "658.7 LOG 2024",
-      coverBg: "#991b1b",
-      copyBarcode: "UTH-BC-10309",
-      librarian: "Trần Văn Hùng (Mã NV: TT-02)",
-    },
-    {
-      id: 4,
-      bookId: 104,
-      orderCode: "PM-UTH-2026-089",
-      title: "Cơ học kết cấu và Kháng chấn công trình cầu",
-      code: "XD-CK-004",
-      author: "ThS. Phạm Quốc Tuấn",
-      category: "XÂY DỰNG",
-      publisher: "NXB Xây dựng",
-      publishYear: 2023,
-      borrowDate: "01/11/2026",
-      dueDate: "15/11/2026",
-      dueTimestamp: new Date("2026-11-15").getTime(),
-      totalDurationDays: 45,
-      elapsedDays: 2,
-      renewCount: 0,
-      daysLeft: 12,
-      status: "NORMAL",
-      campus: "Cơ sở 2 (Trương Văn Hải, Tăng Nhơn Phú B, Thủ Đức)",
-      shelfLocation: "Khu Xây dựng · Kệ D2 - Tầng 4",
-      callNumber: "624.17 XD 2023",
-      coverBg: "#374151",
-      copyBarcode: "UTH-BC-10402",
-      librarian: "Lê Thu Trang (Mã NV: TT-05)",
-    },
-  ]);
+  // Khởi tạo rỗng để luôn đồng bộ trực tiếp từ CSDL, tránh nháy dữ liệu mẫu
+  const [loans, setLoans] = useState([]);
 
   const [pendingOrders, setPendingOrders] = useState([]);
   const [ordersByCode, setOrdersByCode] = useState({});
@@ -237,7 +135,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       orderId: order?.id,
       orderCode: code,
       status: order?.status || "NEW",
-      pickupDate: formatDateDisplay(order?.pickupDate, "Trong vòng 48h (BR05)"),
+      pickupDate: formatDateDisplay(order?.pickupDate, "Trong vòng 48h"),
       createdAt: formatDateDisplay(order?.createdAt, ""),
       createdAtRaw: order?.createdAt || "",
       campusCode,
@@ -795,7 +693,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           orderId: null,
           orderCode: code,
           status: loan.orderStatus || "BORROWED",
-          pickupDate: loan.borrowDate || "Trong vòng 48h (BR05)",
+          pickupDate: loan.borrowDate || "Trong vòng 48h",
           campus: loan.campus || "Cơ sở 1 - Võ Oanh (Bình Thạnh)",
           qrCodeBase64: null,
           books: [],
@@ -1342,7 +1240,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       if (appointmentDate > minDueIso) {
         if (onShowToast) {
           onShowToast(
-            "Ngày hẹn trả không được muộn hơn hạn trả của sách đã chọn (Quy tắc BR06)!",
+            "Ngày hẹn trả không được muộn hơn hạn trả của sách đã chọn (Quy định thư viện)!",
           );
         }
         return;
@@ -1505,7 +1403,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-500">Thời hạn giữ sách:</span>
             <span className="font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md">
-              48h (BR05)
+              48h
             </span>
           </div>
         </div>
@@ -1589,7 +1487,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Quy định BR04:</span>
+            <span className="text-slate-500">Mức phạt trễ hạn:</span>
             <span
               className={`font-bold px-2 py-0.5 rounded-md ${
                 stats.totalFines > 0
@@ -2236,7 +2134,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                               <div className="text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200/70">
                                 Phạt quá hạn:{" "}
                                 {(loan.fineAmount || 0).toLocaleString("vi-VN")}{" "}
-                                đ (BR04)
+                                đ
                               </div>
                             )}
 
@@ -2461,7 +2359,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                                         {(loan.fineAmount || 0).toLocaleString(
                                           "vi-VN",
                                         )}{" "}
-                                        đ (BR04)
+                                        đ
                                       </span>
                                     </div>
                                   ) : isWarning ? (
@@ -2558,7 +2456,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                       </span>
                       {isPendingPickup ? (
                         <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                          Giữ quầy 48h (BR05)
+                          Giữ quầy 48h
                         </span>
                       ) : (
                         <span className="text-[11px] font-semibold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full">
@@ -2635,20 +2533,20 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
           <Info className="w-4 h-4 text-[#00666B] shrink-0 mt-0.5" />
           <div className="space-y-1 leading-relaxed">
             <p>
-              • <strong>Chính sách gia hạn (BR03):</strong> Mỗi tài liệu được
+              • <strong>Chính sách gia hạn:</strong> Mỗi tài liệu được
               gia hạn tối đa{" "}
               <strong>{MAX_RENEWALS_ALLOWED} lần (+45 ngày/lần)</strong> qua
               cổng trực tuyến khi sách chưa quá hạn và kho sách còn bản sao khả
               dụng.
             </p>
             <p>
-              • <strong>Phạt trễ hạn (BR04):</strong> Mức phạt là{" "}
+              • <strong>Phạt trễ hạn:</strong> Mức phạt là{" "}
               <strong>5.000 VNĐ / ngày / cuốn</strong> tính tự động từ ngày quá
               hạn. Khi có nợ phạt, bạn không thể tạo yêu cầu mượn sách mới
-              (BR01).
+.
             </p>
             <p>
-              • <strong>Quy trình hẹn trả (BR06):</strong> Bấm{" "}
+              • <strong>Quy trình hẹn trả:</strong> Bấm{" "}
               <em>"Tạo phiếu hẹn trả"</em> để xem và chọn các cuốn sách đang ở
               trạng thái mượn cần trả rồi nhận mã QR. Khi mang sách đến quầy
               tiếp nhận, thủ thư quét mã trong dưới 30 giây để hoàn tất.
@@ -2834,7 +2732,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-[#00666B]" />
-                    <span>Tiến trình thời hạn mượn (BR02)</span>
+                    <span>Tiến trình thời hạn mượn</span>
                   </span>
                   <span className="font-bold text-slate-700 font-mono">
                     Hạn: {selectedDetailLoan.dueDate}
@@ -2964,7 +2862,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                 <div className="flex items-center justify-between">
                   <strong className="font-bold flex items-center gap-1.5 text-xs">
                     <ShieldAlert className="w-4 h-4" />
-                    <span>Nghĩa vụ tài chính & Phạt quá hạn (BR04)</span>
+                    <span>Nghĩa vụ tài chính & Phạt quá hạn</span>
                   </strong>
                   <span className="font-bold font-mono text-sm tabular-nums">
                     {selectedDetailLoan.status === "OVERDUE" &&
@@ -2999,7 +2897,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                       (Hạn gốc {selectedDetailLoan.dueDate}).
                     </p>
                     <p>
-                      • Công thức tính phạt BR04:{" "}
+                      • Công thức tính phạt:{" "}
                       <strong>
                         {selectedDetailLoan.overdueDays ||
                           Math.abs(selectedDetailLoan.daysLeft)}{" "}

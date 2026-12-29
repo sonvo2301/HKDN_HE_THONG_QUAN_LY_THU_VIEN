@@ -21,8 +21,8 @@ describe('returnApi (TV3 Student Frontend)', () => {
 
   it('tuân thủ hằng số nghiệp vụ BR03 & BR04', () => {
     expect(LATE_FINE_PER_DAY).toBe(5000);
-    expect(MAX_RENEWALS_ALLOWED).toBe(2);
-    expect(RENEWAL_DAYS).toBe(7);
+    expect(MAX_RENEWALS_ALLOWED).toBe(1);
+    expect(RENEWAL_DAYS).toBe(45);
   });
 
   it('truyền lỗi tải phiếu hẹn trả thay vì trả mảng rỗng', async () => {

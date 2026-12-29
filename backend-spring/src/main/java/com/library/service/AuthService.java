@@ -369,6 +369,68 @@ public class AuthService {
     }
 
     /**
+     * Cập nhật thông tin hồ sơ cá nhân của người dùng hiện tại (không cho tự đổi username/MSSV, email, role, status)
+     */
+    @Transactional
+    public Map<String, Object> updateProfile(User currentUser, String fullName, String phone, String major) {
+        if (currentUser == null || currentUser.getId() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy phiên đăng nhập hiện tại");
+        }
+        User user = userRepository.findById(currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản người dùng"));
+
+        String cleanName = fullName != null ? fullName.trim() : "";
+        if (cleanName.isEmpty()) {
+            throw new BadRequestException("Họ và tên không được để trống");
+        }
+        if (cleanName.length() > 100) {
+            throw new BadRequestException("Họ và tên không được vượt quá 100 ký tự");
+        }
+        String cleanPhone = phone != null ? phone.trim() : "";
+        if (cleanPhone.length() > 20) {
+            throw new BadRequestException("Số điện thoại không được vượt quá 20 ký tự");
+        }
+
+        user.setFullName(cleanName);
+        user.setPhone(cleanPhone.isEmpty() ? null : cleanPhone);
+        if (major != null) {
+            String normalizedMajor = normalizeMajor(major);
+            if (normalizedMajor != null && normalizedMajor.length() > 100) {
+                throw new BadRequestException("Tên chuyên ngành không được vượt quá 100 ký tự");
+            }
+            user.setMajor(normalizedMajor);
+        }
+
+        User saved = userRepository.save(user);
+        return buildUserSummary(saved);
+    }
+
+    /**
+     * Đổi mật khẩu tài khoản hiện tại (bắt buộc xác thực mật khẩu cũ)
+     */
+    @Transactional
+    public void changePassword(User currentUser, String currentPassword, String newPassword) {
+        if (currentUser == null || currentUser.getId() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy phiên đăng nhập hiện tại");
+        }
+        User user = userRepository.findById(currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản người dùng"));
+
+        if (!verifyPasswordAndUpgradeIfSeed(user, currentPassword)) {
+            throw new BadRequestException("Mật khẩu hiện tại không chính xác");
+        }
+        if (newPassword == null || !STRONG_PASSWORD.matcher(newPassword).matches()) {
+            throw new BadRequestException("Mật khẩu mới phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPassword())) {
+            throw new BadRequestException("Mật khẩu mới không được trùng với mật khẩu hiện tại");
+        }
+
+        user.setPassword(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+    }
+
+    /**
      * Cập nhật chuyên ngành đào tạo của người dùng hiện tại
      */
     @Transactional

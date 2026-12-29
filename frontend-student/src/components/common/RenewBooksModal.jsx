@@ -17,7 +17,7 @@ import {
 import paymentApi from "../../services/paymentApi";
 
 const ONLINE_RENEWAL_FEE_PER_BOOK = 10000;
-const MAX_RENEWAL_COUNT = 2;
+const MAX_RENEWAL_COUNT = 1;
 
 function formatCurrency(amount) {
   return `${Number(amount || 0).toLocaleString("vi-VN")} đ`;

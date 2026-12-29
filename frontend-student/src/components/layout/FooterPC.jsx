@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   BookOpen,
   MapPin,
@@ -13,14 +13,94 @@ import {
   ShoppingBag,
   ArrowRight,
   History,
+  X,
 } from "lucide-react";
 
-export default function FooterPC({ setActiveTab, onOpenCart }) {
+const FOOTER_GUIDES = {
+  duration: {
+    title: "Thời hạn & Hạn mức mượn",
+    items: [
+      "Mỗi sinh viên được mượn đồng thời tối đa 20 cuốn giáo trình và sách tham khảo.",
+      "Thời hạn mượn tiêu chuẩn là 45 ngày kể từ ngày thủ thư xác nhận bàn giao tại quầy.",
+      "Đơn đặt mượn trực tuyến (Pick & Go) được giữ chỗ trong vòng 48 giờ.",
+    ],
+  },
+  renewal: {
+    title: "Chính sách gia hạn trực tuyến",
+    items: [
+      "Mỗi cuốn sách được gia hạn tối đa 1 lần, mỗi lần cộng thêm 45 ngày kể từ hạn trả cũ.",
+      "Không thể gia hạn nếu sinh viên còn sách quá hạn chưa thanh toán phí phạt hoặc sách đang nằm trong phiếu hẹn trả.",
+      "Bạn có thể gia hạn online qua mã VietQR hoặc đưa mã QR thẻ bạn đọc để thủ thư gia hạn trực tiếp tại quầy.",
+    ],
+  },
+  preservation: {
+    title: "Quy định bảo quản giáo trình & bồi hoàn",
+    items: [
+      "Sinh viên có trách nhiệm giữ gìn sách nguyên vẹn, không viết vẽ, xé trang hoặc làm rách bìa.",
+      "Phí phạt trả trễ hạn là 5.000đ/cuốn/ngày quá hạn.",
+      "Trường hợp làm mất hoặc hư hỏng nặng, sinh viên liên hệ quầy thủ thư để được hướng dẫn bồi hoàn đúng quy chế.",
+    ],
+  },
+  rules: {
+    title: "Nội quy phòng đọc & khu tự học thông minh",
+    items: [
+      "Giữ trật tự chung, để điện thoại ở chế độ rung khi học tập trong phòng đọc.",
+      "Không mang đồ ăn hoặc thức uống có mùi vào khu vực kệ sách và máy tính tra cứu.",
+      "Xuất trình thẻ sinh viên hoặc mã QR thẻ bạn đọc trên Cổng Thư viện khi thủ thư yêu cầu.",
+    ],
+  },
+  faq: {
+    title: "Câu hỏi thường gặp dành cho sinh viên (FAQ)",
+    items: [
+      "Làm sao để nhận sách đã đặt online? Vào mục Sách đang mượn, mở mã QR đơn mượn và quét tại quầy Pick & Go cơ sở đã hẹn.",
+      "Có thể mượn sách khác cơ sở không? Hiện sách được giữ tại đúng cơ sở có tồn kho mà bạn chọn khi tạo đơn mượn.",
+      "Quên mật khẩu hoặc cần đổi thông tin cá nhân? Vào trang Tài khoản & Thẻ bạn đọc để cập nhật họ tên, số điện thoại, chuyên ngành và đổi mật khẩu.",
+    ],
+  },
+  policy: {
+    title: "Quy chế Thư viện UTH",
+    items: [
+      "Hệ thống phục vụ toàn thể sinh viên, học viên và giảng viên Trường Đại học Giao thông Vận tải TP.HCM.",
+      "Mọi giao dịch mượn, trả, gia hạn và phí phạt đều được ghi nhận điện tử và đối soát minh bạch.",
+      "Thư viện có quyền tạm khóa quyền mượn mới khi tài khoản có khoản phạt chưa thanh toán hoặc sách quá hạn.",
+    ],
+  },
+  privacy: {
+    title: "Chính sách bảo mật thông tin",
+    items: [
+      "Thông tin cá nhân (MSSV, họ tên, email @ut.edu.vn, số điện thoại) chỉ dùng cho mục đích quản lý mượn trả và gửi nhắc hạn.",
+      "Mật khẩu tài khoản được mã hóa một chiều bằng BCrypt trên máy chủ, không lưu dạng văn bản thuần.",
+      "Phiên đăng nhập sử dụng JWT Bearer Token; vui lòng đăng xuất khi sử dụng máy tính công cộng.",
+    ],
+  },
+  service: {
+    title: "Tiêu chuẩn phục vụ Pick & Go",
+    items: [
+      "Đơn đặt mượn trực tuyến được thủ thư tiếp nhận và soạn sẵn lên khay giữ chỗ theo đúng ca hẹn.",
+      "Hỗ trợ kiểm tra tồn kho theo thời gian thực tại 3 cơ sở Bình Thạnh, Thủ Đức và Quận 12.",
+      "Nhắc hạn trả tự động trước hạn qua thông báo trên cổng sinh viên và email.",
+    ],
+  },
+};
+
+export default function FooterPC({ setActiveTab, onOpenCart, totalTitles, onFilterCatalog }) {
+  const [activeGuideKey, setActiveGuideKey] = useState(null);
+  const activeGuide = activeGuideKey ? FOOTER_GUIDES[activeGuideKey] : null;
+
   const handleNav = (tab) => {
     if (setActiveTab) {
       setActiveTab(tab);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  };
+
+  const handleCatalogFilter = (filters) => {
+    if (onFilterCatalog) {
+      onFilterCatalog(filters);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    handleNav("catalog");
   };
 
   return (
@@ -52,7 +132,9 @@ export default function FooterPC({ setActiveTab, onOpenCart }) {
               </div>
               <div>
                 <strong className="block text-white font-semibold">
-                  50.000+ Đầu sách
+                  {Number(totalTitles) > 0
+                    ? `${Number(totalTitles).toLocaleString("vi-VN")} Đầu sách`
+                    : "Kho giáo trình số"}
                 </strong>
                 <span className="text-teal-200/80 text-[11px]">
                   Giáo trình chính quy & tham khảo
@@ -193,30 +275,24 @@ export default function FooterPC({ setActiveTab, onOpenCart }) {
                 </button>
               </li>
               <li>
-                <a
-                  href="#csdl"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    handleNav("catalog");
-                  }}
-                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5"
+                <button
+                  type="button"
+                  onClick={() => handleCatalogFilter({ type: "Sách chuyên ngành" })}
+                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer text-left"
                 >
                   <ExternalLink className="w-3 h-3 text-teal-400 shrink-0" />
-                  <span>Cơ sở dữ liệu khoa học số (IEEE, Springer)</span>
-                </a>
+                  <span>Sách chuyên ngành & tài liệu nghiên cứu</span>
+                </button>
               </li>
               <li>
-                <a
-                  href="#luanvan"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    handleNav("catalog");
-                  }}
-                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5"
+                <button
+                  type="button"
+                  onClick={() => handleCatalogFilter({ type: "Sách tham khảo" })}
+                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer text-left"
                 >
                   <ExternalLink className="w-3 h-3 text-teal-400 shrink-0" />
-                  <span>Luận văn & Đề tài nghiên cứu tốt nghiệp</span>
-                </a>
+                  <span>Sách tham khảo & tài liệu học tập</span>
+                </button>
               </li>
             </ul>
           </div>
@@ -238,34 +314,54 @@ export default function FooterPC({ setActiveTab, onOpenCart }) {
                 </button>
               </li>
               <li>
-                <span className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setActiveGuideKey("duration")}
+                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer text-left"
+                >
                   <ArrowRight className="w-3 h-3 text-teal-400 shrink-0" />
                   <span>Thời hạn mượn: Tối đa 20 cuốn / 45 ngày</span>
-                </span>
+                </button>
               </li>
               <li>
-                <span className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setActiveGuideKey("renewal")}
+                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer text-left"
+                >
                   <ArrowRight className="w-3 h-3 text-teal-400 shrink-0" />
                   <span>Chính sách gia hạn trực tuyến thêm 45 ngày</span>
-                </span>
+                </button>
               </li>
               <li>
-                <span className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setActiveGuideKey("preservation")}
+                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer text-left"
+                >
                   <ArrowRight className="w-3 h-3 text-teal-400 shrink-0" />
                   <span>Quy định bảo quản giáo trình & bồi hoàn</span>
-                </span>
+                </button>
               </li>
               <li>
-                <span className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setActiveGuideKey("rules")}
+                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer text-left"
+                >
                   <ArrowRight className="w-3 h-3 text-teal-400 shrink-0" />
                   <span>Nội quy phòng đọc & khu tự học thông minh</span>
-                </span>
+                </button>
               </li>
               <li>
-                <span className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setActiveGuideKey("faq")}
+                  className="hover:text-teal-300 transition-colors flex items-center gap-1.5 cursor-pointer text-left"
+                >
                   <ArrowRight className="w-3 h-3 text-teal-400 shrink-0" />
                   <span>Câu hỏi thường gặp dành cho tân sinh viên (FAQ)</span>
-                </span>
+                </button>
               </li>
             </ul>
           </div>
@@ -332,10 +428,10 @@ export default function FooterPC({ setActiveTab, onOpenCart }) {
                     Hộp thư giải đáp trực tuyến:
                   </span>
                   <a
-                    href="mailto:thuvien@gmail.com"
+                    href="mailto:thuvienuth@gmail.com"
                     className="text-white hover:text-teal-300 font-medium transition-colors"
                   >
-                    thuvien@gmail.com
+                    thuvienuth@gmail.com
                   </a>
                 </div>
               </div>
@@ -357,20 +453,81 @@ export default function FooterPC({ setActiveTab, onOpenCart }) {
           </div>
 
           <div className="flex items-center gap-4 text-slate-400 text-center flex-wrap">
-            <span className="hover:text-slate-200 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setActiveGuideKey("policy")}
+              className="hover:text-slate-200 cursor-pointer transition-colors"
+            >
               Quy chế Thư viện
-            </span>
+            </button>
             <span>·</span>
-            <span className="hover:text-slate-200 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setActiveGuideKey("privacy")}
+              className="hover:text-slate-200 cursor-pointer transition-colors"
+            >
               Chính sách bảo mật
-            </span>
+            </button>
             <span>·</span>
-            <span className="hover:text-slate-200 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setActiveGuideKey("service")}
+              className="hover:text-slate-200 cursor-pointer transition-colors"
+            >
               Tiêu chuẩn phục vụ nhanh
-            </span>
+            </button>
           </div>
         </div>
       </div>
+
+      {/* Modal hiển thị quy định, hướng dẫn & FAQ */}
+      {activeGuide && (
+        <div
+          className="fixed inset-0 z-[10060] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="footer-guide-title"
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs"
+            onClick={() => setActiveGuideKey(null)}
+          />
+          <div className="relative z-10 w-full max-w-lg bg-white text-slate-800 rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="bg-[#00666B] px-6 py-4 text-white flex items-center justify-between gap-3">
+              <h3 id="footer-guide-title" className="text-base font-bold leading-snug">
+                {activeGuide.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveGuideKey(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                aria-label="Đóng hướng dẫn"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-3 text-sm text-slate-700 leading-relaxed">
+              <ul className="space-y-2.5">
+                {activeGuide.items.map((line, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#00666B] shrink-0 mt-0.5" />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveGuideKey(null)}
+                className="px-4 py-2 rounded-xl bg-[#00666B] hover:bg-[#005256] text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                Đã hiểu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </footer>
   );
 }

@@ -246,7 +246,7 @@ export default function FilterSidebarPC({
           <span>Chính sách mượn UTH</span>
         </div>
         <p className="leading-relaxed text-teal-800">
-          • Tối đa 20 cuốn / sinh viên (BR01).
+          • Tối đa 20 cuốn / sinh viên.
         </p>
         <p className="leading-relaxed text-teal-800">
           • Thời hạn mượn 45 ngày (gia hạn +45 ngày).

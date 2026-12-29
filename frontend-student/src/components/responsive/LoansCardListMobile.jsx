@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   AlertTriangle,
   BookOpen,
+  Building2,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Eye,
+  Info,
+  Loader2,
   Lock,
   MapPin,
   QrCode,
@@ -20,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { borrowApi } from '../../services/borrowApi';
+import paymentApi from '../../services/paymentApi';
 import {
   returnApi,
   LATE_FINE_PER_DAY,
@@ -27,7 +33,12 @@ import {
   computeConsolidatedReturnFinePreview,
   computeLoanOverdueForDate,
 } from '../../services/returnApi';
-import { mapLoanFromApi, hasValidAuthToken, resolveLoanCategory } from '../../utils/studentSession';
+import {
+  getStoredStudentProfile,
+  mapLoanFromApi,
+  hasValidAuthToken,
+  resolveLoanCategory,
+} from '../../utils/studentSession';
 import {
   getLocalIsoDate,
   getTimeSlotStatus,
@@ -38,7 +49,689 @@ import {
 import LoanCardSkeleton from './LoanCardSkeleton';
 import DataLoadError from '../common/DataLoadError';
 import OverdueFineQrModal from '../common/OverdueFineQrModal';
-import RenewBooksModal from '../common/RenewBooksModal';
+
+const MOBILE_ONLINE_RENEWAL_FEE_PER_BOOK = 10000;
+
+function formatVndCurrency(amount) {
+  return `${Number(amount || 0).toLocaleString('vi-VN')} đ`;
+}
+
+function MobileRenewBooksModalContent({
+  renewableLoans = [],
+  hasBlockingOverdue = false,
+  onClose,
+  onOpenOverdueFineQr,
+  onRenewalSuccess,
+  onShowToast,
+}) {
+  const [activeTab, setActiveTab] = useState('online');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [loadingQr, setLoadingQr] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [session, setSession] = useState(null);
+  const [paidResult, setPaidResult] = useState(null);
+  const [copiedField, setCopiedField] = useState('');
+  const [studentQr, setStudentQr] = useState(null);
+  const [loadingStudentQr, setLoadingStudentQr] = useState(false);
+  const confirmedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const successCbRef = useRef(onRenewalSuccess);
+  const showToastRef = useRef(onShowToast);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    successCbRef.current = onRenewalSuccess;
+    showToastRef.current = onShowToast;
+  }, [onRenewalSuccess, onShowToast]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const eligibleLoans = useMemo(() => {
+    return (Array.isArray(renewableLoans) ? renewableLoans : []).filter(
+      (loan) => (loan.renewCount ?? loan.renewalCount ?? 0) < MAX_RENEWALS_ALLOWED
+    );
+  }, [renewableLoans]);
+
+  const handleOpenDeskTab = () => {
+    setActiveTab('desk');
+    setErrorMsg('');
+    if (studentQr || loadingStudentQr) return;
+    setLoadingStudentQr(true);
+    paymentApi
+      .getMyStudentCardQr()
+      .then((data) => {
+        if (mountedRef.current) setStudentQr(data);
+      })
+      .catch(() => {
+        /* Giữ fallback hiển thị khi không tải được ảnh QR */
+      })
+      .finally(() => {
+        if (mountedRef.current) setLoadingStudentQr(false);
+      });
+  };
+
+  useEffect(() => {
+    if (!session?.sessionId || paidResult) return undefined;
+
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      if (cancelled || confirmedRef.current) return;
+      try {
+        const res = await paymentApi.getOnlineRenewalStatus(session.sessionId);
+        if (!cancelled && res?.status === 'PAID' && !confirmedRef.current) {
+          confirmedRef.current = true;
+          setPaidResult(res);
+          window.dispatchEvent(new Event('uth-orders-changed'));
+          showToastRef.current?.(
+            'Thanh toán thành công! Đã gia hạn sách (+45 ngày cộng dồn từ hạn trả cũ).'
+          );
+          successCbRef.current?.(res);
+        } else if (!cancelled && res?.status === 'EXPIRED') {
+          setErrorMsg('Phiên mã QR đã hết hạn (30 phút). Vui lòng tạo lại mã QR.');
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời
+      }
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [session?.sessionId, paidResult]);
+
+  const toggleSelect = (detailId) => {
+    setErrorMsg('');
+    setSelectedIds((prev) =>
+      prev.includes(detailId) ? prev.filter((id) => id !== detailId) : [...prev, detailId]
+    );
+  };
+
+  const allEligibleSelected =
+    eligibleLoans.length > 0 &&
+    eligibleLoans.every((loan) => selectedIds.includes(loan.borrowDetailId ?? loan.id));
+
+  const toggleSelectAll = () => {
+    setErrorMsg('');
+    if (allEligibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(eligibleLoans.map((loan) => loan.borrowDetailId ?? loan.id));
+    }
+  };
+
+  const totalFee = selectedIds.length * MOBILE_ONLINE_RENEWAL_FEE_PER_BOOK;
+
+  const handleCreateRenewalQr = async () => {
+    if (selectedIds.length === 0) {
+      setErrorMsg('Vui lòng tích chọn ít nhất 1 cuốn sách cần gia hạn online.');
+      return;
+    }
+    setLoadingQr(true);
+    setErrorMsg('');
+    setPaidResult(null);
+    confirmedRef.current = false;
+    try {
+      const data = await paymentApi.createOnlineRenewalQr(selectedIds);
+      setSession(data);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể khởi tạo mã QR gia hạn online.');
+    } finally {
+      setLoadingQr(false);
+    }
+  };
+
+  const handleManualConfirm = async () => {
+    if (!session?.sessionId || confirming || paidResult) return;
+    setConfirming(true);
+    setErrorMsg('');
+    try {
+      const res = await paymentApi.confirmOnlineRenewal(session.sessionId);
+      confirmedRef.current = true;
+      setPaidResult(res);
+      window.dispatchEvent(new Event('uth-orders-changed'));
+      showToastRef.current?.('Gia hạn sách online (+45 ngày) thành công!');
+      successCbRef.current?.(res);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể xác nhận thanh toán gia hạn.');
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const handleCopy = (field, value) => {
+    if (!navigator?.clipboard) return;
+    navigator.clipboard.writeText(String(value || '')).catch(() => {});
+    setCopiedField(field);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedField(''), 1800);
+  };
+
+  const modalNode = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Chọn hình thức gia hạn sách"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 select-none"
+    >
+      <div
+        className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm"
+        onClick={onClose}
+      />
+
+      <div className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col">
+        {/* Header */}
+        <div className="px-5 py-4 bg-gradient-to-r from-[#00383b] via-[#005559] to-[#00282b] text-white flex items-center justify-between gap-3 rounded-t-3xl">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-teal-400 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
+              <RotateCcw className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-teal-200 block">
+                Gia hạn tài liệu · Tối đa 1 lần · +45 ngày / lần
+              </span>
+              <h3 className="text-base sm:text-lg font-black font-heading truncate">
+                Chọn hình thức gia hạn sách
+              </h3>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/15 transition-colors cursor-pointer shrink-0"
+            title="Đóng cửa sổ"
+            aria-label="Đóng cửa sổ"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 2 Tabs chọn phương thức gia hạn */}
+        <div className="px-3 sm:px-5 pt-4">
+          <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 rounded-2xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('online');
+                setErrorMsg('');
+              }}
+              className={`py-2.5 px-3 rounded-xl text-xs sm:text-[13px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === 'online'
+                  ? 'bg-[#00666B] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+              }`}
+            >
+              <QrCode className="w-4 h-4 shrink-0" />
+              <span>Gia hạn Online (10.000đ/cuốn)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenDeskTab}
+              className={`py-2.5 px-3 rounded-xl text-xs sm:text-[13px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === 'desk'
+                  ? 'bg-[#00666B] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+              }`}
+            >
+              <Building2 className="w-4 h-4 shrink-0" />
+              <span>Gia hạn trực tiếp tại quầy</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="p-3.5 sm:p-5 space-y-4">
+          {activeTab === 'desk' ? (() => {
+            const fallbackProfile = getStoredStudentProfile();
+            const deskFullName =
+              studentQr?.fullName || (!loadingStudentQr ? fallbackProfile?.fullName : '');
+            const deskStudentCode =
+              studentQr?.studentCode || (!loadingStudentQr ? fallbackProfile?.studentId : '');
+
+            return (
+            /* TAB 2: GIA HẠN TRỰC TIẾP TẠI QUẦY */
+            <div className="space-y-4">
+              <div className="p-3 sm:p-4 rounded-2xl bg-teal-50/80 border border-teal-200 text-teal-950 space-y-3.5">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#00666B] text-white flex items-center justify-center shrink-0 mt-0.5">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-extrabold text-[#004f53]">
+                      Gia hạn trực tiếp tại quầy thư viện
+                    </h4>
+                    <p className="text-xs text-teal-900/90 mt-1 leading-relaxed">
+                      Bạn cần cầm trực tiếp các cuốn sách cần gia hạn đến đúng cơ sở thư viện đã
+                      mượn và đưa mã QR sinh viên bên dưới (hoặc đọc MSSV) cho thủ thư.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Mã QR thẻ sinh viên (Mobile: bỏ nhãn xanh MÃ QR SINH VIÊN; Họ tên + MSSV chung 1 hàng chữ đen không nền xanh) */}
+                <div className="rounded-xl bg-white border border-teal-200/80 p-3 sm:p-3.5 flex flex-col sm:flex-row items-center gap-3.5 sm:gap-4">
+                  <div className="w-36 h-36 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0 overflow-hidden">
+                    {loadingStudentQr ? (
+                      <Loader2 className="w-6 h-6 text-[#00666B] animate-spin" />
+                    ) : studentQr?.dataUri ? (
+                      <img
+                        src={studentQr.dataUri}
+                        alt="Mã QR thẻ sinh viên"
+                        className="w-full h-full object-contain p-1.5"
+                      />
+                    ) : (
+                      <QrCode className="w-10 h-10 text-slate-300" />
+                    )}
+                  </div>
+                  <div className="w-full flex-1 text-center sm:text-left space-y-2 min-w-0">
+                    {(deskFullName || deskStudentCode) && (
+                      <div className="flex items-center justify-center sm:justify-start flex-nowrap gap-1.5 min-w-0 w-full text-slate-900">
+                        {deskFullName && (
+                          <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate min-w-0">
+                            {deskFullName}
+                          </span>
+                        )}
+                        {deskFullName && deskStudentCode && (
+                          <span className="text-slate-900 font-bold shrink-0" aria-hidden="true">
+                            ·
+                          </span>
+                        )}
+                        {deskStudentCode && (
+                          <span className="font-mono text-xs sm:text-sm font-bold text-slate-900 shrink-0 whitespace-nowrap">
+                            MSSV: {deskStudentCode}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                      Thủ thư sẽ quét mã QR trên từng cuốn sách bạn mang lên để xác nhận đúng bản
+                      đã mượn và thực hiện gia hạn (+45 ngày cộng dồn từ hạn trả cũ, tối đa 1 lần).
+                      Nếu sách đã quá hạn, bạn chỉ cần thanh toán phí trễ hạn tại quầy.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2.5 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold cursor-pointer shadow-sm"
+                >
+                  Đã hiểu · Đóng
+                </button>
+              </div>
+            </div>
+            );
+          })() : paidResult ? (
+            /* TAB 1 - HOÀN TẤT THANH TOÁN & GIA HẠN ONLINE */
+            <div className="space-y-4">
+              <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2.5">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-sm">
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
+                <h4 className="text-base font-black text-emerald-900">
+                  Thanh toán &amp; Gia hạn online (+45 ngày) thành công!
+                </h4>
+                <p className="text-xs text-emerald-800">
+                  Đã nhận thanh toán{' '}
+                  <strong>{formatVndCurrency(paidResult.amount || session?.amount)}</strong> và
+                  cộng dồn +45 ngày vào hạn trả mới (giữ nguyên ngày mượn ban đầu) cho{' '}
+                  <strong>
+                    {paidResult.renewedItems?.length || selectedIds.length} cuốn sách
+                  </strong>
+                  .
+                </p>
+              </div>
+
+              {Array.isArray(paidResult.renewedItems) && paidResult.renewedItems.length > 0 && (
+                <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-white">
+                  {paidResult.renewedItems.map((item) => (
+                    <div
+                      key={item.borrowDetailId}
+                      className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 truncate">{item.title}</p>
+                        <p className="text-[11px] text-slate-500">
+                          Lượt gia hạn:{' '}
+                          <strong>
+                            {item.renewalCount}/{MAX_RENEWALS_ALLOWED}
+                          </strong>
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-[11px] text-slate-500">Hạn trả mới:</div>
+                        <strong className="font-mono text-emerald-700">{item.newDueDate}</strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-5 py-2.5 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold cursor-pointer"
+                >
+                  Hoàn tất &amp; Đóng
+                </button>
+              </div>
+            </div>
+          ) : session ? (
+            /* TAB 1 - HIỂN THỊ MÃ VIETQR MB BANK + SEPAY POLLING */
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-4 items-center p-4 rounded-2xl border border-blue-200 bg-blue-50/30">
+                <div className="p-2.5 bg-white rounded-2xl border border-slate-200 text-center shadow-sm">
+                  <img
+                    src={session.qrUrl}
+                    alt={`VietQR ${session.transferContent}`}
+                    className="w-full max-w-[180px] mx-auto rounded-lg block"
+                  />
+                  <span className="block mt-2 text-[11px] font-bold text-slate-600">
+                    Quét bằng app Ngân hàng
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <strong className="text-sm text-slate-900">
+                      {session.bankName || 'MB Bank'} · VietQR
+                    </strong>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Chờ SePay xác nhận...
+                    </span>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-white border border-slate-200 grid grid-cols-[95px_1fr] gap-y-2 gap-x-2 items-center">
+                    <span className="text-slate-500">Ngân hàng:</span>
+                    <strong className="text-slate-900">{session.bankName || 'MB Bank'}</strong>
+
+                    <span className="text-slate-500">Số tài khoản:</span>
+                    <div className="flex items-center gap-2">
+                      <strong className="font-mono text-slate-900 text-[13px]">
+                        {session.accountNo}
+                      </strong>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy('accountNo', session.accountNo)}
+                        className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedField === 'accountNo' ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        {copiedField === 'accountNo' ? 'Đã chép' : 'Chép'}
+                      </button>
+                    </div>
+
+                    <span className="text-slate-500">Chủ TK:</span>
+                    <strong className="text-slate-900">{session.accountName}</strong>
+
+                    <span className="text-slate-500">Số tiền:</span>
+                    <strong className="text-rose-600 font-black text-sm">
+                      {formatVndCurrency(session.amount)}
+                    </strong>
+
+                    <span className="text-slate-500">Nội dung CK:</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <strong className="font-mono text-blue-700 text-[13px]">
+                        {session.transferContent}
+                      </strong>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy('content', session.transferContent)}
+                        className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedField === 'content' ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        {copiedField === 'content' ? 'Đã chép' : 'Chép'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="font-semibold">{errorMsg}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSession(null);
+                    setErrorMsg('');
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                >
+                  ← Chọn lại sách
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCreateRenewalQr}
+                    disabled={loadingQr}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Tạo lại QR</span>
+                  </button>
+                  {session.allowManualConfirm && (
+                    <button
+                      type="button"
+                      disabled={confirming}
+                      onClick={handleManualConfirm}
+                      className="px-4 py-2 rounded-xl bg-[#00666B] hover:bg-[#005458] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>
+                        {confirming ? 'Đang xác nhận...' : 'Xác nhận đã chuyển khoản'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* TAB 1 - CHỌN SÁCH GIA HẠN ONLINE */
+            <div className="space-y-4">
+              <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200 text-xs text-teal-900 flex items-start gap-2">
+                <Info className="w-4 h-4 text-[#00666B] shrink-0 mt-0.5" />
+                <span>
+                  Gia hạn online áp dụng tối đa <strong>1 lần / cuốn</strong>, mỗi lần cộng thêm{' '}
+                  <strong>+45 ngày</strong>. Phí dịch vụ gia hạn online:{' '}
+                  <strong>10.000đ / cuốn / lần</strong> (thanh toán qua mã VietQR, hệ thống tự động
+                  gia hạn ngay khi nhận tiền).
+                </span>
+              </div>
+
+              {hasBlockingOverdue ? (
+                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-2.5 text-xs">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">
+                        Bạn đang có sách quá hạn chưa thanh toán phạt
+                      </p>
+                      <p className="mt-0.5 leading-relaxed">
+                        Vui lòng đóng phạt quá hạn trước để mở khóa tính năng gia hạn online, hoặc
+                        chuyển sang tab <strong>Gia hạn trực tiếp tại quầy</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  {onOpenOverdueFineQr && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose?.();
+                        onOpenOverdueFineQr();
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>Đóng phạt quá hạn qua QR</span>
+                    </button>
+                  )}
+                </div>
+              ) : eligibleLoans.length === 0 ? (
+                <div className="p-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs text-slate-600 space-y-1.5">
+                  <p className="font-bold text-slate-800">
+                    Hiện chưa có sách nào đủ điều kiện gia hạn online
+                  </p>
+                  <p>
+                    (Sách cần đang ở trạng thái Đang mượn, chưa đạt quá 1 lần gia hạn và không nằm
+                    trong phiếu hẹn trả đang chờ quét.)
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700">
+                      Chọn sách muốn gia hạn ({selectedIds.length}/{eligibleLoans.length} cuốn)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={toggleSelectAll}
+                      className="text-[#00666B] hover:underline font-bold cursor-pointer"
+                    >
+                      {allEligibleSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {eligibleLoans.map((loan) => {
+                      const detailId = loan.borrowDetailId ?? loan.id;
+                      const isChecked = selectedIds.includes(detailId);
+                      const count = loan.renewCount ?? loan.renewalCount ?? 0;
+                      return (
+                        <label
+                          key={detailId}
+                          className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-all cursor-pointer text-xs ${
+                            isChecked
+                              ? 'bg-teal-50/70 border-[#00666B] ring-1 ring-[#00666B]/20'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleSelect(detailId)}
+                              className="w-4 h-4 rounded accent-[#00666B] cursor-pointer shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900 truncate">{loan.title}</p>
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                Hạn hiện tại:{' '}
+                                <strong className="font-mono text-slate-700">
+                                  {loan.dueDate}
+                                </strong>{' '}
+                                · Đã gia hạn{' '}
+                                <strong>
+                                  {count}/{MAX_RENEWALS_ALLOWED}
+                                </strong>{' '}
+                                lần
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-mono font-bold text-[#00666B] shrink-0">
+                            +10.000đ
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                    <div>
+                      <span className="text-slate-600">
+                        Tổng phí gia hạn online ({selectedIds.length} cuốn × 10.000đ):
+                      </span>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Mỗi cuốn được cộng thêm <strong>+45 ngày</strong> kể từ hạn hiện tại
+                      </div>
+                    </div>
+                    <strong className="text-base font-black text-rose-600 tabular-nums">
+                      {formatVndCurrency(totalFee)}
+                    </strong>
+                  </div>
+                </>
+              )}
+
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="font-semibold">{errorMsg}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                >
+                  Đóng
+                </button>
+                {!hasBlockingOverdue && eligibleLoans.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={selectedIds.length === 0 || loadingQr}
+                    onClick={handleCreateRenewalQr}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                      selectedIds.length === 0 || loadingQr
+                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                        : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-sm cursor-pointer'
+                    }`}
+                  >
+                    {loadingQr ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Đang tạo mã QR...</span>
+                      </>
+                    ) : (
+                      <>
+                        <QrCode className="w-4 h-4" />
+                        <span>Tạo mã QR thanh toán ({formatVndCurrency(totalFee)})</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
+}
+
+function MobileRenewBooksModal({ isOpen = false, ...rest }) {
+  if (!isOpen) return null;
+  return <MobileRenewBooksModalContent {...rest} />;
+}
 
 function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   if (!graceUntil) return '';
@@ -330,7 +1023,6 @@ export default function LoansCardListMobile({
   const [dataLoadError, setDataLoadError] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedBookIds, setSelectedBookIds] = useState([]);
   const [returnModalBookIds, setReturnModalBookIds] = useState([]);
   const [selectedDetailLoanState, setSelectedDetailLoan] = useState(null);
   const selectedDetailLoan = useMemo(() => {
@@ -436,7 +1128,7 @@ export default function LoansCardListMobile({
       code,
       campusCode,
       campus: getCampusInfo(campusCode).fullName,
-      pickupDate: formatDateDisplay(order?.pickupDate, 'Trong vòng 48h (BR05)'),
+      pickupDate: formatDateDisplay(order?.pickupDate, 'Trong vòng 48h'),
       status: order?.status || 'NEW',
       qrCodeBase64: order?.qrCodeBase64 || null,
       books,
@@ -855,34 +1547,9 @@ export default function LoansCardListMobile({
     return getOrderStage(orderStatus) === 'BORROWED';
   };
 
-  const selectableFilteredLoans = filteredLoans.filter(
-    (loan) => loan.status !== 'RETURNED' && loan.status !== 'LOST' && isLoanBorrowedStage(loan)
-  );
-  const allFilteredSelected =
-    selectableFilteredLoans.length > 0 &&
-    selectableFilteredLoans.every((loan) => selectedBookIds.includes(loan.id));
-
-  const handleToggleSelectAll = () => {
-    if (allFilteredSelected) {
-      setSelectedBookIds([]);
-    } else {
-      setSelectedBookIds(selectableFilteredLoans.map((loan) => loan.id));
-    }
-  };
-
   const openRenewModal = (targetIds = null) => {
     setRenewTargetLoanIds(Array.isArray(targetIds) && targetIds.length > 0 ? targetIds : null);
     setIsRenewModalOpen(true);
-  };
-
-  const handleBatchRenewClick = () => {
-    const returnableSet = new Set(returnableLoans.map((l) => l.id));
-    const matchedIds = selectedBookIds.filter((id) => returnableSet.has(id));
-    if (selectedBookIds.length > 0 && matchedIds.length === 0) {
-      notify('Các sách đã chọn chưa nhận tại quầy hoặc đang nằm trong phiếu hẹn trả.');
-      return;
-    }
-    openRenewModal(matchedIds.length > 0 ? matchedIds : null);
   };
 
   const handleRemoveBookFromPendingOrder = async (order, bookIdx) => {
@@ -956,19 +1623,6 @@ export default function LoansCardListMobile({
     await executeCancelReturnTicket(ticket);
   };
 
-  const toggleSelectBook = (id) => {
-    const target = loans.find((item) => item.id === id);
-    if (
-      target &&
-      (target.status === 'RETURNED' || target.status === 'LOST' || !isLoanBorrowedStage(target))
-    ) {
-      return;
-    }
-    setSelectedBookIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
   // Đánh số thứ tự cố định theo thời gian tạo (đơn cũ nhất là #1, đơn mới nhất là #N — đồng bộ với PC)
   const orderSequenceByCode = useMemo(() => {
     const entries = [];
@@ -1035,7 +1689,7 @@ export default function LoansCardListMobile({
           campus: getCampusInfo(campusCode).fullName,
           pickupDate: formatDateDisplay(
             rawOrder?.pickupDate || pendingMatch?.pickupDate,
-            loan.borrowDate || 'Trong vòng 48h (BR05)'
+            loan.borrowDate || 'Trong vòng 48h'
           ),
           qrCodeBase64: rawOrder?.qrCodeBase64 || pendingMatch?.qrCodeBase64 || loan.qrCodeBase64 || null,
           books: Array.isArray(rawOrder?.borrowDetails)
@@ -1087,63 +1741,6 @@ export default function LoansCardListMobile({
   };
 
   const primaryPendingOrder = pendingOrders[0] || null;
-
-  // Mở QR nhận sách tại banner Pick & Go (ưu tiên đơn chờ nhận thật mới nhất)
-  const handleOpenPickupQr = () => {
-    if (!onOpenQrModal) return;
-    if (primaryPendingOrder) {
-      onOpenQrModal({
-        mode: 'pickup',
-        lockMode: true,
-        orderCode: primaryPendingOrder.orderCode,
-        code: primaryPendingOrder.code || primaryPendingOrder.orderCode,
-        campus: primaryPendingOrder.campus,
-        pickupDate: primaryPendingOrder.pickupDate,
-        books: primaryPendingOrder.books,
-        status: primaryPendingOrder.status,
-        qrCodeBase64: primaryPendingOrder.qrCodeBase64 || null,
-      });
-      return;
-    }
-
-    if (loans.length === 0 && hasValidAuthToken()) {
-      notify('Hiện chưa có đơn mượn hay tài liệu đang theo dõi để tạo mã QR.');
-      return;
-    }
-
-    const sampleOrderCode = loans[0]?.orderCode || 'PM-UTH-2026-089';
-    const sameOrderLoans = loans.filter((l) => l.orderCode === sampleOrderCode);
-    const orderBooks = sameOrderLoans.length > 0
-      ? sameOrderLoans.map((l) => ({ title: l.title, code: l.code }))
-      : loans.slice(0, 2).map((l) => ({ title: l.title, code: l.code }));
-
-    onOpenQrModal({
-      mode: 'pickup',
-      lockMode: true,
-      orderCode: sampleOrderCode,
-      code: sampleOrderCode,
-      campus: sameOrderLoans[0]?.campus || 'Cơ sở 1 (Số 2 Võ Oanh, P.25, Bình Thạnh)',
-      pickupDate: 'Hôm nay (Giờ làm việc 07:30 - 20:30)',
-      books: orderBooks,
-      status: 'READY_FOR_PICKUP',
-      qrCodeBase64: sameOrderLoans[0]?.qrCodeBase64 || null,
-    });
-  };
-
-  // Mở QR nhận sách cho từng cuốn cụ thể (1 chạm từ thẻ hoặc trong modal Chi tiết)
-  const handleOpenSinglePickupQr = (loan) => {
-    if (!onOpenQrModal) return;
-    onOpenQrModal({
-      mode: 'pickup',
-      lockMode: true,
-      orderCode: loan.orderCode,
-      code: loan.orderCode,
-      campus: loan.campus,
-      pickupDate: `Mượn: ${loan.borrowDate} · Hạn trả: ${loan.dueDate}`,
-      books: [{ title: loan.title, code: loan.code }],
-      qrCodeBase64: loan.qrCodeBase64 || null,
-    });
-  };
 
   const enforcedMobileReturnCampusCode = useMemo(() => {
     const selected = returnableLoans.filter((l) => returnModalBookIds.includes(l.id));
@@ -1296,7 +1893,7 @@ export default function LoansCardListMobile({
       );
       return;
     }
-    const sourceIds = Array.isArray(explicitIds) ? explicitIds : selectedBookIds;
+    const sourceIds = Array.isArray(explicitIds) ? explicitIds : [];
     const returnableSet = new Set(returnableLoans.map((l) => l.id));
     const preselected = sourceIds.filter((id) => returnableSet.has(id));
     const preselectedBooks = returnableLoans.filter((l) => preselected.includes(l.id));
@@ -1374,7 +1971,7 @@ export default function LoansCardListMobile({
     const targetReturnCampusFull = getCampusInfo(targetReturnCampusCode).fullName;
 
     if (maxReturnDateInfo.iso && maxReturnDateInfo.iso >= todayIso && appointmentDate > maxReturnDateInfo.iso) {
-      notify(`Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định BR06!`);
+      notify(`Ngày hẹn trả không được vượt quá hạn trả (${maxReturnDateInfo.vi}) theo quy định thư viện!`);
       return;
     }
     if (!appointmentTimeSlot) {
@@ -1456,7 +2053,6 @@ export default function LoansCardListMobile({
       });
     }
     setReturnModalBookIds([]);
-    setSelectedBookIds([]);
   };
 
   const handleCopyCode = async (value, field = 'doc', label = 'mã tài liệu') => {
@@ -1494,7 +2090,7 @@ export default function LoansCardListMobile({
               Hồ sơ mượn &amp; Gia hạn trực tuyến
             </h2>
             <p className="text-[11px] text-teal-100/90 mt-0.5">
-              Tối đa 20 cuốn / 45 ngày (BR02)
+              Tối đa 20 cuốn / 45 ngày
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 w-full sm:w-auto shrink-0">
@@ -1633,7 +2229,7 @@ export default function LoansCardListMobile({
               <span>Đơn chờ nhận &amp; Phiếu hẹn trả ({pendingOrders.length + returnTickets.length})</span>
             </span>
             <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-              Giữ quầy 48h (BR05)
+              Giữ quầy 48h
             </span>
           </div>
 
@@ -1939,7 +2535,7 @@ export default function LoansCardListMobile({
                       onClick={() => handleOpenOrderQr(orderInfo, orderLoans)}
                       className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-all cursor-pointer active:scale-95 ${
                         isPendingPickup
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
                           : 'bg-white hover:bg-teal-50 text-[#00666b] border border-[#00666b]/40'
                       }`}
                       title={`Mở mã QR của đơn ${orderCode}`}
@@ -2106,7 +2702,7 @@ export default function LoansCardListMobile({
                                 Ngày trả: {loan.actualReturnDate || 'Đã hoàn trả'}
                               </span>
                             ) : isPendingPickupItem ? (
-                              <span className="font-semibold text-sky-700">Giữ quầy 48h (BR05)</span>
+                              <span className="font-semibold text-sky-700">Giữ quầy 48h</span>
                             ) : (
                               <span>Gia hạn: {loan.renewCount}/{MAX_RENEWALS_ALLOWED} lần</span>
                             )}
@@ -2212,12 +2808,12 @@ export default function LoansCardListMobile({
         const detailCanSchedule =
           !detailCompleted && detailOrderBorrowed && !detailPendingTicket;
 
-        return (
+        const detailModalNode = (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Chi tiết tài liệu đang mượn"
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
@@ -2346,14 +2942,14 @@ export default function LoansCardListMobile({
 
               {detailOrderBorrowed && !detailReturned && !detailLost && !detailIsOverdue && !detailInGrace && (
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800">
-                  <strong>Nghĩa vụ tài chính &amp; Phạt quá hạn (BR04):</strong> 0 VNĐ (Không nợ). Vui lòng hoàn trả hoặc gia hạn trước ngày{' '}
+                  <strong>Nghĩa vụ tài chính &amp; Phạt quá hạn:</strong> 0 VNĐ (Không nợ). Vui lòng hoàn trả hoặc gia hạn trước ngày{' '}
                   <strong>{selectedDetailLoan.dueDate}</strong>.
                 </div>
               )}
 
               {detailIsOverdue && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
-                  <strong>Phí trễ hạn tạm tính (BR04):</strong>{' '}
+                  <strong>Phí trễ hạn tạm tính:</strong>{' '}
                   {(selectedDetailLoan.fineAmount || 0).toLocaleString('vi-VN')} VNĐ (
                   {selectedDetailLoan.overdueDays || Math.abs(selectedDetailLoan.daysLeft)} ngày × 5.000đ/ngày).
                   Hãy quét mã QR để đóng phạt và mở khóa 24 giờ gia hạn hoặc hẹn trả sách.
@@ -2446,19 +3042,24 @@ export default function LoansCardListMobile({
           </div>
         </div>
         );
+
+        return typeof document !== 'undefined'
+          ? createPortal(detailModalNode, document.body)
+          : detailModalNode;
       })()}
 
-      {/* Modal Đặt lịch hẹn trả (BR06) - Mở toàn màn hình trên Mobile */}
-      {isScheduleModalOpen && (
+      {/* Modal Đặt lịch hẹn trả (BR06) - Render qua Portal toàn màn hình trên Mobile */}
+      {isScheduleModalOpen && (() => {
+        const scheduleModalNode = (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Đặt lịch hẹn trả sách"
-          className="fixed inset-0 z-[70] bg-white flex flex-col"
+          className="fixed inset-0 z-[80] h-[100dvh] w-full overflow-hidden bg-white flex flex-col select-none"
         >
           <form
             onSubmit={handleConfirmScheduleReturn}
-            className="w-full h-[100dvh] bg-white flex flex-col overflow-hidden"
+            className="w-full h-full bg-white flex flex-col overflow-hidden"
           >
             <div className="bg-gradient-to-r from-[#00383b] to-[#00666b] text-white px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between shrink-0">
               <div>
@@ -2493,7 +3094,7 @@ export default function LoansCardListMobile({
                     </button>
                   )}
                 </div>
-                <div className="max-h-60 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="max-h-60 overflow-y-auto space-y-1.5 p-1.5 sm:p-2 rounded-xl bg-slate-50 border border-slate-200">
                   {returnableLoans.map((item) => {
                     const checked = returnModalBookIds.includes(item.id);
                     const itemCampus = item.campusCode || 'CS1';
@@ -2504,7 +3105,7 @@ export default function LoansCardListMobile({
                     return (
                       <label
                         key={item.id}
-                        className={`flex items-center justify-between gap-2 p-2 rounded-lg border transition-colors ${
+                        className={`flex items-start gap-2 sm:gap-2.5 p-2 sm:p-2.5 rounded-lg border transition-colors ${
                           isDifferentCampus
                             ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed'
                             : checked
@@ -2512,32 +3113,62 @@ export default function LoansCardListMobile({
                             : 'bg-white border-slate-200 cursor-pointer'
                         }`}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={isDifferentCampus}
-                            onChange={() => toggleReturnModalBook(item.id)}
-                            className="w-4 h-4 rounded border-slate-300 text-[#00666b] focus:ring-[#00666b] shrink-0 cursor-pointer disabled:cursor-not-allowed"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-slate-800 block truncate max-w-[190px]">{item.title}</span>
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-[#00666b] border border-teal-200 shrink-0">
-                                {itemCampus}
-                              </span>
-                            </div>
-                            <span className="text-[10px] font-mono text-slate-500 block">
-                              Đơn {item.orderCode} • Hạn: {item.dueDate}
-                              {isDifferentCampus ? ' • Khác cơ sở' : ''}
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isDifferentCampus}
+                          onChange={() => toggleReturnModalBook(item.id)}
+                          className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#00666b] focus:ring-[#00666b] shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <div className="flex-1 min-w-0 space-y-1">
+                          {/* Hàng 1: Tên sách đầy đủ chiều ngang (truncate khi hết chỗ) + CS sát phải */}
+                          <div className="flex items-center justify-between gap-2 min-w-0">
+                            <span
+                              className="flex-1 min-w-0 font-bold text-slate-800 truncate"
+                              title={item.title}
+                            >
+                              {item.title}
+                            </span>
+                            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-[#00666b] border border-teal-200 shrink-0">
+                              {itemCampus}
                             </span>
                           </div>
+                          {/* Hàng 2: Mã tài liệu + số lượt gia hạn, hạn trả đẩy sát cuối bên phải */}
+                          <div className="flex items-center justify-between gap-1.5 sm:gap-2 text-[10px] text-slate-500 min-w-0">
+                            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
+                              <span
+                                className="font-mono font-semibold text-slate-600 truncate"
+                                title={item.code || undefined}
+                              >
+                                {item.code || '—'}
+                              </span>
+                              <span className="text-slate-300 shrink-0" aria-hidden="true">
+                                •
+                              </span>
+                              <span className="shrink-0 whitespace-nowrap">
+                                Gia hạn: {item.renewCount ?? 0}/{MAX_RENEWALS_ALLOWED}
+                              </span>
+                            </div>
+                            <span className="font-mono font-semibold text-slate-700 shrink-0 whitespace-nowrap ml-auto">
+                              Hạn: {item.dueDate}
+                            </span>
+                          </div>
+                          {/* Hàng 3 (nếu có): Badge quá hạn / khác cơ sở */}
+                          {(projected.overdueDays > 0 || isDifferentCampus) && (
+                            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                              {projected.overdueDays > 0 && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                  Quá hạn {projected.overdueDays}d{projected.extraDays > 0 ? ` (+${projected.extraDays}d)` : ''}
+                                </span>
+                              )}
+                              {isDifferentCampus && (
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600 border border-slate-300 whitespace-nowrap">
+                                  Khác cơ sở
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        {projected.overdueDays > 0 && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap shrink-0">
-                            Quá hạn {projected.overdueDays}d{projected.extraDays > 0 ? ` (+${projected.extraDays}d)` : ''}
-                          </span>
-                        )}
                       </label>
                     );
                   })}
@@ -2583,31 +3214,39 @@ export default function LoansCardListMobile({
                   </div>
                   {maxReturnDateInfo.vi && (
                     <span className="block text-[10px] text-amber-700 font-medium mt-1">
-                      BR06: Tối đa đến {maxReturnDateInfo.vi}
+                      Tối đa đến {maxReturnDateInfo.vi}
                     </span>
                   )}
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Khung giờ</label>
-                  <select
-                    value={appointmentTimeSlot}
-                    onChange={(e) => setAppointmentTimeSlotChoice(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
-                  >
-                    {MOBILE_RETURN_TIME_SLOTS.map((slot) => {
-                      const slotStatus = getTimeSlotStatus(
-                        slot,
-                        appointmentDate,
-                        enforcedMobileReturnCampusCode || 'CS1'
-                      );
-                      return (
-                        <option key={slot.id} value={slot.value} disabled={slotStatus.disabled}>
-                          {slot.label}
-                          {slotStatus.reason === 'PASSED' ? ' (Đã qua ca)' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={appointmentTimeSlot}
+                      onChange={(e) => setAppointmentTimeSlotChoice(e.target.value)}
+                      className="w-full min-h-[42px] appearance-none leading-normal rounded-xl border border-slate-200 px-3 pr-10 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00666b]"
+                    >
+                      {MOBILE_RETURN_TIME_SLOTS.map((slot) => {
+                        const slotStatus = getTimeSlotStatus(
+                          slot,
+                          appointmentDate,
+                          enforcedMobileReturnCampusCode || 'CS1'
+                        );
+                        return (
+                          <option key={slot.id} value={slot.value} disabled={slotStatus.disabled}>
+                            {slot.label}
+                            {slotStatus.reason === 'PASSED' ? ' (Đã qua ca)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <ChevronDown
+                      className={`w-4 h-4 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 ${
+                        appointmentTimeSlot ? 'text-slate-600' : 'text-slate-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -2729,7 +3368,12 @@ export default function LoansCardListMobile({
             </div>
           </form>
         </div>
-      )}
+        );
+
+        return typeof document !== 'undefined'
+          ? createPortal(scheduleModalNode, document.body)
+          : scheduleModalNode;
+      })()}
 
       <OverdueFineQrModal
         isOpen={qrFineModal.open}
@@ -2738,7 +3382,7 @@ export default function LoansCardListMobile({
         onShowToast={onShowToast}
       />
 
-      <RenewBooksModal
+      <MobileRenewBooksModal
         isOpen={isRenewModalOpen}
         renewableLoans={
           renewTargetLoanIds
@@ -2750,7 +3394,6 @@ export default function LoansCardListMobile({
           setIsRenewModalOpen(false);
           setRenewTargetLoanIds(null);
         }}
-        onOpenReturnSchedule={() => handleOpenScheduleModal()}
         onOpenOverdueFineQr={
           stats.overdueLoans.length > 0
             ? () => openOverdueFineQrModal(stats.overdueLoans.map((l) => l.borrowDetailId || l.id))

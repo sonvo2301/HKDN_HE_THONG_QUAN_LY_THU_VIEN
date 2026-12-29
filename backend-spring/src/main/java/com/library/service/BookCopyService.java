@@ -9,6 +9,7 @@ import com.library.entity.User;
 import com.library.enums.BookCondition;
 import com.library.enums.BookCopyStatus;
 import com.library.enums.BorrowDetailStatus;
+import com.library.enums.BorrowOrderStatus;
 import com.library.enums.CampusCode;
 import com.library.enums.Role;
 import com.library.repository.BookCopyRepository;
@@ -50,6 +51,19 @@ public class BookCopyService {
             BookCopyStatus status,
             User currentUser
     ) {
+        return getCopiesByBook(bookId, campus, status != null ? status.name() : null, currentUser);
+    }
+
+    /**
+     * Lấy danh sách bản sao của 1 đầu sách kèm trạng thái hiển thị đồng bộ với tồn kho thực tế và đơn giữ chỗ
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getCopiesByBook(
+            Long bookId,
+            String campus,
+            String status,
+            User currentUser
+    ) {
         Book book = bookRepository.findById(bookId)
                 .orElseThrow(() -> new ResourceNotFoundException("Sách", "id", bookId));
 
@@ -64,13 +78,64 @@ public class BookCopyService {
                 ? bookCopyRepository.findByBookIdAndCampusOrderByCopyNumberAsc(book.getId(), effectiveCampus)
                 : bookCopyRepository.findByBookIdOrderByCopyNumberAsc(book.getId());
 
-        if (status != null) {
-            copies = copies.stream()
-                    .filter(c -> c.getStatus() == status)
-                    .toList();
+        // Đếm số cuốn đang đặt giữ chỗ (chưa gắn book_copy_id) theo từng cơ sở
+        Map<String, Integer> pendingByCampus = new HashMap<>();
+        List<Object[]> pendingRows = borrowDetailRepository.countPendingUnboundByBookGroupedByCampus(
+                book.getId(),
+                List.of(BorrowDetailStatus.BORROWING, BorrowDetailStatus.OVERDUE),
+                List.of(BorrowOrderStatus.NEW, BorrowOrderStatus.PROCESSING, BorrowOrderStatus.READY_FOR_PICKUP)
+        );
+        for (Object[] row : pendingRows) {
+            if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
+                String campusKey = CampusCode.resolveOrDefault(row[0].toString(), null);
+                int count = ((Number) row[1]).intValue();
+                pendingByCampus.put(campusKey, count);
+            }
         }
 
-        List<Long> borrowedCopyIds = copies.stream()
+        // Tính displayStatus cho từng bản sao dựa trên tồn kho khả dụng và đơn giữ chỗ từng cơ sở
+        Map<Long, String> displayStatusByCopyId = new HashMap<>();
+        int effectiveBookAvail = book.getAvailableQuantity() != null ? Math.max(0, book.getAvailableQuantity()) : 0;
+
+        Map<String, List<BookCopy>> availableByCampus = new LinkedHashMap<>();
+        for (BookCopy copy : copies) {
+            if (copy.getStatus() == BookCopyStatus.AVAILABLE) {
+                String cKey = CampusCode.resolveOrDefault(copy.getCampus(), null);
+                availableByCampus.computeIfAbsent(cKey, k -> new ArrayList<>()).add(copy);
+            } else {
+                displayStatusByCopyId.put(copy.getId(), copy.getStatus().name());
+            }
+        }
+
+        for (Map.Entry<String, List<BookCopy>> entry : availableByCampus.entrySet()) {
+            String campusKey = entry.getKey();
+            List<BookCopy> campusCopies = entry.getValue();
+            int campusFreeSlots = Math.min(Math.max(0, book.getCampusQuantity(campusKey)), effectiveBookAvail);
+            int pendingSlots = pendingByCampus.getOrDefault(campusKey, 0);
+
+            for (int idx = 0; idx < campusCopies.size(); idx++) {
+                BookCopy c = campusCopies.get(idx);
+                if (idx < campusFreeSlots) {
+                    displayStatusByCopyId.put(c.getId(), "AVAILABLE");
+                } else if (idx < campusFreeSlots + pendingSlots) {
+                    displayStatusByCopyId.put(c.getId(), "RESERVED");
+                } else {
+                    displayStatusByCopyId.put(c.getId(), "UNAVAILABLE");
+                }
+            }
+        }
+
+        String normalizedStatusFilter = (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim()))
+                ? status.trim().toUpperCase(Locale.ROOT)
+                : null;
+
+        List<BookCopy> filteredCopies = (normalizedStatusFilter != null)
+                ? copies.stream()
+                        .filter(c -> normalizedStatusFilter.equalsIgnoreCase(displayStatusByCopyId.getOrDefault(c.getId(), c.getStatus().name())))
+                        .toList()
+                : copies;
+
+        List<Long> borrowedCopyIds = filteredCopies.stream()
                 .filter(c -> c.getStatus() == BookCopyStatus.BORROWED)
                 .map(BookCopy::getId)
                 .toList();
@@ -88,8 +153,12 @@ public class BookCopyService {
             }
         }
 
-        return copies.stream()
-                .map(copy -> toCopyDto(copy, book, activeBorrowByCopyId.get(copy.getId())))
+        return filteredCopies.stream()
+                .map(copy -> {
+                    Map<String, Object> dto = toCopyDto(copy, book, activeBorrowByCopyId.get(copy.getId()));
+                    dto.put("displayStatus", displayStatusByCopyId.getOrDefault(copy.getId(), copy.getStatus().name()));
+                    return dto;
+                })
                 .toList();
     }
 

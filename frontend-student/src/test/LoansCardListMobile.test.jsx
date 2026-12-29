@@ -3,7 +3,25 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LoansCardListMobile from '../components/responsive/LoansCardListMobile';
 import { borrowApi } from '../services/borrowApi';
+import paymentApi from '../services/paymentApi';
 import { getLocalIsoDate } from '../utils/campusStock';
+
+vi.mock('../services/paymentApi', () => {
+  const mockPaymentApi = {
+    getMyStudentCardQr: vi.fn().mockResolvedValue({
+      fullName: 'Nguyễn Văn An',
+      studentCode: '225112000123',
+      dataUri: 'data:image/png;base64,FAKEQR',
+    }),
+    createOnlineRenewalQr: vi.fn(),
+    getOnlineRenewalStatus: vi.fn(),
+    confirmOnlineRenewal: vi.fn(),
+  };
+  return {
+    default: mockPaymentApi,
+    paymentApi: mockPaymentApi,
+  };
+});
 
 vi.mock('../services/borrowApi', () => ({
   borrowApi: {
@@ -18,7 +36,7 @@ vi.mock('../services/returnApi', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
-    MAX_RENEWALS_ALLOWED: 2,
+    MAX_RENEWALS_ALLOWED: 1,
     returnApi: {
       ...actual.returnApi,
       renewBook: vi.fn().mockResolvedValue({ success: true }),
@@ -135,7 +153,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText('DH-UTH-REAL-505').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText('DH-UTH-REAL-505').length).toBeGreaterThanOrEqual(1);
     });
 
     expect(screen.getAllByText(/Đang gom sách/i).length).toBeGreaterThanOrEqual(1);
@@ -163,7 +181,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(screen.getByText(/25\.000 VNĐ/i)).toBeInTheDocument();
   });
 
-  it('supports Select All and Deselect All for active loan cards', async () => {
+  it('opens return schedule modal from header Hẹn trả sách button and supports selecting books inside modal', async () => {
     borrowApi.getMyLoans.mockResolvedValueOnce([]);
     borrowApi.getMyFines.mockResolvedValueOnce([]);
 
@@ -175,15 +193,16 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(4\)/i });
-    fireEvent.click(selectAllBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText('Lập trình Python từ cơ bản đến nâng cao')
+      ).toBeInTheDocument();
+    });
 
-    expect(screen.getByText('Đã chọn 4 tài liệu')).toBeInTheDocument();
-
-    const deselectAllBtn = screen.getByRole('button', { name: /Bỏ chọn tất cả \(4\)/i });
-    fireEvent.click(deselectAllBtn);
-
-    expect(screen.queryByText('Đã chọn 4 tài liệu')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Hẹn trả sách/i }));
+    expect(
+      await screen.findByRole('dialog', { name: /Đặt lịch hẹn trả sách/i })
+    ).toBeInTheDocument();
   });
 
   it('does not render client-side delete loan buttons and keeps pending order book removal working', async () => {
@@ -238,7 +257,7 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByText('DH-UTH-2026-089')).not.toBeInTheDocument();
-    expect(screen.getByText('Chưa có đơn chờ')).toBeInTheDocument();
+    expect(screen.queryByText(/Đơn chờ nhận & Phiếu hẹn trả/i)).not.toBeInTheDocument();
   });
 
   it('excludes RETURNED items when selecting all active loans', async () => {
@@ -277,14 +296,17 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
-    fireEvent.click(selectAllBtn);
+    await waitFor(() => {
+      expect(screen.getByText('Sách đang mượn hợp lệ')).toBeInTheDocument();
+      expect(screen.getByText('Đã trả: 08/12/2026')).toBeInTheDocument();
+    });
 
-    expect(screen.getByText('Đã chọn 1 tài liệu')).toBeInTheDocument();
-    const checkboxes = screen.getAllByRole('checkbox');
-    expect(checkboxes[1]).toBeDisabled();
-    expect(screen.getByText('Đã trả thành công')).toBeInTheDocument();
-    expect(screen.getByText('Đã trả: 08/12/2026')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Hẹn trả sách/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Đặt lịch hẹn trả sách/i });
+    const checkboxes = dialog.querySelectorAll('input[type="checkbox"]');
+    expect(checkboxes.length).toBe(1);
+    expect(dialog.textContent).toContain('Sách đang mượn hợp lệ');
+    expect(dialog.textContent).not.toContain('Sách đã trả trong cùng đơn');
   });
 
   it('batch renews selected eligible active loans (+45 ngày) via RenewBooksModal and closes on Escape', async () => {
@@ -316,10 +338,11 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    const selectAllBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
-    fireEvent.click(selectAllBtn);
+    await waitFor(() => {
+      expect(screen.getByText('Sách đang mượn hợp lệ')).toBeInTheDocument();
+    });
 
-    const batchRenewBtn = screen.getByRole('button', { name: /Gia hạn \(\+45 ngày\)/i });
+    const batchRenewBtn = screen.getByRole('button', { name: /Gia hạn sách/i });
     fireEvent.click(batchRenewBtn);
 
     await waitFor(() => {
@@ -362,10 +385,11 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    const selectOverdueBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
-    fireEvent.click(selectOverdueBtn);
+    await waitFor(() => {
+      expect(screen.getByText('Sách đang mượn hợp lệ')).toBeInTheDocument();
+    });
 
-    const scheduleBtn = await screen.findByRole('button', { name: /Hẹn lịch trả/i });
+    const scheduleBtn = screen.getByRole('button', { name: /Hẹn trả sách/i });
     fireEvent.click(scheduleBtn);
 
     expect(
@@ -402,13 +426,16 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
       />
     );
 
-    const selectOverdueBtn = await screen.findByRole('button', { name: /Chọn tất cả \(1\)/i });
-    fireEvent.click(selectOverdueBtn);
+    await waitFor(() => {
+      expect(screen.getByText('Sách quá hạn cần hẹn trả')).toBeInTheDocument();
+    });
 
-    const scheduleBtn = await screen.findByRole('button', { name: /Hẹn lịch trả/i });
+    const scheduleBtn = screen.getByRole('button', { name: /Hẹn trả sách/i });
     fireEvent.click(scheduleBtn);
 
     const dialog = await screen.findByRole('dialog', { name: /Đặt lịch hẹn trả sách/i });
+    const checkbox = dialog.querySelector('input[type="checkbox"]');
+    fireEvent.click(checkbox);
     const dateInput = dialog.querySelector('input[type="date"]');
     expect(dateInput).toHaveAttribute('min', todayIso);
     expect(dateInput).toHaveAttribute('max', maxOverdueIso);
@@ -458,5 +485,163 @@ describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
     expect(
       screen.queryByRole('button', { name: /Đóng phạt quá hạn qua QR/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('renders return schedule modal via Portal with document code, renewal count, due date, and time slot chevron', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 51,
+        bookId: 501,
+        orderCode: 'OD-UTH-2026-501',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Giáo trình Mạng máy tính nâng cao và Bảo mật hệ thống',
+        documentCode: 'CNTT-NET-501',
+        renewalCount: 0,
+        dueDate: '2099-12-20',
+        borrowDate: '2026-11-05',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Giáo trình Mạng máy tính nâng cao và Bảo mật hệ thống')
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Hẹn trả sách/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: /Đặt lịch hẹn trả sách/i });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(dialog.className).toContain('fixed');
+    expect(dialog.className).toContain('z-[80]');
+    expect(dialog.className).toContain('h-[100dvh]');
+
+    // Không dùng "Đơn OD-..." mà hiện mã tài liệu + lượt gia hạn + hạn trả
+    expect(dialog.textContent).not.toContain('Đơn OD-UTH-2026-501');
+    expect(dialog.textContent).toContain('CNTT-NET-501');
+    expect(dialog.textContent).toContain('Gia hạn: 0/1');
+    expect(dialog.textContent).toContain('Hạn: 20/12/2099');
+
+    // Ô khung giờ có appearance-none + icon mũi tên xuống bên phải
+    const timeSelect = dialog.querySelector('select');
+    expect(timeSelect).toBeTruthy();
+    expect(timeSelect.className).toContain('appearance-none');
+    expect(timeSelect.parentElement.querySelector('svg')).toBeTruthy();
+  });
+
+  it('renders desk renewal tab without blue MÃ QR SINH VIÊN label and places fullName + MSSV in one black-text row without teal box', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    paymentApi.getMyStudentCardQr.mockResolvedValueOnce({
+      fullName: 'Trần Minh Quân',
+      studentCode: '225112009999',
+      dataUri: 'data:image/png;base64,FAKEQR',
+    });
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 61,
+        bookId: 601,
+        orderCode: 'DH-UTH-2026-601',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Kỹ thuật lập trình C++',
+        documentCode: 'CNTT-CPP-601',
+        dueDate: '2099-12-30',
+        borrowDate: '2026-12-01',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Kỹ thuật lập trình C++')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Gia hạn sách/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Gia hạn trực tiếp tại quầy/i }));
+
+    await waitFor(() => {
+      expect(paymentApi.getMyStudentCardQr).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Trần Minh Quân')).toBeInTheDocument();
+      expect(screen.getByText('MSSV: 225112009999')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText(/^Mã QR sinh viên$/i)).not.toBeInTheDocument();
+
+    const nameEl = screen.getByText('Trần Minh Quân');
+    const mssvEl = screen.getByText('MSSV: 225112009999');
+    expect(nameEl.parentElement).toBe(mssvEl.parentElement);
+    expect(nameEl.parentElement.className).toContain('flex-nowrap');
+    expect(nameEl.className).toContain('text-slate-900');
+    expect(nameEl.className).toContain('truncate');
+    expect(mssvEl.className).toContain('text-slate-900');
+    expect(mssvEl.className).toContain('whitespace-nowrap');
+    expect(mssvEl.className).not.toContain('bg-teal-50');
+    expect(mssvEl.className).not.toContain('border-teal-200');
+    const separatorEl = nameEl.parentElement.querySelector('[aria-hidden="true"]');
+    expect(separatorEl?.className).toContain('text-slate-900');
+  });
+
+  it('falls back to stored student profile in desk renewal tab when QR API fails', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    localStorage.setItem(
+      'user',
+      JSON.stringify({ fullName: 'Lê Hoàng Nam', studentId: '225112008888' })
+    );
+    paymentApi.getMyStudentCardQr.mockRejectedValueOnce(new Error('QR offline'));
+    borrowApi.getMyLoans.mockResolvedValueOnce([
+      {
+        borrowDetailId: 62,
+        bookId: 602,
+        orderCode: 'DH-UTH-2026-602',
+        orderStatus: 'BORROWED',
+        status: 'BORROWED',
+        title: 'Nhập môn Hệ điều hành',
+        documentCode: 'CNTT-OS-602',
+        dueDate: '2099-12-30',
+        borrowDate: '2026-12-01',
+      },
+    ]);
+    borrowApi.getMyOrders.mockResolvedValueOnce([]);
+    borrowApi.getMyFines.mockResolvedValueOnce([]);
+
+    render(
+      <LoansCardListMobile
+        onOpenQrModal={vi.fn()}
+        onShowToast={vi.fn()}
+        onOpenScheduleReturn={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Nhập môn Hệ điều hành')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Gia hạn sách/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Gia hạn trực tiếp tại quầy/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Lê Hoàng Nam')).toBeInTheDocument();
+      expect(screen.getByText('MSSV: 225112008888')).toBeInTheDocument();
+    });
   });
 });

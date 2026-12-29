@@ -17,9 +17,9 @@ import {
  * - Tính toán số ngày trễ hạn và ước tính tiền phạt: 5.000 VNĐ / ngày / cuốn (BR04)
  */
 
-export const LATE_FINE_PER_DAY = 5000; // Quy định BR04: 5.000 VNĐ/ngày/cuốn
-export const MAX_RENEWALS_ALLOWED = 2; // Quy định BR03: Tối đa 1 lần gia hạn
-export const RENEWAL_DAYS = 7; // Quy định BR03: Mỗi lần +45 ngày
+export const LATE_FINE_PER_DAY = 5000; // Mức phạt trễ hạn: 5.000 VNĐ/ngày/cuốn
+export const MAX_RENEWALS_ALLOWED = 1; // Tối đa 1 lần gia hạn
+export const RENEWAL_DAYS = 45; // Mỗi lần +45 ngày
 
 function toPureDateIso(raw) {
   if (!raw) return null;

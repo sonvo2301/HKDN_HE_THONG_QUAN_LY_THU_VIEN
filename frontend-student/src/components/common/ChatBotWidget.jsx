@@ -6,17 +6,33 @@ import {
   BookOpen,
   ChevronDown,
   ArrowRight,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
-import { sendMessageToAI } from '../../services/aiChatService';
+import {
+  sendMessageToAI,
+  submitChatFeedback,
+} from '../../services/aiChatService';
 import { QUICK_SUGGESTIONS, BOT_NAME } from '../../data/chatbotKnowledge';
 
 const BUTTON_SIZE = 58; // Đường kính nút tròn (px)
 const PADDING = 20; // Khoảng cách an toàn so với mép màn hình
+const SOURCE_LABELS = {
+  ai: 'Trợ lý AI',
+  instant: 'Hướng dẫn nhanh',
+  personal: 'Tài khoản của bạn',
+  fallback: 'Trả lời ngoại tuyến',
+  guardrail: 'Phạm vi hỗ trợ',
+};
+
+const createLocalRequestId = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 const createWelcomeMessage = () => ({
   id: 'welcome',
   role: 'model',
-  text: `Dạ chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nMình có thể hỗ trợ bạn tra cứu kho sách 12 chuyên ngành UTH (Kệ A1–D3), kiểm tra sách đang mượn / đơn đặt Pick & Go / phiếu hẹn trả / nợ phạt, giải đáp quy định BR01–BR08 và thông tin 3 cơ sở đào tạo.\n\nBạn đang cần hỗ trợ điều gì hôm nay?`,
+  text: `Chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nHỏi mình nhanh về tìm sách, giờ mở cửa, mượn trả, gia hạn hoặc tiền phạt nhé.`,
   timestamp: new Date(),
 });
 
@@ -44,10 +60,9 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
   const [position, setPosition] = useState(() => {
     if (typeof window === 'undefined') return null;
     const isTabletOrDesktop = window.innerWidth >= 768;
-    const hasFloatingCartBar = window.innerWidth >= 1024;
     return {
       x: isTabletOrDesktop ? window.innerWidth - BUTTON_SIZE - PADDING - 8 : PADDING + 12,
-      y: Math.max(PADDING, window.innerHeight - BUTTON_SIZE - PADDING - (hasFloatingCartBar ? 92 : 12)),
+      y: Math.max(PADDING, window.innerHeight - BUTTON_SIZE - PADDING - 12),
     };
   });
   const [isDragging, setIsDragging] = useState(false);
@@ -210,16 +225,30 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
       const conversationHistory = messages.map((m) => ({
         role: m.role,
         text: m.text,
-      }));
+        isPrivate: m.isPrivate,
+      })).filter((message) => !message.isPrivate);
 
       const response = await sendMessageToAI(conversationHistory, text);
+      if (response.isPrivate) {
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === userMsg.id
+              ? { ...message, isPrivate: true }
+              : message,
+          ),
+        );
+      }
 
       const aiMsg = {
         id: `ai-${Date.now()}`,
+        requestId: response.requestId || createLocalRequestId(),
         role: 'model',
         text: response.text,
         matchedBooks: response.matchedBooks,
         isFallback: response.isFallback,
+        isPrivate: response.isPrivate,
+        source: response.source,
+        generatedAt: response.generatedAt,
         timestamp: new Date(),
       };
 
@@ -229,8 +258,10 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
         ...prev,
         {
           id: `error-${Date.now()}`,
+          requestId: createLocalRequestId(),
           role: 'model',
           text: 'Xin lỗi bạn, có sự cố tạm thời khi xử lý tin nhắn. Bạn thử lại giúp mình nhé! 🙏',
+          source: 'fallback',
           timestamp: new Date(),
         },
       ]);
@@ -241,6 +272,37 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
 
   const handleResetChat = () => {
     setMessages([createWelcomeMessage()]);
+  };
+
+  const handleMessageFeedback = async (message, helpful) => {
+    if (!message.requestId || ['sending', 'sent'].includes(message.feedbackStatus)) {
+      return;
+    }
+    setMessages((current) =>
+      current.map((item) =>
+        item.id === message.id ? { ...item, feedbackStatus: 'sending' } : item,
+      ),
+    );
+    try {
+      await submitChatFeedback({
+        requestId: message.requestId,
+        helpful,
+        source: message.source || 'fallback',
+      });
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id
+            ? { ...item, feedbackStatus: 'sent', helpful }
+            : item,
+        ),
+      );
+    } catch {
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id ? { ...item, feedbackStatus: 'error' } : item,
+        ),
+      );
+    }
   };
 
   const renderFormattedText = (text) => {
@@ -458,6 +520,53 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
                         ))}
                       </div>
                     )}
+
+                    {!isUser && msg.id !== 'welcome' && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-100">
+                        <p className="text-[9px] text-slate-500">
+                          Nguồn: {SOURCE_LABELS[msg.source] || 'Trợ lý thư viện'}
+                          {msg.source === 'ai' && msg.generatedAt
+                            ? ` · ${new Date(msg.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                            : ''}
+                        </p>
+                        {msg.feedbackStatus === 'sent' ? (
+                          <p className="mt-1 text-[10px] text-emerald-700" role="status">
+                            Cảm ơn bạn đã góp ý!
+                          </p>
+                        ) : (
+                          <div className="mt-1 flex items-center gap-2">
+                            <span className="text-[10px] text-slate-500">
+                              Hữu ích không?
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Phản hồi hữu ích"
+                              title="Câu trả lời hữu ích"
+                              disabled={msg.feedbackStatus === 'sending'}
+                              onClick={() => handleMessageFeedback(msg, true)}
+                              className="p-1 text-slate-500 hover:text-emerald-700 disabled:opacity-50"
+                            >
+                              <ThumbsUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Phản hồi chưa hữu ích"
+                              title="Câu trả lời chưa hữu ích"
+                              disabled={msg.feedbackStatus === 'sending'}
+                              onClick={() => handleMessageFeedback(msg, false)}
+                              className="p-1 text-slate-500 hover:text-rose-700 disabled:opacity-50"
+                            >
+                              <ThumbsDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                        {msg.feedbackStatus === 'error' && (
+                          <p className="text-[10px] text-rose-700" role="alert">
+                            Chưa gửi được phản hồi. Bạn có thể thử lại.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <span className="text-[9px] text-slate-400 px-1">
                     {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -470,7 +579,7 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
             {isLoading && (
               <div className="flex items-center gap-2 text-slate-500 bg-white border border-teal-100 rounded-2xl px-4 py-2.5 w-fit shadow-xs">
                 <Bot className="w-4 h-4 text-[#00666B] animate-spin" />
-                <span className="text-[11px] font-medium text-slate-600">Thủ thư số đang soạn câu trả lời...</span>
+                <span className="text-[11px] font-medium text-slate-600">Đang trả lời...</span>
                 <span className="flex gap-1 ml-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#00666B] animate-bounce" />
                   <span className="w-1.5 h-1.5 rounded-full bg-[#00666B] animate-bounce [animation-delay:0.2s]" />

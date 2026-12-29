@@ -36,7 +36,7 @@ describe('borrowApi (TV3 Student Frontend)', () => {
     expect(result.eligible).toBe(false);
     expect(result.unpaidFines).toHaveLength(2);
     expect(result.reason).toContain('25.000');
-    expect(result.reason).toContain('BR01');
+    expect(result.reason).not.toContain('BR01');
   });
 
   it('chặn mượn khi tổng sách đang giữ + sách đặt thêm vượt quá 20 cuốn (BR01)', async () => {
