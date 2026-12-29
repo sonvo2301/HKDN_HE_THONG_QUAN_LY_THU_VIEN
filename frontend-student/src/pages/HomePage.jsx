@@ -7,10 +7,13 @@ import {
   Briefcase,
   Building2,
   Check,
+  ChevronDown,
   Clock,
   Code2,
+  Compass,
   Cpu,
   FlaskConical,
+  GraduationCap,
   Languages,
   Laptop,
   Layers,
@@ -20,6 +23,7 @@ import {
   MapPin,
   Navigation,
   Phone,
+  Plus,
   RotateCcw,
   Scale,
   Search,
@@ -876,9 +880,19 @@ export default function HomePage({
 
           {/* Spotlight sách tiêu điểm */}
           {featuredBook && (
-            <div
+            <article
+              tabIndex={0}
               onClick={() => handleDetail(featuredBook)}
-              className="bg-gradient-to-br from-[#00363a] via-[#00474b] to-[#002b2e] rounded-2xl p-4 sm:p-5 text-white space-y-3 shadow-md cursor-pointer transition-colors hover:brightness-105"
+              onKeyDown={(e) => {
+                if (
+                  e.target === e.currentTarget &&
+                  (e.key === "Enter" || e.key === " ")
+                ) {
+                  e.preventDefault();
+                  handleDetail(featuredBook);
+                }
+              }}
+              className="bg-gradient-to-br from-[#00363a] via-[#00474b] to-[#002b2e] rounded-2xl p-4 sm:p-5 text-white space-y-3 shadow-md cursor-pointer transition-colors hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-teal-300"
               title="Nhấn để xem chi tiết tài liệu"
             >
               <div className="flex items-center justify-between gap-2">
@@ -967,7 +981,13 @@ export default function HomePage({
                                   : "bg-amber-400 hover:bg-amber-300 text-slate-900 cursor-pointer"
                           }`}
                         >
-                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          {isFeaturedBorrowed ? (
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                          ) : isFeaturedSelected ? (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          ) : !isFeaturedOutOfStock ? (
+                            <Plus className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                          ) : null}
                           <span className="truncate">
                             {isFeaturedBorrowed
                               ? "Đang mượn / Đã đặt"
@@ -983,7 +1003,7 @@ export default function HomePage({
                   </div>
                 </div>
               </div>
-            </div>
+            </article>
           )}
 
           {/* 3 cuốn sách mới đi kèm - đồng nhất chiều cao trên lưới 2 cột */}
@@ -1034,20 +1054,68 @@ export default function HomePage({
               </div>
             </div>
 
-            <RecommendationControls
-              compact
-              isAuthenticated={isAuthenticated}
-              userMajor={userMajor}
-              allMajors={allMajors}
-              otherMajors={otherMajors}
-              guestTabs={guestTabs}
-              guestCategory={guestCategory}
-              onSelectGuestCategory={setGuestCategory}
-              selectedTopic={selectedTopic}
-              onSelectTopic={setSelectedTopic}
-              savingMajor={savingMajor}
-              onSaveMajor={handleSaveStudentMajor}
-            />
+            {isAuthenticated && userMajor ? (
+              <div className="flex flex-col gap-2 w-full py-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTopic("")}
+                  title={`Ngành của bạn: ${userMajor}`}
+                  className={`relative w-full h-10 pl-9 pr-4 rounded-xl text-xs font-semibold flex items-center text-left transition-all cursor-pointer ${
+                    !selectedTopic
+                      ? "bg-[#00666B] text-white shadow-sm border border-[#00666B]"
+                      : "bg-white text-slate-700 hover:text-slate-900 border border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  <GraduationCap className="w-4 h-4 shrink-0 absolute left-3" />
+                  <span className="truncate">Ngành của bạn: {userMajor}</span>
+                </button>
+
+                <div className="relative w-full">
+                  <Compass
+                    className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      selectedTopic ? "text-[#00666B]" : "text-slate-500"
+                    }`}
+                  />
+                  <select
+                    aria-label="Chọn chủ đề khác"
+                    value={selectedTopic}
+                    onChange={(e) => setSelectedTopic(e.target.value)}
+                    className={`w-full h-10 pl-9 pr-9 rounded-xl text-xs font-semibold appearance-none truncate transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00666B]/25 ${
+                      selectedTopic
+                        ? "bg-[#e6f4f4] text-[#005559] border border-[#00666B]/40"
+                        : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <option value="">Chọn chủ đề khác...</option>
+                    {otherMajors.map((major) => (
+                      <option key={major} value={major}>
+                        {major}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className={`w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      selectedTopic ? "text-[#00666B]" : "text-slate-400"
+                    }`}
+                  />
+                </div>
+              </div>
+            ) : (
+              <RecommendationControls
+                compact
+                isAuthenticated={isAuthenticated}
+                userMajor={userMajor}
+                allMajors={allMajors}
+                otherMajors={otherMajors}
+                guestTabs={guestTabs}
+                guestCategory={guestCategory}
+                onSelectGuestCategory={setGuestCategory}
+                selectedTopic={selectedTopic}
+                onSelectTopic={setSelectedTopic}
+                savingMajor={savingMajor}
+                onSaveMajor={handleSaveStudentMajor}
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 items-stretch">

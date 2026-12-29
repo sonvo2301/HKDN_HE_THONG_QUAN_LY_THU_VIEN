@@ -83,10 +83,11 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
     expect(screen.queryByText(/45 ngày tới/i)).not.toBeInTheDocument();
   });
 
-  it('locks return schedule max date to earliest dueDate under BR06', () => {
+  it('locks return schedule max date to earliest dueDate under BR06 and shows campus, code, renewal count, dueDate, and AI button', () => {
+    const onOpenAi = vi.fn();
     const returnItems = [
-      { id: 1, title: 'Sách A', code: 'A-1', dueDate: '2099-12-20' },
-      { id: 2, title: 'Sách B', code: 'B-2', dueDate: '2099-12-10' },
+      { id: 1, title: 'Sách A', code: 'A-1', campusCode: 'CS1', renewCount: 0, dueDate: '2099-12-20' },
+      { id: 2, title: 'Sách B', code: 'B-2', campusCode: 'CS1', renewCount: 1, dueDate: '2099-12-10' },
     ];
 
     render(
@@ -96,13 +97,21 @@ describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
         onBack={vi.fn()}
         onConfirm={vi.fn()}
         onShowToast={vi.fn()}
+        onOpenAi={onOpenAi}
       />
     );
 
     expect(screen.getByText(/Đặt lịch hẹn trả sách/i)).toBeInTheDocument();
     expect(screen.getByText(/Tối đa 10\/12\/2099/i)).toBeInTheDocument();
+    expect(screen.getByText('A-1')).toBeInTheDocument();
+    expect(screen.getByText('Gia hạn: 0/1')).toBeInTheDocument();
+    expect(screen.getByText('Gia hạn: 1/1')).toBeInTheDocument();
+    expect(screen.getByText('Hạn: 2099-12-20')).toBeInTheDocument();
     const dateInput = screen.getByLabelText(/Ngày hẹn/i);
     expect(dateInput).toHaveAttribute('max', '2099-12-10');
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở Trợ lý AI/i }));
+    expect(onOpenAi).toHaveBeenCalledTimes(1);
   });
 
   it('shows counter QR frame, NEW status, expectedDueDate and .ics button after confirming pickup order', async () => {

@@ -126,9 +126,6 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
 
     expect(screen.queryByRole('button', { name: /Đăng ký mới/i })).not.toBeInTheDocument();
 
-    const qrToggleBtn = await screen.findByRole('button', { name: /Thẻ QR/i });
-    fireEvent.click(qrToggleBtn);
-
     await waitFor(() => {
       expect(paymentApi.getMyStudentCardQr).toHaveBeenCalled();
       expect(
@@ -442,5 +439,29 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
 
     expect(screen.queryByText(/Phản hồi cũ bị bỏ qua/i)).not.toBeInTheDocument();
     expect(screen.getByTestId('current-path')).toHaveTextContent('/books');
+  });
+
+  it('opens and closes fullscreen AI from /profile route returning to /profile', async () => {
+    localStorage.setItem('token', 'real-jwt-token');
+    render(
+      <MemoryRouter initialEntries={['/profile']}>
+        <MobileApp onLogout={vi.fn()} />
+        <CurrentPath />
+      </MemoryRouter>
+    );
+
+    const openAiBtn = await screen.findByRole('button', { name: /Mở Trợ lý AI/i });
+    fireEvent.click(openAiBtn);
+    expect(
+      await screen.findByRole('dialog', { name: /Trợ lý ảo AI Thư viện UTH/i })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng Trợ lý AI/i }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /Trợ lý ảo AI Thư viện UTH/i })
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/profile');
   });
 });

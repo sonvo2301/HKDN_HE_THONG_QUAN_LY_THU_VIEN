@@ -144,18 +144,19 @@ describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
     const inCartBtn = await screen.findByRole('button', { name: /Đã trong giỏ/i });
     expect(inCartBtn).toBeDisabled();
 
+    // Khi chưa lọc gì, khung trạng thái bộ lọc màu xanh không hiển thị
+    expect(screen.queryByRole('region', { name: /Trạng thái bộ lọc đang áp dụng/i })).not.toBeInTheDocument();
+
     // 12 UTH categories fallback inside FilterModalMobile
-    fireEvent.click(screen.getByRole('button', { name: /Tất cả chuyên ngành/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Mở bộ lọc nâng cao/i }));
     expect(screen.getByRole('button', { name: /Lý luận chính trị & Pháp luật/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Đóng bộ lọc/i }));
 
-    // Grid mode blocks adding when availableQuantity <= 0
-    const addButtons = screen.getAllByRole('button', { name: /Thêm vào giỏ/i });
-    fireEvent.click(addButtons[addButtons.length - 1]);
+    // Grid mode disables out-of-stock button directly with Hết bản khả dụng label
+    const gridOutOfStockBtn = screen.getByRole('button', { name: /Hết bản khả dụng/i });
+    expect(gridOutOfStockBtn).toBeDisabled();
+    fireEvent.click(gridOutOfStockBtn);
     expect(onAddToCart).not.toHaveBeenCalled();
-    expect(onShowToast).toHaveBeenCalledWith(
-      'Sách hiện tạm hết bản khả dụng tại tất cả cơ sở.'
-    );
 
     // Compact mode disables out-of-stock button directly and has no Xem chi tiết / Chi tiết button
     fireEvent.click(screen.getByRole('button', { name: /Xem dạng danh sách gọn/i }));
@@ -179,8 +180,12 @@ describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
 
     expect(screen.queryByRole('button', { name: /Xem chi tiết|^Chi tiết$/i })).not.toBeInTheDocument();
 
-    // Bấm vào ô thẻ sách (grid) mở chi tiết
-    fireEvent.click(screen.getByText(mockPCBooks[0].title));
+    // Bấm vào ô thẻ sách (grid) mở chi tiết (click và phím Enter)
+    const firstCardTitle = screen.getByText(mockPCBooks[0].title);
+    fireEvent.click(firstCardTitle);
+    expect(onViewDetail).toHaveBeenCalledWith(mockPCBooks[0]);
+    onViewDetail.mockClear();
+    fireEvent.keyDown(firstCardTitle.closest('article'), { key: 'Enter' });
     expect(onViewDetail).toHaveBeenCalledWith(mockPCBooks[0]);
 
     // Bấm nút Thêm vào giỏ không mở chi tiết

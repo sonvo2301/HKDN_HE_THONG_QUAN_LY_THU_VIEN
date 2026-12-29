@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
   Award,
@@ -325,7 +326,7 @@ function MobileAiFullscreenView({
       role="dialog"
       aria-modal="true"
       aria-label="Trợ lý ảo AI Thư viện UTH"
-      className="fixed inset-0 z-[90] h-[100dvh] bg-white flex flex-col font-sans print:hidden"
+      className="fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-white flex flex-col font-sans print:hidden"
     >
       {/* Header toàn màn hình */}
       <div className="bg-gradient-to-r from-[#00666B] via-[#007379] to-[#005155] px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] text-white flex items-center justify-between gap-2 shadow-md shrink-0">
@@ -609,12 +610,6 @@ function extractBookIdFromPath(pathname = "") {
 
 const RECENTLY_VIEWED_KEY = "uth_mobile_recently_viewed";
 const EMAIL_REMINDER_KEY = "uth_mobile_email_reminder";
-const PREFERRED_CAMPUS_KEY = "uth_mobile_preferred_campus";
-const CAMPUS_OPTIONS = [
-  { id: "CS1", label: "Cơ sở 1" },
-  { id: "CS2", label: "Cơ sở 2" },
-  { id: "CS3", label: "Cơ sở 3" },
-];
 
 function readEmailReminderEnabled() {
   try {
@@ -622,15 +617,6 @@ function readEmailReminderEnabled() {
     return raw === null ? true : raw === "true";
   } catch {
     return true;
-  }
-}
-
-function readPreferredCampus() {
-  try {
-    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
-    return ["CS1", "CS2", "CS3"].includes(raw) ? raw : "CS1";
-  } catch {
-    return "CS1";
   }
 }
 
@@ -678,9 +664,6 @@ export default function MobileApp({ onLogout } = {}) {
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [emailReminderEnabled, setEmailReminderEnabled] = useState(() =>
     readEmailReminderEnabled(),
-  );
-  const [preferredCampus, setPreferredCampus] = useState(() =>
-    readPreferredCampus(),
   );
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -921,10 +904,30 @@ export default function MobileApp({ onLogout } = {}) {
 
   // Tự động nạp mã QR thẻ sinh viên khi mở trang Thông tin tài khoản
   useEffect(() => {
-    if (isDrawerOpen && hasValidAuthToken() && !studentQrData?.dataUri && !studentQrLoading) {
-      fetchStudentCardQr(false);
+    if (!isDrawerOpen || !hasValidAuthToken() || studentQrData?.dataUri) {
+      return undefined;
     }
-  }, [isDrawerOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+    let cancelled = false;
+    paymentApi
+      .getMyStudentCardQr()
+      .then((res) => {
+        if (cancelled) return;
+        setStudentQrData(res || null);
+        setStudentQrError(
+          res?.dataUri ? "" : "Chưa nhận được ảnh QR từ máy chủ.",
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setStudentQrData(null);
+        setStudentQrError(
+          "Không thể tải mã QR trực tuyến — dùng mã MSSV dự phòng.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDrawerOpen, studentQrData?.dataUri]);
 
   // Nạp thông báo nhắc hạn trả sách động khi đã đăng nhập + lắng nghe sự kiện đồng bộ đơn & tài khoản
   useEffect(() => {
@@ -1486,22 +1489,60 @@ export default function MobileApp({ onLogout } = {}) {
   );
 
   if (location.pathname === "/profile") {
+    const tabParam = new URLSearchParams(location.search).get("tab") || "card";
+    const fromAccountDrawer = Boolean(location.state?.fromAccountDrawer);
+    const isPasswordOnly = fromAccountDrawer || tabParam === "password";
+    const handleProfileBack = () => {
+      if (fromAccountDrawer) {
+        const returnPath = location.state?.returnPath || "/";
+        setIsDrawerOpen(true);
+        navigate(returnPath);
+      } else {
+        navigate("/");
+      }
+    };
+
     return (
-      <div className="min-h-screen bg-[#f4f8f7] p-4 pb-24">
-        <UserProfilePage
-          initialTab="password"
-          passwordOnly
-          onShowToast={showMobileToast}
-          onBack={() => {
-            const returnPath = location.state?.returnPath || "/";
-            setIsDrawerOpen(true);
-            navigate(returnPath);
-          }}
-          onAddToCart={handleAddToCart}
-          onViewDetail={handleOpenMobileDetail}
-          cartItems={cartItems}
-          borrowedBookIds={borrowedBookIds}
-        />
+      <div className="min-h-screen bg-[#f4f8f7] pb-24">
+        <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-3 sm:px-6 flex items-center justify-between gap-2 shadow-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={handleProfileBack}
+              className="p-1.5 rounded-xl hover:bg-white/10 active:bg-white/20 text-white cursor-pointer transition-colors"
+              aria-label="Quay lại"
+              title="Quay lại"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <span className="text-sm font-bold text-white truncate">
+              {isPasswordOnly ? "Đổi mật khẩu" : "Tài khoản sinh viên UTH"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsAiOpen(true)}
+            className="h-9 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+            aria-label="Mở Trợ lý AI"
+            title="Trợ lý ảo AI Thư viện UTH"
+          >
+            <Bot className="w-4 h-4 shrink-0" />
+            <span>AI</span>
+          </button>
+        </header>
+        <div className="p-4">
+          <UserProfilePage
+            initialTab={isPasswordOnly ? "password" : tabParam}
+            passwordOnly={isPasswordOnly}
+            onShowToast={showMobileToast}
+            onBack={handleProfileBack}
+            onAddToCart={handleAddToCart}
+            onViewDetail={handleOpenMobileDetail}
+            cartItems={cartItems}
+            borrowedBookIds={borrowedBookIds}
+          />
+        </div>
+        {aiOverlayNode}
         {toastNode}
       </div>
     );
@@ -1521,6 +1562,7 @@ export default function MobileApp({ onLogout } = {}) {
               navigate("/books");
             }
           }}
+          onOpenAi={() => setIsAiOpen(true)}
           onConfirm={(order) => {
             if (effectiveScheduleData.mode === "pickup") {
               const borrowedIds = Array.isArray(order?.books)
@@ -1554,6 +1596,7 @@ export default function MobileApp({ onLogout } = {}) {
           }}
           onShowToast={showMobileToast}
         />
+        {aiOverlayNode}
         {toastNode}
       </div>
     );
@@ -1632,7 +1675,7 @@ export default function MobileApp({ onLogout } = {}) {
 
   return (
     <div className="min-h-screen bg-[#f4f8f7] flex flex-col justify-between text-slate-800">
-      <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-4 sm:px-6 md:px-8 flex items-center justify-between shadow-md">
+      <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-3 sm:px-6 md:px-8 flex items-center justify-between shadow-md">
         {/* Vùng logo góc trái: bấm để quay về Trang chủ từ bất kỳ tab nào */}
         <button
           type="button"

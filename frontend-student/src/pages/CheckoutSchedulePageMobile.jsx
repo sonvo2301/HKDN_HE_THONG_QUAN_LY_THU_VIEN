@@ -10,6 +10,7 @@ import {
   Expand,
   MapPin,
   BookOpen,
+  Bot,
   AlertCircle,
   AlertTriangle,
   ChevronRight,
@@ -25,6 +26,7 @@ import {
   computeConsolidatedReturnFinePreview,
   computeLoanOverdueForDate,
   LATE_FINE_PER_DAY,
+  MAX_RENEWALS_ALLOWED,
   returnApi,
 } from "../services/returnApi";
 import bookApi from "../services/bookApi";
@@ -170,6 +172,7 @@ export default function CheckoutSchedulePageMobile({
   onBack,
   onConfirm,
   onShowToast,
+  onOpenAi,
 }) {
   const isReturn = mode === "return";
 
@@ -873,14 +876,26 @@ export default function CheckoutSchedulePageMobile({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div>
-            <h1 className="text-sm font-bold leading-tight">
+          <div className="flex-1 min-w-0">
+            <h1 className="text-sm font-bold leading-tight truncate">
               Đặt lịch thành công!
             </h1>
             <p className="text-[10px] text-teal-100/80">
               Thư viện UTH · Pick &amp; Go
             </p>
           </div>
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+              title="Trợ lý ảo AI Thư viện UTH"
+              aria-label="Mở Trợ lý AI"
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>AI</span>
+            </button>
+          )}
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center p-5 space-y-5">
@@ -1128,12 +1143,26 @@ export default function CheckoutSchedulePageMobile({
             Thư viện UTH · Pick & Go
           </p>
         </div>
-        {/* Badge BR05 */}
-        {!isReturn && (
-          <span className="shrink-0 text-[10px] font-bold text-amber-900 bg-amber-300 px-2 py-0.5 rounded-full">
-            Giữ 48h
-          </span>
-        )}
+        {/* Badge BR05 & nút AI */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isReturn && (
+            <span className="shrink-0 text-[10px] font-bold text-amber-900 bg-amber-300 px-2 py-0.5 rounded-full">
+              Giữ 48h
+            </span>
+          )}
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+              title="Trợ lý ảo AI Thư viện UTH"
+              aria-label="Mở Trợ lý AI"
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>AI</span>
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Nội dung cuộn */}
@@ -1301,41 +1330,84 @@ export default function CheckoutSchedulePageMobile({
                           {(book.code || "BK").split("-")[0]}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-bold text-slate-800 leading-snug line-clamp-2">
-                            {book.title}
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                            {book.author} ·{" "}
-                            <span className="font-mono">{book.code}</span>
-                          </p>
                           {isReturn ? (
-                            <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                              {book.dueDate && (
-                                <span className="text-[10px] font-mono text-slate-500">
-                                  Hạn trả: {book.dueDate}
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <p
+                                  className="flex-1 min-w-0 text-xs font-bold text-slate-800 truncate"
+                                  title={book.title}
+                                >
+                                  {book.title}
+                                </p>
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-[#00666b] border border-teal-200 shrink-0">
+                                  {normalizeCampusCode(
+                                    book.campusCode ||
+                                      book.pickupCampus ||
+                                      book.campus,
+                                  ) ||
+                                    enforcedReturnCampus ||
+                                    "CS1"}
                                 </span>
-                              )}
+                              </div>
+                              <div className="flex items-center justify-between gap-1.5 text-[10px] text-slate-500 min-w-0">
+                                <div className="flex items-center gap-1 min-w-0 flex-1">
+                                  <span
+                                    className="font-mono font-semibold text-slate-600 truncate"
+                                    title={book.code || undefined}
+                                  >
+                                    {book.code || "—"}
+                                  </span>
+                                  <span
+                                    className="text-slate-300 shrink-0"
+                                    aria-hidden="true"
+                                  >
+                                    •
+                                  </span>
+                                  <span className="shrink-0 whitespace-nowrap">
+                                    Gia hạn:{" "}
+                                    {book.renewCount ?? book.renewalCount ?? 0}/
+                                    {MAX_RENEWALS_ALLOWED}
+                                  </span>
+                                </div>
+                                {book.dueDate && (
+                                  <span className="font-mono font-semibold text-slate-700 shrink-0 whitespace-nowrap ml-auto">
+                                    Hạn: {book.dueDate}
+                                  </span>
+                                )}
+                              </div>
                               {returnProjected &&
                                 returnProjected.overdueDays > 0 && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                                    Quá hạn {returnProjected.overdueDays} ngày (
-                                    {returnProjected.fineAmount.toLocaleString(
-                                      "vi-VN",
-                                    )}
-                                    đ)
-                                  </span>
+                                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                                      Quá hạn {returnProjected.overdueDays} ngày
+                                      (
+                                      {returnProjected.fineAmount.toLocaleString(
+                                        "vi-VN",
+                                      )}
+                                      đ)
+                                    </span>
+                                  </div>
                                 )}
                             </div>
                           ) : (
-                            <span
-                              className={`inline-block mt-1 text-[10px] font-bold ${
-                                isOk ? "text-emerald-700" : "text-rose-700"
-                              }`}
-                            >
-                              {isOk
-                                ? `Còn ${campusQty} cuốn tại ${selectedCampus}`
-                                : `Hết tại ${selectedCampus}${alts.length > 0 ? ` · Còn: ${alts.map((a) => `${a.code}(${a.qty})`).join(", ")}` : ""}`}
-                            </span>
+                            <>
+                              <p className="text-xs font-bold text-slate-800 leading-snug line-clamp-2">
+                                {book.title}
+                              </p>
+                              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                                {book.author} ·{" "}
+                                <span className="font-mono">{book.code}</span>
+                              </p>
+                              <span
+                                className={`inline-block mt-1 text-[10px] font-bold ${
+                                  isOk ? "text-emerald-700" : "text-rose-700"
+                                }`}
+                              >
+                                {isOk
+                                  ? `Còn ${campusQty} cuốn tại ${selectedCampus}`
+                                  : `Hết tại ${selectedCampus}${alts.length > 0 ? ` · Còn: ${alts.map((a) => `${a.code}(${a.qty})`).join(", ")}` : ""}`}
+                              </span>
+                            </>
                           )}
                         </div>
                       </li>

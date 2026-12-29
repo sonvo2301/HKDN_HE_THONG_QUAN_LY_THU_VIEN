@@ -59,11 +59,17 @@ export function MobileBookCard({
     onViewDetail?.(book);
   };
 
+  const handleCardKeyDown = (e) => {
+    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      handleOpenDetail();
+    }
+  };
+
   const handleAddClick = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isAlreadyBorrowed || isInCart) return;
-    if (viewMode === 'compact' && isOutOfStock) return;
+    if (isAlreadyBorrowed || isInCart || isOutOfStock) return;
     onAddToCart?.(book);
   };
 
@@ -81,9 +87,11 @@ export function MobileBookCard({
 
   if (viewMode === 'compact') {
     return (
-      <div
+      <article
+        tabIndex={0}
         onClick={handleOpenDetail}
-        className="bg-white rounded-2xl border border-slate-200/90 hover:border-[#00666b]/50 shadow-sm p-3.5 flex flex-col gap-2.5 cursor-pointer transition-colors select-none"
+        onKeyDown={handleCardKeyDown}
+        className="bg-white rounded-2xl border border-slate-200/90 hover:border-[#00666b]/50 shadow-sm p-3.5 flex flex-col gap-2.5 cursor-pointer transition-colors select-none focus:outline-none focus:ring-2 focus:ring-[#00666b]"
       >
         <div className="flex items-start gap-3 min-w-0">
           <div
@@ -182,14 +190,16 @@ export function MobileBookCard({
             )}
           </button>
         </div>
-      </div>
+      </article>
     );
   }
 
   return (
-    <div
+    <article
+      tabIndex={0}
       onClick={handleOpenDetail}
-      className="group h-full bg-white rounded-3xl border-2 border-slate-100 hover:border-teal-400/80 shadow-[0_8px_24px_-4px_rgba(0,56,59,0.12),0_4px_12px_-2px_rgba(0,0,0,0.05)] hover:shadow-[0_20px_40px_-8px_rgba(0,56,59,0.22),0_8px_20px_-4px_rgba(0,0,0,0.08)] hover:-translate-y-1 transition-all duration-300 flex flex-col overflow-hidden select-none cursor-pointer relative"
+      onKeyDown={handleCardKeyDown}
+      className="group h-full bg-white rounded-3xl border-2 border-slate-100 hover:border-teal-400/80 shadow-[0_8px_24px_-4px_rgba(0,56,59,0.12),0_4px_12px_-2px_rgba(0,0,0,0.05)] hover:shadow-[0_20px_40px_-8px_rgba(0,56,59,0.22),0_8px_20px_-4px_rgba(0,0,0,0.08)] hover:-translate-y-1 transition-all duration-300 flex flex-col overflow-hidden select-none cursor-pointer relative focus:outline-none focus:ring-2 focus:ring-[#00666b]"
       title="Nhấn để xem chi tiết tài liệu"
     >
       {/* 1. Khu trưng bày bìa sách 3D */}
@@ -313,20 +323,24 @@ export function MobileBookCard({
           <button
             type="button"
             onClick={handleAddClick}
-            disabled={isInCart || isAlreadyBorrowed}
+            disabled={isOutOfStock || isInCart || isAlreadyBorrowed}
             className={`w-full h-10 sm:h-11 px-3 text-xs sm:text-[13px] font-bold rounded-xl flex items-center justify-center gap-2 transition-all whitespace-nowrap select-none ${
               isAlreadyBorrowed
                 ? 'bg-amber-50 text-amber-800 border-2 border-amber-300 font-bold cursor-not-allowed'
-                : isInCart
-                  ? 'bg-emerald-100 text-emerald-800 border-2 border-emerald-300 font-bold cursor-default shadow-sm'
-                  : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-md hover:shadow-lg active:bg-[#00383b] cursor-pointer active:scale-[0.98]'
+                : isOutOfStock
+                  ? 'bg-slate-100 text-slate-400 border-2 border-slate-200 font-bold cursor-not-allowed'
+                  : isInCart
+                    ? 'bg-emerald-100 text-emerald-800 border-2 border-emerald-300 font-bold cursor-default shadow-sm'
+                    : 'bg-[#00666B] hover:bg-[#005458] text-white shadow-md hover:shadow-lg active:bg-[#00383b] cursor-pointer active:scale-[0.98]'
             }`}
             title={
               isAlreadyBorrowed
                 ? 'Bạn hiện đang mượn hoặc đã đặt giữ cuốn sách này'
-                : isInCart
-                  ? 'Sách đã có trong giỏ mượn'
-                  : 'Thêm sách vào giỏ mượn'
+                : isOutOfStock
+                  ? 'Sách hiện tạm hết bản khả dụng tại tất cả cơ sở'
+                  : isInCart
+                    ? 'Sách đã có trong giỏ mượn'
+                    : 'Thêm sách vào giỏ mượn'
             }
           >
             {isAlreadyBorrowed ? (
@@ -334,6 +348,8 @@ export function MobileBookCard({
                 <BookOpen className="w-4 h-4 shrink-0 stroke-[2.3]" />
                 <span className="truncate">Đang mượn / Đã đặt</span>
               </>
+            ) : isOutOfStock ? (
+              <span className="truncate">Hết bản khả dụng</span>
             ) : isInCart ? (
               <>
                 <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
@@ -348,7 +364,7 @@ export function MobileBookCard({
           </button>
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -1206,14 +1222,15 @@ export default function BookListPage({
         </div>
       )}
 
-      {/* 3. KHUNG TRẠNG THÁI BỘ LỌC DUY NHẤT (không trượt ngang) */}
+      {/* 3. KHUNG TRẠNG THÁI BỘ LỌC DUY NHẤT (chỉ hiện khi đang lọc/tìm kiếm/sắp xếp) */}
+      {hasActiveFilters && (
       <section
         aria-label="Trạng thái bộ lọc đang áp dụng"
         className="flex flex-wrap items-center gap-1.5 p-2.5 bg-teal-50/70 rounded-xl border border-teal-200/70 text-xs"
       >
         <span className="font-bold text-[#00666B] text-[10px] uppercase tracking-wider flex items-center gap-1 shrink-0 mr-0.5">
           <Filter className="w-3 h-3" />
-          <span>{hasActiveFilters ? 'Đang lọc:' : 'Bộ lọc:'}</span>
+          <span>Đang lọc:</span>
         </span>
 
         {/* 1. Tình trạng sách */}
@@ -1341,17 +1358,16 @@ export default function BookListPage({
           </span>
         )}
 
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-full transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Xóa tất cả</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleResetFilters}
+          className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-full transition-colors cursor-pointer"
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>Xóa tất cả</span>
+        </button>
       </section>
+      )}
 
       {/* 5. THANH CÔNG CỤ KẾT QUẢ & CHUYỂN ĐỔI CHẾ ĐỘ HIỂN THỊ (Result & View Toolbar) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-b border-slate-200/80 pb-2">
