@@ -214,7 +214,7 @@ const adminApi = {
   /*
    * Cập nhật số lượng nhập kho cho một đầu sách (cộng thêm số bản sách nhập mới vào DB theo cơ sở).
    */
-  async stockInBook(id, { quantity, stockCampus = '', note = '' }) {
+  async stockInBook(id, { quantity, stockCampus = '', campusAllocation = null, note = '' }) {
     const current = await this.getBookById(id)
     const added = Number(quantity) || 0
     const newTotal = (Number(current.totalCopies ?? current.totalQuantity) || 0) + added
@@ -226,7 +226,12 @@ const adminApi = {
       stockCampus: stockCampus || undefined,
       note
     }
-    // Bỏ qua các trường csXQuantity cũ để Backend tự cộng dồn đúng vào stockCampus (hoặc chia đều) và sinh thêm book_copies
+    if (stockCampus === 'SPLIT' && campusAllocation) {
+      payload.addCs1 = Number(campusAllocation.cs1) || 0
+      payload.addCs2 = Number(campusAllocation.cs2) || 0
+      payload.addCs3 = Number(campusAllocation.cs3) || 0
+    }
+    // Bỏ qua các trường csXQuantity cũ để Backend tự cộng dồn đúng vào stockCampus (hoặc theo addCs1/addCs2/addCs3) và sinh thêm book_copies
     delete payload.cs1Quantity
     delete payload.cs2Quantity
     delete payload.cs3Quantity

@@ -23,7 +23,9 @@ import {
 
 const STATUS_BADGES = {
   AVAILABLE: { label: 'Sẵn sàng', bg: '#f0fdf4', color: '#15803d', border: '#bbf7d0' },
+  RESERVED: { label: 'Đang giữ chỗ', bg: '#fffbeb', color: '#b45309', border: '#fde68a' },
   BORROWED: { label: 'Đang mượn', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
+  UNAVAILABLE: { label: 'Không khả dụng', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
   LOST: { label: 'Báo mất', bg: '#fef2f2', color: '#b91c1c', border: '#fecaca' },
 }
 
@@ -197,7 +199,7 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [selectedIds, setSelectedIds] = useState([])
   const [drafts, setDrafts] = useState({})
-  const [savingId, setSavingId] = useState(null)
+  const [savingAll, setSavingAll] = useState(false)
   const [printing, setPrinting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -264,32 +266,54 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
     }))
   }
 
-  async function handleSaveCondition(copy) {
-    const draft = drafts[copy.id]
-    if (!draft) return
-    setSavingId(copy.id)
+  const dirtyCopies = copies.filter((c) => {
+    const canEditCopy = isAdmin || !lockedCampus || lockedCampus === c.campus
+    return canEditCopy && Boolean(drafts[c.id]?.dirty)
+  })
+
+  async function handleSaveAllConditions() {
+    if (dirtyCopies.length === 0) return
+    setSavingAll(true)
     setErrorMsg('')
+    let savedCount = 0
+    const failedCodes = []
     try {
-      const normalized = normalizeBorrowConditions(draft.currentConditions)
-      const updated = await bookCopyApi.updateCondition(copy.id, {
-        currentCondition: getHighestSeverityCondition(normalized),
-        currentConditions: normalized,
-        conditionNote: draft.conditionNote,
-      })
-      setCopies((prev) => prev.map((c) => (c.id === copy.id ? { ...c, ...updated } : c)))
-      setDrafts((prev) => ({
-        ...prev,
-        [copy.id]: {
-          currentConditions: normalized,
-          conditionNote: updated.conditionNote || '',
-          dirty: false,
-        },
-      }))
-      onShowToast?.(`Đã lưu tình trạng cho bản sao ${copy.copyCode}`)
-    } catch (err) {
-      setErrorMsg(err.message || 'Không thể lưu tình trạng bản sao')
+      for (const copy of dirtyCopies) {
+        const draft = drafts[copy.id]
+        if (!draft) continue
+        try {
+          const normalized = normalizeBorrowConditions(draft.currentConditions)
+          const updated = await bookCopyApi.updateCondition(copy.id, {
+            currentCondition: getHighestSeverityCondition(normalized),
+            currentConditions: normalized,
+            conditionNote: draft.conditionNote,
+          })
+          setCopies((prev) => prev.map((c) => (c.id === copy.id ? { ...c, ...updated } : c)))
+          setDrafts((prev) => ({
+            ...prev,
+            [copy.id]: {
+              currentConditions: normalized,
+              conditionNote: updated.conditionNote || '',
+              dirty: false,
+            },
+          }))
+          savedCount += 1
+        } catch (err) {
+          failedCodes.push(`${copy.copyCode} (${err.message || 'lỗi lưu'})`)
+        }
+      }
+      if (savedCount > 0) {
+        onShowToast?.(
+          savedCount === 1
+            ? 'Đã lưu tình trạng cho 1 bản sao'
+            : `Đã lưu tình trạng cho ${savedCount} bản sao`
+        )
+      }
+      if (failedCodes.length > 0) {
+        setErrorMsg(`Không thể lưu các bản sao: ${failedCodes.join(', ')}`)
+      }
     } finally {
-      setSavingId(null)
+      setSavingAll(false)
     }
   }
 
@@ -427,7 +451,9 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
             >
               <option value="ALL">Tất cả trạng thái</option>
               <option value="AVAILABLE">Sẵn sàng</option>
+              <option value="RESERVED">Đang giữ chỗ</option>
               <option value="BORROWED">Đang mượn</option>
+              <option value="UNAVAILABLE">Không khả dụng</option>
               <option value="LOST">Báo mất</option>
             </select>
 
@@ -484,14 +510,14 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
                   <th style={{ width: '8%', padding: '9px 6px', textAlign: 'center' }}>BẢN</th>
                   <th style={{ width: '8%', padding: '9px 6px', textAlign: 'center' }}>CƠ SỞ</th>
                   <th style={{ width: '15%', padding: '9px 8px', textAlign: 'left' }}>TRẠNG THÁI</th>
-                  <th style={{ width: '24%', padding: '9px 8px', textAlign: 'left' }}>TÌNH TRẠNG ĐÃ LƯU</th>
-                  <th style={{ width: '16%', padding: '9px 8px', textAlign: 'left' }}>GHI CHÚ</th>
-                  <th style={{ width: '11%', padding: '9px 8px', textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '25%', padding: '9px 8px', textAlign: 'left' }}>TÌNH TRẠNG ĐÃ LƯU</th>
+                  <th style={{ width: '18%', padding: '9px 8px', textAlign: 'left' }}>GHI CHÚ</th>
+                  <th style={{ width: '8%', padding: '9px 8px', textAlign: 'center' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
                 {copies.map((copy) => {
-                  const statusMeta = STATUS_BADGES[copy.status] || STATUS_BADGES.AVAILABLE
+                  const statusMeta = STATUS_BADGES[copy.displayStatus || copy.status] || STATUS_BADGES.AVAILABLE
                   const draft = drafts[copy.id] || {
                     currentConditions: normalizeBorrowConditions(copy.currentConditions || [copy.currentCondition]),
                     conditionNote: copy.conditionNote || '',
@@ -533,11 +559,6 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
                         >
                           {statusMeta.label}
                         </span>
-                        {copy.activeBorrow && (
-                          <div style={{ fontSize: '10.5px', color: '#475569', marginTop: '3px' }}>
-                            {copy.activeBorrow.studentName} ({copy.activeBorrow.studentCode})
-                          </div>
-                        )}
                       </td>
                       <td style={{ padding: '8px' }}>
                         <ReturnConditionMultiSelect
@@ -558,22 +579,7 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
                           onChange={(e) => updateDraft(copy.id, 'conditionNote', e.target.value)}
                         />
                       </td>
-                      <td style={{ padding: '8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {canEditCopy && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            title="Lưu tình trạng bản sao"
-                            disabled={savingId === copy.id || !draft.dirty}
-                            style={{
-                              color: draft.dirty ? '#16a34a' : '#94a3b8',
-                              marginRight: '4px',
-                            }}
-                            onClick={() => handleSaveCondition(copy)}
-                          >
-                            {savingId === copy.id ? <RefreshCw size={14} /> : <Save size={14} />}
-                          </button>
-                        )}
+                      <td style={{ padding: '8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <button
                           type="button"
                           className="icon-button"
@@ -605,11 +611,32 @@ export default function BookCopiesModal({ book, onClose, onShowToast }) {
           }}
         >
           <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-            Mẹo: Chỉnh tình trạng sẵn có (VD: Rách bìa) rồi bấm Lưu để kiểm thử tính năng tự nạp tình trạng khi quét QR bàn giao.
+            Mẹo: Chỉnh tình trạng hoặc ghi chú các bản sao rồi bấm <strong>Lưu</strong> bên dưới để cập nhật đồng loạt.
           </span>
-          <button type="button" className="button button--secondary" onClick={onClose}>
-            Đóng
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={savingAll || dirtyCopies.length === 0}
+              onClick={handleSaveAllConditions}
+              style={{
+                background: dirtyCopies.length > 0 ? '#16a34a' : undefined,
+                borderColor: dirtyCopies.length > 0 ? '#16a34a' : undefined,
+                opacity: savingAll || dirtyCopies.length === 0 ? 0.45 : 1,
+                cursor: savingAll || dirtyCopies.length === 0 ? 'not-allowed' : 'pointer',
+              }}
+            >
+              <Save size={14} />{' '}
+              {savingAll
+                ? 'Đang lưu...'
+                : dirtyCopies.length > 0
+                  ? `Lưu (${dirtyCopies.length})`
+                  : 'Lưu'}
+            </button>
+            <button type="button" className="button button--secondary" onClick={onClose}>
+              Đóng
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -89,7 +89,7 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
         .then(([data, finesData]) => {
           if (cancelled) return;
           setDataLoadError(false);
-          const mapped = mapReturnedHistoryItemsFromOrders(data);
+          const mapped = mapReturnedHistoryItemsFromOrders(data, finesData);
           setHistoryList(mapped);
           if (Array.isArray(finesData)) {
             const totalUnpaid = finesData
@@ -160,7 +160,14 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
         const matchCode = item.code.toLowerCase().includes(q);
         const matchOrder = item.orderCode.toLowerCase().includes(q);
         const matchAuthor = item.author.toLowerCase().includes(q);
-        const matchReceipt = item.receiptCode.toLowerCase().includes(q);
+        const matchReceipt =
+          (item.receiptCode || '').toLowerCase().includes(q) ||
+          (Array.isArray(item.fineReceipts) &&
+            item.fineReceipts.some(
+              (r) =>
+                (r.receiptCode || '').toLowerCase().includes(q) ||
+                (r.fineCode || '').toLowerCase().includes(q),
+            ));
         if (
           !matchTitle &&
           !matchCode &&
@@ -405,21 +412,44 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                       <span className="font-mono font-bold text-slate-900 text-xs block truncate">
                         {record.orderCode}
                       </span>
-                      {record.receiptCode !== "—" && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-teal-800 bg-teal-50 border border-teal-200/60 px-1.5 py-0.5 rounded whitespace-nowrap">
-                          <Receipt className="w-3 h-3" /> {record.receiptCode}
+                      <span className="text-[10px] text-slate-400 font-mono block">
+                        {record.semester}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                      {record.fineAmount > 0 ? (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
+                            record.finePaid === false
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              record.finePaid === false
+                                ? "bg-rose-500"
+                                : "bg-amber-500"
+                            }`}
+                          />
+                          <span>
+                            {record.finePaid === false
+                              ? "Chưa đóng phạt"
+                              : "Đã đóng phạt"}
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${statusInfo.bg}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`}
+                          />
+                          <span>{statusInfo.label}</span>
                         </span>
                       )}
                     </div>
-
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 ${statusInfo.bg}`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`}
-                      />
-                      <span>{statusInfo.label}</span>
-                    </span>
                   </div>
 
                   <div className="space-y-1">
@@ -469,16 +499,21 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                     <div className="flex items-center gap-1 text-slate-600 min-w-0">
                       <MapPin className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
                       <span className="truncate font-semibold">
-                        {record.campus}
+                        {record.campusName || record.campus}
                       </span>
                     </div>
-                    <div className="shrink-0">
-                      {record.status === "LATE" ? (
+                    <div className="shrink-0 flex items-center gap-2">
+                      {record.damageFee > 0 && (
+                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded whitespace-nowrap">
+                          Hư hại: {record.damageFee.toLocaleString("vi-VN")} đ
+                        </span>
+                      )}
+                      {record.status === "CANCELLED" ? (
+                        <span className="text-slate-400 italic">Đã hủy</span>
+                      ) : record.fineAmount > 0 ? (
                         <span className="font-bold text-rose-600 whitespace-nowrap">
                           {record.fineAmount.toLocaleString("vi-VN")} VNĐ
                         </span>
-                      ) : record.status === "CANCELLED" ? (
-                        <span className="text-slate-400 italic">Đã hủy</span>
                       ) : (
                         <span className="text-emerald-700 font-bold whitespace-nowrap">
                           0 VNĐ
@@ -495,7 +530,7 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                         className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:text-[#00666B] hover:border-teal-300 hover:bg-teal-50/60 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>Biên lai</span>
+                        <span>Xem chi tiết</span>
                       </button>
 
                       {onBorrowAgain && (
@@ -519,23 +554,29 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 text-[10.5px] xl:text-[11px] font-black uppercase tracking-wider text-slate-600 border-b border-slate-200/80">
-                  <th className="py-3.5 px-2 xl:px-5 whitespace-nowrap">
-                    Mã Giao Dịch
-                  </th>
-                  <th className="py-3.5 px-2 xl:px-4">Tài Liệu Giáo Trình</th>
                   <th className="py-3.5 px-2 xl:px-4 whitespace-nowrap">
+                    Mã Đơn Mượn
+                  </th>
+                  <th className="py-3.5 px-2 xl:px-3">Tài Liệu Giáo Trình</th>
+                  <th className="py-3.5 px-2 xl:px-3 whitespace-nowrap">
                     Tiến Độ Mượn - Trả
                   </th>
-                  <th className="hidden xl:table-cell py-3.5 px-4">
+                  <th className="hidden xl:table-cell py-3.5 px-3 whitespace-nowrap">
                     Điểm Phục Vụ
                   </th>
-                  <th className="py-3.5 px-2 xl:px-4 whitespace-nowrap">
-                    Đối Soát Phạt
+                  <th className="py-3.5 px-2 xl:px-2.5 text-right whitespace-nowrap">
+                    Phí Hư Hại
                   </th>
-                  <th className="py-3.5 px-2 xl:px-4 text-center whitespace-nowrap">
+                  <th className="py-3.5 px-2 xl:px-2.5 text-right whitespace-nowrap">
+                    Phí Trễ Hạn
+                  </th>
+                  <th className="py-3.5 px-2 xl:px-2.5 text-right whitespace-nowrap">
+                    Tổng Cộng
+                  </th>
+                  <th className="py-3.5 px-2 xl:px-3 text-center whitespace-nowrap">
                     Trạng Thái
                   </th>
-                  <th className="py-3.5 px-2 xl:px-5 text-right whitespace-nowrap">
+                  <th className="py-3.5 px-2 xl:px-4 text-center whitespace-nowrap">
                     Thao Tác
                   </th>
                 </tr>
@@ -550,8 +591,8 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                       key={record.id}
                       className="hover:bg-teal-50/30 transition-colors group"
                     >
-                      {/* Cột 1: Mã đơn & Mã biên nhận */}
-                      <td className="py-3.5 px-2 xl:px-5 align-top whitespace-nowrap">
+                      {/* Cột 1: Mã đơn mượn (đã ẩn mã biên lai) */}
+                      <td className="py-3.5 px-2 xl:px-4 align-top whitespace-nowrap">
                         <div className="space-y-1">
                           <span className="font-mono font-bold text-slate-900 group-hover:text-[#00666B] transition-colors block text-[11px] xl:text-xs">
                             {record.orderCode}
@@ -559,17 +600,11 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                           <span className="text-[10px] text-slate-400 font-mono block">
                             {record.semester}
                           </span>
-                          {record.receiptCode !== "—" && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-teal-800 bg-teal-50 border border-teal-200/60 px-1.5 py-0.5 rounded whitespace-nowrap">
-                              <Receipt className="w-3 h-3 shrink-0" />{" "}
-                              {record.receiptCode}
-                            </span>
-                          )}
                         </div>
                       </td>
 
-                      {/* Cột 2: Tên sách & Tác giả */}
-                      <td className="py-3.5 px-2 xl:px-4 align-top max-w-xs">
+                      {/* Cột 2: Tên sách & mã tài liệu */}
+                      <td className="py-3.5 px-2 xl:px-3 align-top max-w-[220px]">
                         <div className="space-y-1">
                           <h4 className="font-bold text-slate-900 text-xs sm:text-[13px] leading-snug line-clamp-2">
                             {record.title}
@@ -582,13 +617,13 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                           </div>
                           <div className="xl:hidden flex items-center gap-1 text-[10px] text-slate-500 pt-0.5">
                             <MapPin className="w-3 h-3 text-[#00666B] shrink-0" />
-                            <span>{record.campus}</span>
+                            <span>{record.campusName || record.campus}</span>
                           </div>
                         </div>
                       </td>
 
                       {/* Cột 3: Quá trình Mượn - Trả */}
-                      <td className="py-3.5 px-2 xl:px-4 align-top whitespace-nowrap">
+                      <td className="py-3.5 px-2 xl:px-3 align-top whitespace-nowrap">
                         <div className="space-y-1.5 text-[11px] xl:text-xs">
                           <div className="flex items-center gap-1.5 text-slate-600">
                             <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
@@ -623,72 +658,119 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                         </div>
                       </td>
 
-                      {/* Cột 4: Cơ sở & Thủ thư (Hiện đầy đủ ở >= 1280px) */}
-                      <td className="hidden xl:table-cell py-3.5 px-4 align-top">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                            <MapPin className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
-                            <span>{record.campus}</span>
-                          </div>
+                      {/* Cột 4: Chỉ hiển thị cơ sở (không địa chỉ) */}
+                      <td className="hidden xl:table-cell py-3.5 px-3 align-top whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                          <MapPin className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
+                          <span>{record.campusName || record.campus}</span>
                         </div>
                       </td>
 
-                      {/* Cột 5: Đối soát tiền phạt */}
-                      <td className="py-3.5 px-2 xl:px-4 align-top">
-                        {record.status === "LATE" ? (
-                          <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-black text-[11px] whitespace-nowrap">
-                              Quá hạn {record.overdueDays} ngày
-                            </span>
-                            <div className="font-bold text-xs text-rose-600 whitespace-nowrap">
-                              {record.fineAmount.toLocaleString("vi-VN")} VNĐ
-                            </div>
-                            <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1 whitespace-nowrap">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />{" "}
-                              Đã nộp
-                            </span>
-                          </div>
-                        ) : record.status === "CANCELLED" ? (
-                          <span className="text-slate-400 text-xs italic whitespace-nowrap">
+                      {/* Cột 5: Phí hư hại */}
+                      <td className="py-3.5 px-2 xl:px-2.5 align-top text-right whitespace-nowrap">
+                        {record.status === "CANCELLED" ? (
+                          <span className="text-slate-400 text-xs italic">
                             Không phát sinh
                           </span>
                         ) : (
-                          <div className="space-y-0.5 whitespace-nowrap">
-                            <span className="text-emerald-700 font-bold text-xs">
-                              0 VNĐ
-                            </span>
-                            <span className="text-[10px] text-slate-400 block">
-                              Không quá hạn
-                            </span>
-                          </div>
+                          <span
+                            className={`font-bold text-xs tabular-nums ${
+                              record.damageFee > 0
+                                ? "text-amber-700"
+                                : "text-slate-600"
+                            }`}
+                          >
+                            {(Number(record.damageFee) || 0).toLocaleString("vi-VN")} VNĐ
+                          </span>
                         )}
                       </td>
 
-                      {/* Cột 6: Trạng thái */}
-                      <td className="py-3.5 px-2 xl:px-4 align-top text-center whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10.5px] xl:text-[11px] font-bold border whitespace-nowrap ${statusInfo.bg}`}
-                        >
+                      {/* Cột 6: Phí trễ hạn */}
+                      <td className="py-3.5 px-2 xl:px-2.5 align-top text-right whitespace-nowrap">
+                        {record.status === "CANCELLED" ? (
+                          <span className="text-slate-400 text-xs italic">
+                            Không phát sinh
+                          </span>
+                        ) : (
                           <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.dot}`}
-                          />
-                          <span>{statusInfo.label}</span>
-                        </span>
+                            className={`font-bold text-xs tabular-nums ${
+                              record.lateFee > 0
+                                ? "text-amber-700"
+                                : "text-slate-600"
+                            }`}
+                          >
+                            {(Number(record.lateFee) || 0).toLocaleString("vi-VN")} VNĐ
+                          </span>
+                        )}
                       </td>
 
-                      {/* Cột 7: Thao tác */}
-                      <td className="py-3.5 px-2 xl:px-5 align-top text-right whitespace-nowrap">
-                        <div className="flex flex-col xl:flex-row items-end xl:items-center justify-end gap-1.5">
-                          {/* Nút Xem biên nhận */}
+                      {/* Cột 7: Tổng cộng */}
+                      <td className="py-3.5 px-2 xl:px-2.5 align-top text-right whitespace-nowrap">
+                        {record.status === "CANCELLED" ? (
+                          <span className="text-slate-400 text-xs italic">
+                            Không phát sinh
+                          </span>
+                        ) : (
+                          <span
+                            className={`font-bold text-xs tabular-nums ${
+                              record.fineAmount > 0
+                                ? "text-rose-600"
+                                : "text-emerald-700"
+                            }`}
+                          >
+                            {(Number(record.fineAmount) || 0).toLocaleString("vi-VN")} VNĐ
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Cột 8: Trạng thái */}
+                      <td className="py-3.5 px-2 xl:px-3 align-top text-center whitespace-nowrap">
+                        {record.fineAmount > 0 ? (
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] xl:text-[11px] font-bold border whitespace-nowrap ${
+                              record.finePaid === false
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                record.finePaid === false
+                                  ? "bg-rose-500"
+                                  : "bg-amber-500"
+                              }`}
+                            />
+                            <span>
+                              {record.finePaid === false
+                                ? "Chưa đóng phạt"
+                                : "Đã đóng phạt"}
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] xl:text-[11px] font-bold border whitespace-nowrap ${statusInfo.bg}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.dot}`}
+                            />
+                            <span>{statusInfo.label}</span>
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Cột 8: Thao tác */}
+                      <td className="py-3.5 px-2 xl:px-4 align-top text-center whitespace-nowrap">
+                        <div className="flex flex-col xl:flex-row items-center justify-center gap-1.5">
+                          {/* Nút Xem chi tiết */}
                           {record.status !== "CANCELLED" && (
                             <button
                               type="button"
                               onClick={() => setSelectedReceipt(record)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:text-[#00666B] hover:border-teal-300 hover:bg-teal-50/60 font-bold text-[11px] xl:text-xs transition-colors cursor-pointer shadow-2xs"
-                              title="Xem chi tiết biên nhận điện tử"
+                              title="Xem chi tiết mượn trả"
                             >
                               <FileText className="w-3.5 h-3.5" />
-                              <span>Biên lai</span>
+                              <span>Xem chi tiết</span>
                             </button>
                           )}
 
@@ -727,7 +809,7 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
             />
 
             <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-200 z-10 flex flex-col max-h-[92vh]">
-              {/* Header Biên lai */}
+              {/* Header Chi tiết mượn trả */}
               <div className="bg-[#00666B] text-white p-5 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center">
@@ -735,7 +817,9 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                   </div>
                   <div>
                     <h3 className="font-bold text-base leading-tight">
-                      Biên Nhận Mượn Trả Tài Liệu
+                      {selectedReceipt.fineAmount > 0
+                        ? "Biên Nhận Mượn Trả & Thu Phạt"
+                        : "Chi Tiết Mượn Trả Tài Liệu"}
                     </h3>
                     <p className="text-[11px] text-teal-200">
                       Thư viện Đại học Giao thông Vận tải TP.HCM (UTH)
@@ -752,19 +836,63 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                 </button>
               </div>
 
-              {/* Nội dung Biên lai mô phỏng hóa đơn đối soát thực tế - cuộn mượt khi màn hình nhỏ */}
+              {/* Nội dung chi tiết - cuộn mượt khi màn hình nhỏ */}
               <div className="p-6 space-y-5 text-xs text-slate-700 bg-white overflow-y-auto flex-1">
-                {/* Thẻ mã biên lai & thời gian */}
-                <div className="flex items-center justify-between pb-3 border-b border-dashed border-slate-200">
-                  <div>
-                    <span className="text-[11px] text-slate-400 block font-mono">
-                      MÃ BIÊN LAI
-                    </span>
-                    <span className="text-sm font-black font-mono text-slate-900">
-                      {selectedReceipt.receiptCode}
-                    </span>
-                  </div>
-                  <div className="text-right">
+                {/* Thẻ mã đơn mượn & mã biên lai (chỉ hiển thị mã biên lai khi có phát sinh phạt) */}
+                <div className="flex items-start justify-between gap-4 pb-3 border-b border-dashed border-slate-200">
+                  {selectedReceipt.fineAmount > 0 ? (
+                    <div className="min-w-0">
+                      <span className="text-[11px] text-slate-400 block font-mono">
+                        {Array.isArray(selectedReceipt.fineReceipts) &&
+                        selectedReceipt.fineReceipts.length > 1
+                          ? `MÃ BIÊN LAI (${selectedReceipt.fineReceipts.length})`
+                          : "MÃ BIÊN LAI"}
+                      </span>
+                      {Array.isArray(selectedReceipt.fineReceipts) &&
+                      selectedReceipt.fineReceipts.length > 1 ? (
+                        <div className="space-y-1.5 mt-1">
+                          {selectedReceipt.fineReceipts.map((r, rIdx) => (
+                            <div
+                              key={r.fineId || r.receiptCode || rIdx}
+                              className="text-[11px] bg-teal-50/70 border border-teal-200/80 rounded-lg px-2.5 py-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <strong className="font-mono text-slate-900">
+                                  {r.receiptCode}
+                                </strong>
+                                <span className="font-bold text-rose-600 tabular-nums whitespace-nowrap">
+                                  {(Number(r.totalAmount) || 0).toLocaleString("vi-VN")} đ
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                {r.lateFee > 0 && r.damageFee > 0
+                                  ? "Phí trễ hạn & hư hại"
+                                  : r.damageFee > 0
+                                  ? "Phí hư hại tài liệu"
+                                  : `Phí trễ hạn${r.overdueDays > 0 ? ` (${r.overdueDays} ngày)` : ""}`}
+                                {r.paymentMethodLabel ? ` · ${r.paymentMethodLabel}` : ""}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-sm font-black font-mono text-slate-900">
+                          {selectedReceipt.fineReceipts?.[0]?.receiptCode ||
+                            selectedReceipt.receiptCode}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <span className="text-[11px] text-slate-400 block font-mono">
+                        TÌNH TRẠNG PHẠT
+                      </span>
+                      <span className="text-xs font-bold text-emerald-700">
+                        Không phát sinh nợ phạt
+                      </span>
+                    </div>
+                  )}
+                  <div className="text-right shrink-0">
                     <span className="text-[11px] text-slate-400 block font-mono">
                       MÃ ĐƠN MƯỢN
                     </span>
@@ -774,31 +902,26 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                   </div>
                 </div>
 
-                {/* Thông tin sinh viên & thủ thư */}
+                {/* Thông tin sinh viên & thủ thư (đã bỏ dòng Quầy thủ thư) */}
                 <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-2">
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <span className="text-slate-500">Sinh viên:</span>
-                    <span className="font-bold text-slate-800">
+                    <span className="font-bold text-slate-800 text-right">
                       {studentProfile.fullName} (MSSV:{" "}
                       {studentProfile.studentId})
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <span className="text-slate-500">Điểm tiếp nhận:</span>
-                    <span className="font-semibold text-slate-800">
-                      {selectedReceipt.campus}
+                    <span className="font-semibold text-slate-800 text-right">
+                      {selectedReceipt.campusName || selectedReceipt.campus}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Quầy thủ thư:</span>
-                    <span className="font-medium text-slate-700">
-                      {selectedReceipt.deskCounter}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Thủ thư bàn giao:</span>
-                    <span className="font-medium text-slate-700">
-                      {selectedReceipt.librarian}
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">Thủ thư tiếp nhận:</span>
+                    <span className="font-semibold text-slate-800 text-right">
+                      {selectedReceipt.librarian ||
+                        `Thủ thư ${selectedReceipt.campusName || "Cơ sở 1"}`}
                     </span>
                   </div>
                 </div>
@@ -852,6 +975,24 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                       {selectedReceipt.overdueDays} ngày
                     </span>
                   </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Phí trễ hạn:</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {(Number(selectedReceipt.lateFee) || 0).toLocaleString("vi-VN")} VNĐ
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Phí hư hại tài liệu:</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        selectedReceipt.damageFee > 0
+                          ? "text-amber-700"
+                          : "text-slate-800"
+                      }`}
+                    >
+                      {(Number(selectedReceipt.damageFee) || 0).toLocaleString("vi-VN")} VNĐ
+                    </span>
+                  </div>
                   <div className="flex justify-between text-slate-900 pt-2 border-t border-slate-200 text-sm font-bold">
                     <span>Tiền phạt đối soát:</span>
                     <span
@@ -861,17 +1002,33 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                           : "text-emerald-700"
                       }
                     >
-                      {selectedReceipt.fineAmount.toLocaleString("vi-VN")} VNĐ
+                      {(Number(selectedReceipt.fineAmount) || 0).toLocaleString("vi-VN")} VNĐ
                     </span>
                   </div>
                   {selectedReceipt.fineAmount > 0 && (
-                    <div className="text-right text-[11px] text-emerald-700 font-bold">
-                      ✓ Đã thanh toán đầy đủ ({selectedReceipt.paymentMethod})
+                    <div className="flex justify-between text-slate-600 text-[11px] pt-1">
+                      <span>Hình thức thanh toán:</span>
+                      <span className="font-bold text-slate-800">
+                        {selectedReceipt.paymentMethod || "Tiền mặt tại quầy"}
+                      </span>
+                    </div>
+                  )}
+                  {selectedReceipt.fineAmount > 0 && (
+                    <div
+                      className={`text-right text-[11px] font-bold ${
+                        selectedReceipt.finePaid === false
+                          ? "text-rose-600"
+                          : "text-emerald-700"
+                      }`}
+                    >
+                      {selectedReceipt.finePaid === false
+                        ? "Chưa hoàn tất thanh toán"
+                        : `✓ Đã thanh toán đầy đủ (${selectedReceipt.paymentMethod || "Tiền mặt tại quầy"})`}
                     </div>
                   )}
                 </div>
 
-                {/* Nút Thao tác in & tải */}
+                {/* Nút Thao tác: chỉ hiển thị nút In biên lai khi sách có phát sinh nợ phạt */}
                 <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
                   <button
                     type="button"
@@ -880,14 +1037,16 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
                   >
                     Đóng
                   </button>
-                  <button
-                    type="button"
-                    onClick={handlePrintReceipt}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00666B] text-white hover:bg-[#005458] font-bold text-xs transition-colors cursor-pointer shadow-sm"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>In biên nhận</span>
-                  </button>
+                  {selectedReceipt.fineAmount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handlePrintReceipt}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00666B] text-white hover:bg-[#005458] font-bold text-xs transition-colors cursor-pointer shadow-sm"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>In biên lai</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

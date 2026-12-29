@@ -29,6 +29,7 @@ import com.library.repository.UserRepository;
 import com.library.util.EmailTemplateHelper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -55,6 +56,7 @@ import java.util.*;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class BorrowService {
 
     public static final int MAX_ACTIVE_BOOKS_PER_STUDENT = 20;
@@ -690,8 +692,79 @@ public class BorrowService {
         List<BorrowOrder> orders = borrowOrderRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId());
         String fallbackStudentCode = currentUser.getUsername();
 
+        // Nạp một lần toàn bộ ReturnDetail đã hoàn tất & biên lai Fine của sinh viên để đối soát phí hư hại/trễ hạn
+        List<Long> allDetailIds = new ArrayList<>();
+        for (BorrowOrder order : orders) {
+            if (order.getBorrowDetails() != null) {
+                for (BorrowDetail bd : order.getBorrowDetails()) {
+                    if (bd != null && bd.getId() != null) {
+                        allDetailIds.add(bd.getId());
+                    }
+                }
+            }
+        }
+
+        Map<Long, List<ReturnDetail>> completedReturnsByDetailId = new HashMap<>();
+        Map<Long, Integer> detailCountByTicketId = new HashMap<>();
+        Map<Long, Integer> damagedDetailCountByTicketId = new HashMap<>();
+        Map<Long, Integer> overdueDetailCountByTicketId = new HashMap<>();
+        if (!allDetailIds.isEmpty()) {
+            List<ReturnDetail> returnDetails = returnDetailRepository.findByBorrowDetailIdInAndReturnTicketStatus(
+                    allDetailIds, ReturnTicketStatus.COMPLETED);
+            for (ReturnDetail rd : returnDetails) {
+                BorrowDetail rdBorrow = rd.getBorrowDetail();
+                if (rdBorrow != null && rdBorrow.getId() != null) {
+                    completedReturnsByDetailId
+                            .computeIfAbsent(rdBorrow.getId(), k -> new ArrayList<>())
+                            .add(rd);
+                }
+                if (rd.getReturnTicket() != null && rd.getReturnTicket().getId() != null) {
+                    Long ticketId = rd.getReturnTicket().getId();
+                    detailCountByTicketId.merge(ticketId, 1, Integer::sum);
+
+                    boolean rdHasDamage = (rd.getDamageFee() != null && rd.getDamageFee().compareTo(BigDecimal.ZERO) > 0)
+                            || (rdBorrow != null && rdBorrow.getStatus() == BorrowDetailStatus.LOST);
+                    if (rdHasDamage) {
+                        damagedDetailCountByTicketId.merge(ticketId, 1, Integer::sum);
+                    }
+
+                    boolean rdIsOverdue = rdBorrow != null
+                            && rdBorrow.getDueDate() != null
+                            && rdBorrow.getActualReturnDate() != null
+                            && rdBorrow.getActualReturnDate().toLocalDate().isAfter(rdBorrow.getDueDate());
+                    if (rdIsOverdue) {
+                        overdueDetailCountByTicketId.merge(ticketId, 1, Integer::sum);
+                    }
+                }
+            }
+        }
+
+        List<Fine> penaltyFines = fineRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getId()).stream()
+                .filter(f -> f != null && (f.getNote() == null || !f.getNote().contains("Phí gia hạn online")))
+                .toList();
+
+        Map<Long, List<Fine>> finesByDetailId = new HashMap<>();
+        Map<Long, List<Fine>> ticketWideFinesByTicketId = new HashMap<>();
+        for (Fine fine : penaltyFines) {
+            if (fine.getBorrowDetail() != null && fine.getBorrowDetail().getId() != null) {
+                finesByDetailId.computeIfAbsent(fine.getBorrowDetail().getId(), k -> new ArrayList<>()).add(fine);
+            } else if (fine.getReturnTicket() != null && fine.getReturnTicket().getId() != null) {
+                ticketWideFinesByTicketId
+                        .computeIfAbsent(fine.getReturnTicket().getId(), k -> new ArrayList<>())
+                        .add(fine);
+            }
+        }
+
         for (BorrowOrder order : orders) {
             initializeOrderAssociations(order);
+            populateReturnedDetailReceipts(
+                    order,
+                    completedReturnsByDetailId,
+                    finesByDetailId,
+                    ticketWideFinesByTicketId,
+                    detailCountByTicketId,
+                    damagedDetailCountByTicketId,
+                    overdueDetailCountByTicketId);
             BorrowOrderStatus status = order.getStatus();
             if (status != BorrowOrderStatus.RETURNED
                     && status != BorrowOrderStatus.CANCELLED) {
@@ -712,6 +785,186 @@ public class BorrowService {
             }
         }
         return orders;
+    }
+
+    private void populateReturnedDetailReceipts(
+            BorrowOrder order,
+            Map<Long, List<ReturnDetail>> completedReturnsByDetailId,
+            Map<Long, List<Fine>> finesByDetailId,
+            Map<Long, List<Fine>> ticketWideFinesByTicketId,
+            Map<Long, Integer> detailCountByTicketId,
+            Map<Long, Integer> damagedDetailCountByTicketId,
+            Map<Long, Integer> overdueDetailCountByTicketId) {
+        if (order == null || order.getBorrowDetails() == null) {
+            return;
+        }
+        for (BorrowDetail detail : order.getBorrowDetails()) {
+            if (detail == null) continue;
+            boolean isReturned = detail.getStatus() == BorrowDetailStatus.RETURNED
+                    || detail.getStatus() == BorrowDetailStatus.LOST
+                    || order.getStatus() == BorrowOrderStatus.RETURNED;
+            if (!isReturned) continue;
+
+            List<ReturnDetail> detailReturns = new ArrayList<>(
+                    completedReturnsByDetailId.getOrDefault(detail.getId(), List.of()));
+            detailReturns.sort(Comparator.comparing(rd -> rd.getId() != null ? rd.getId() : 0L));
+            ReturnDetail latestRd = detailReturns.isEmpty() ? null : detailReturns.get(detailReturns.size() - 1);
+
+            BigDecimal rdDamage = BigDecimal.ZERO;
+            for (ReturnDetail r : detailReturns) {
+                if (r.getDamageFee() != null) {
+                    rdDamage = rdDamage.add(r.getDamageFee());
+                }
+            }
+            boolean itemHasDamage = rdDamage.compareTo(BigDecimal.ZERO) > 0
+                    || detail.getStatus() == BorrowDetailStatus.LOST;
+
+            int overdueDays = 0;
+            LocalDateTime actualReturn = detail.getActualReturnDate();
+            if (detail.getDueDate() != null && actualReturn != null) {
+                LocalDate actualDate = actualReturn.toLocalDate();
+                if (actualDate.isAfter(detail.getDueDate())) {
+                    overdueDays = (int) java.time.temporal.ChronoUnit.DAYS.between(detail.getDueDate(), actualDate);
+                }
+            }
+
+            // Gom tất cả biên lai Fine liên quan (loại trùng theo fineId, sắp xếp tăng dần theo thời gian)
+            Map<Long, Fine> relatedMap = new LinkedHashMap<>();
+            List<Fine> directFines = finesByDetailId.getOrDefault(detail.getId(), List.of());
+            for (Fine f : directFines) {
+                if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
+            }
+
+            BigDecimal attributedTicketLateSum = BigDecimal.ZERO;
+            BigDecimal attributedTicketDamageSum = BigDecimal.ZERO;
+            int attributedTicketOverdueDaysSum = 0;
+            Set<Long> visitedTicketIds = new HashSet<>();
+            for (ReturnDetail r : detailReturns) {
+                if (r.getReturnTicket() == null || r.getReturnTicket().getId() == null) {
+                    continue;
+                }
+                Long ticketId = r.getReturnTicket().getId();
+                if (!visitedTicketIds.add(ticketId)) {
+                    continue;
+                }
+                boolean isSingleBookTicket = detailCountByTicketId.getOrDefault(ticketId, 0) <= 1;
+                List<Fine> ticketFines = ticketWideFinesByTicketId.getOrDefault(ticketId, List.of());
+                for (Fine f : ticketFines) {
+                    BigDecimal fLate = Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO);
+                    BigDecimal fDamage = Objects.requireNonNullElse(f.getDamageFee(), BigDecimal.ZERO);
+                    boolean fineHasLate = fLate.compareTo(BigDecimal.ZERO) > 0;
+                    boolean fineHasDamage = fDamage.compareTo(BigDecimal.ZERO) > 0;
+
+                    if (isSingleBookTicket) {
+                        if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
+                        attributedTicketLateSum = attributedTicketLateSum.add(fLate);
+                        attributedTicketDamageSum = attributedTicketDamageSum.add(fDamage);
+                        attributedTicketOverdueDaysSum += Objects.requireNonNullElse(f.getOverdueDays(), 0);
+                    } else {
+                        boolean matchDamage = fineHasDamage && itemHasDamage;
+                        boolean matchLate = fineHasLate && overdueDays > 0;
+                        if (matchDamage || matchLate) {
+                            if (f.getId() != null) relatedMap.putIfAbsent(f.getId(), f);
+                            if (matchDamage && damagedDetailCountByTicketId.getOrDefault(ticketId, 0) == 1) {
+                                attributedTicketDamageSum = attributedTicketDamageSum.add(fDamage);
+                            }
+                            if (matchLate && overdueDetailCountByTicketId.getOrDefault(ticketId, 0) == 1) {
+                                attributedTicketLateSum = attributedTicketLateSum.add(fLate);
+                                attributedTicketOverdueDaysSum += Objects.requireNonNullElse(f.getOverdueDays(), 0);
+                            }
+                        }
+                    }
+                }
+            }
+
+            List<Fine> relatedFines = relatedMap.values().stream()
+                    .sorted(Comparator
+                            .comparing((Fine f) -> f.getCreatedAt() != null ? f.getCreatedAt() : LocalDateTime.MIN)
+                            .thenComparing(f -> f.getId() != null ? f.getId() : 0L))
+                    .toList();
+
+            BigDecimal directLateSum = BigDecimal.ZERO;
+            BigDecimal directDamageSum = BigDecimal.ZERO;
+            int directOverdueDaysSum = 0;
+            for (Fine f : directFines) {
+                directLateSum = directLateSum.add(Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO));
+                directDamageSum = directDamageSum.add(Objects.requireNonNullElse(f.getDamageFee(), BigDecimal.ZERO));
+                directOverdueDaysSum += Objects.requireNonNullElse(f.getOverdueDays(), 0);
+            }
+
+            BigDecimal attributedDamage = directDamageSum.add(attributedTicketDamageSum);
+            BigDecimal computedDamageFee = rdDamage.compareTo(BigDecimal.ZERO) > 0
+                    ? rdDamage.max(attributedDamage)
+                    : attributedDamage;
+            BigDecimal paidLateSum = directLateSum.add(attributedTicketLateSum);
+            BigDecimal computedLateFee = paidLateSum.compareTo(BigDecimal.ZERO) > 0
+                    ? paidLateSum
+                    : ReturnService.LATE_FEE_PER_DAY.multiply(BigDecimal.valueOf(Math.max(0, overdueDays)));
+            int paidOverdueDaysSum = directOverdueDaysSum + attributedTicketOverdueDaysSum;
+            int computedOverdueDays;
+            if (paidLateSum.compareTo(BigDecimal.ZERO) > 0) {
+                computedOverdueDays = paidOverdueDaysSum > 0
+                        ? paidOverdueDaysSum
+                        : paidLateSum.divide(ReturnService.LATE_FEE_PER_DAY, 0, java.math.RoundingMode.HALF_UP).intValue();
+            } else {
+                computedOverdueDays = overdueDays;
+            }
+
+            boolean allPaid = true;
+            Set<String> paymentMethodSet = new LinkedHashSet<>();
+            List<Map<String, Object>> receiptDtos = new ArrayList<>();
+            for (Fine f : relatedFines) {
+                if (f.getStatus() == FineStatus.UNPAID) {
+                    allPaid = false;
+                }
+                if (f.getPaymentMethod() != null) {
+                    paymentMethodSet.add(f.getPaymentMethod().name());
+                }
+                Map<String, Object> receiptDto = new LinkedHashMap<>();
+                receiptDto.put("fineId", f.getId());
+                receiptDto.put("fineCode", f.getFineCode());
+                receiptDto.put("receiptCode", f.getReceiptCode());
+                receiptDto.put("overdueDays", Objects.requireNonNullElse(f.getOverdueDays(), 0));
+                receiptDto.put("lateFee", Objects.requireNonNullElse(f.getLateFee(), BigDecimal.ZERO));
+                receiptDto.put("damageFee", Objects.requireNonNullElse(f.getDamageFee(), BigDecimal.ZERO));
+                receiptDto.put("totalAmount", Objects.requireNonNullElse(f.getTotalAmount(), BigDecimal.ZERO));
+                receiptDto.put("status", f.getStatus() != null ? f.getStatus().name() : FineStatus.PAID.name());
+                receiptDto.put("paymentMethod", f.getPaymentMethod() != null ? f.getPaymentMethod().name() : null);
+                receiptDto.put("paymentDate", f.getPaymentDate());
+                receiptDto.put("note", f.getNote() != null ? f.getNote() : "");
+                receiptDtos.add(receiptDto);
+            }
+
+            detail.setReturnLateFee(computedLateFee);
+            detail.setReturnDamageFee(computedDamageFee);
+            detail.setReturnOverdueDays(computedOverdueDays);
+            detail.setReturnFinePaid(relatedFines.isEmpty() || allPaid);
+            detail.setReturnPaymentMethod(paymentMethodSet.isEmpty() ? null : String.join(",", paymentMethodSet));
+            detail.setFineReceipts(receiptDtos);
+
+            if (latestRd != null) {
+                List<BookCondition> conds = (latestRd.getBookConditions() != null && !latestRd.getBookConditions().isBlank())
+                        ? latestRd.getBookConditionList()
+                        : (latestRd.getBookCondition() != null ? List.of(latestRd.getBookCondition()) : List.of(BookCondition.NORMAL));
+                detail.setReturnConditionLabel(conds.stream()
+                        .map(this::formatBookConditionVi)
+                        .reduce((a, b) -> a + ", " + b)
+                        .orElse("Nguyên vẹn, tốt"));
+            } else if (detail.getStatus() == BorrowDetailStatus.LOST) {
+                detail.setReturnConditionLabel("Mất sách");
+            }
+        }
+    }
+
+    private String formatBookConditionVi(BookCondition condition) {
+        if (condition == null) return "Nguyên vẹn, tốt";
+        return switch (condition) {
+            case NORMAL -> "Nguyên vẹn, tốt";
+            case TORN_COVER -> "Rách bìa";
+            case DIRTY_PAGE -> "Vẽ bẩn / rách trang";
+            case WATER_DAMAGED -> "Ướt nước / ẩm mốc";
+            case LOST -> "Mất sách";
+        };
     }
 
     /**
@@ -956,41 +1209,60 @@ public class BorrowService {
 
         // Tự động gửi email thông báo khi thủ thư soạn xong sách (READY_FOR_PICKUP)
         if (status == BorrowOrderStatus.READY_FOR_PICKUP
-                && previousStatus != BorrowOrderStatus.READY_FOR_PICKUP
-                && emailService != null
-                && updated.getUser() != null
-                && updated.getUser().getEmail() != null
-                && !updated.getUser().getEmail().isBlank()) {
-            try {
-                List<EmailTemplateHelper.BookItem> bookItems = (updated.getBorrowDetails() != null)
-                        ? updated.getBorrowDetails().stream()
-                                .map(d -> {
-                                    Book b = d.getBook();
-                                    String title = b != null ? b.getTitle() : "Tài liệu thư viện";
-                                    String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
-                                    return new EmailTemplateHelper.BookItem(title, code, 1);
-                                })
-                                .toList()
-                        : List.of();
-                List<String> bookTitles = bookItems.stream()
-                        .map(EmailTemplateHelper.BookItem::getTitle)
-                        .toList();
-                String pickupInfo = (updated.getPickupDate() != null ? updated.getPickupDate().toString() : "Trong 48 giờ tới")
-                        + " · " + CampusCode.getFullAddress(campus);
-                String qrDataUri = "data:image/png;base64," + qrService.generateBorrowQrBase64(
-                        updated.getOrderCode(),
-                        updated.getUser().getUsername(),
-                        bookTitles);
-                emailService.sendOrderReadyNotice(
-                        updated.getUser().getEmail(),
-                        updated.getUser().getFullName(),
-                        updated.getUser().getUsername(),
-                        updated.getId(),
-                        pickupInfo,
-                        bookItems,
-                        qrDataUri);
-            } catch (Exception ignored) {
-                // Không làm gián đoạn thao tác duyệt đơn nếu gửi mail lỗi
+                && previousStatus != BorrowOrderStatus.READY_FOR_PICKUP) {
+            String targetEmail = (updated.getUser() != null && updated.getUser().getEmail() != null)
+                    ? updated.getUser().getEmail().trim()
+                    : "";
+            if (emailService == null) {
+                log.warn("Không thể gửi email sẵn sàng cho đơn {}: emailService chưa được khởi tạo", updated.getOrderCode());
+            } else if (targetEmail.isEmpty()) {
+                log.warn("Bỏ qua gửi email sẵn sàng cho đơn {}: sinh viên chưa có địa chỉ email", updated.getOrderCode());
+            } else {
+                try {
+                    List<EmailTemplateHelper.BookItem> bookItems = (updated.getBorrowDetails() != null)
+                            ? updated.getBorrowDetails().stream()
+                                    .map(d -> {
+                                        Book b = d.getBook();
+                                        String title = b != null ? b.getTitle() : "Tài liệu thư viện";
+                                        String code = (b != null && b.getDocumentCode() != null) ? b.getDocumentCode() : "N/A";
+                                        return new EmailTemplateHelper.BookItem(title, code, 1);
+                                    })
+                                    .toList()
+                            : List.of();
+                    List<String> bookTitles = bookItems.stream()
+                            .map(EmailTemplateHelper.BookItem::getTitle)
+                            .toList();
+                    String pickupInfo = (updated.getPickupDate() != null ? updated.getPickupDate().toString() : "Trong 48 giờ tới")
+                            + " · " + CampusCode.getFullAddress(campus);
+                    String qrDataUri = null;
+                    try {
+                        qrDataUri = "data:image/png;base64," + qrService.generateBorrowQrBase64(
+                                updated.getOrderCode(),
+                                updated.getUser().getUsername(),
+                                bookTitles);
+                    } catch (Exception qrEx) {
+                        log.warn("Lỗi tạo QR đính kèm email cho đơn {}: {}. Thử fallback mã đơn...",
+                                updated.getOrderCode(), qrEx.getMessage());
+                        try {
+                            qrDataUri = "data:image/png;base64," + qrService.generateQrBase64FromContent(updated.getOrderCode());
+                        } catch (Exception fallbackEx) {
+                            log.warn("Fallback tạo QR cũng thất bại cho đơn {}: {}. Vẫn tiếp tục gửi email không kèm QR.",
+                                    updated.getOrderCode(), fallbackEx.getMessage());
+                            qrDataUri = null;
+                        }
+                    }
+                    log.info("Kích hoạt gửi email thông báo sẵn sàng cho đơn {} tới {}", updated.getOrderCode(), targetEmail);
+                    emailService.sendOrderReadyNotice(
+                            targetEmail,
+                            updated.getUser().getFullName(),
+                            updated.getUser().getUsername(),
+                            updated.getId(),
+                            pickupInfo,
+                            bookItems,
+                            qrDataUri);
+                } catch (Exception ex) {
+                    log.error("Lỗi khi kích hoạt gửi email sẵn sàng cho đơn {}: {}", updated.getOrderCode(), ex.getMessage(), ex);
+                }
             }
         }
 

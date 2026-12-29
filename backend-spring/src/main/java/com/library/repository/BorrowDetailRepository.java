@@ -157,6 +157,22 @@ public interface BorrowDetailRepository extends JpaRepository<BorrowDetail, Long
     List<Object[]> findTopCategoriesByUser(@Param("userId") Long userId);
 
     /**
+     * Đếm số bản ghi đặt mượn chưa gắn mã bản sao (đang ở NEW / PROCESSING / READY_FOR_PICKUP) nhóm theo cơ sở
+     */
+    @Query("SELECT UPPER(COALESCE(bd.borrowOrder.pickupCampus, 'CS1')), COUNT(bd) " +
+           "FROM BorrowDetail bd " +
+           "WHERE bd.book.id = :bookId " +
+           "AND bd.bookCopy IS NULL " +
+           "AND bd.status IN :detailStatuses " +
+           "AND bd.borrowOrder.status IN :pendingOrderStatuses " +
+           "GROUP BY UPPER(COALESCE(bd.borrowOrder.pickupCampus, 'CS1'))")
+    List<Object[]> countPendingUnboundByBookGroupedByCampus(
+            @Param("bookId") Long bookId,
+            @Param("detailStatuses") Collection<BorrowDetailStatus> detailStatuses,
+            @Param("pendingOrderStatuses") Collection<BorrowOrderStatus> pendingOrderStatuses
+    );
+
+    /**
      * Đếm tổng lượt mượn theo từng đầu sách trên toàn hệ thống
      */
     @Query("SELECT bd.book.id, COUNT(bd.id) FROM BorrowDetail bd GROUP BY bd.book.id")

@@ -428,10 +428,10 @@ export default function FooterPC({ setActiveTab, onOpenCart, totalTitles, onFilt
                     Hộp thư giải đáp trực tuyến:
                   </span>
                   <a
-                    href="mailto:thuvien@ut.edu.vn"
+                    href="mailto:thuvienuth@gmail.com"
                     className="text-white hover:text-teal-300 font-medium transition-colors"
                   >
-                    thuvien@ut.edu.vn
+                    thuvienuth@gmail.com
                   </a>
                 </div>
               </div>

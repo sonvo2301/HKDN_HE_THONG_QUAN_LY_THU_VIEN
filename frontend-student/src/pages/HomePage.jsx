@@ -19,6 +19,7 @@ import {
   Layers,
   Leaf,
   LineChart,
+  Mail,
   MapPin,
   Navigation,
   Phone,
@@ -265,7 +266,6 @@ export default function HomePage({
 
   // Đồng bộ tổng số đầu sách & số bản sách giống bản PC
   useEffect(() => {
-    if (hasPreloadedBooks) return undefined;
     const sumCopies = (list) =>
       list.reduce(
         (sum, b) => sum + (Number(b.totalQuantity ?? b.quantity ?? 1) || 0),
@@ -279,11 +279,13 @@ export default function HomePage({
         if (cancelled) return;
         const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
         const list = Array.isArray(res?.content) ? res.content : [];
-        setInternalBooks(
-          list.length > 0 ? list : isFallback ? mockPCBooks : [],
-        );
-        setInternalError("");
-        setInternalLoading(false);
+        if (!hasPreloadedBooks) {
+          setInternalBooks(
+            list.length > 0 ? list : isFallback ? mockPCBooks : [],
+          );
+          setInternalError("");
+          setInternalLoading(false);
+        }
 
         if (list.length > 0 && !isFallback) {
           const totalTitles = Number(res.totalElements ?? list.length) || list.length;
@@ -318,7 +320,7 @@ export default function HomePage({
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !hasPreloadedBooks) {
           setInternalError(err?.message || "Không thể tải danh sách tài liệu.");
           setInternalBooks(mockPCBooks);
           setInternalLoading(false);
@@ -330,17 +332,7 @@ export default function HomePage({
     };
   }, [hasPreloadedBooks, retryTick]);
 
-  const effectiveCatalogStats = useMemo(() => {
-    if (!hasPreloadedBooks) return catalogStats;
-    const totalCopies = preloadedBooks.reduce(
-      (sum, b) => sum + (Number(b.totalQuantity ?? b.quantity ?? 1) || 0),
-      0,
-    );
-    return {
-      totalTitles: preloadedBooks.length,
-      totalCopies,
-    };
-  }, [hasPreloadedBooks, preloadedBooks, catalogStats]);
+  const effectiveCatalogStats = catalogStats;
 
   const categoryStatNames = useMemo(
     () =>
@@ -1232,6 +1224,19 @@ export default function HomePage({
                 </div>
               </div>
             ))}
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+              <Mail className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
+              <span>Hộp thư hỗ trợ:</span>
+            </span>
+            <a
+              href="mailto:thuvienuth@gmail.com"
+              className="font-bold text-[#00666B] hover:underline truncate"
+            >
+              thuvienuth@gmail.com
+            </a>
           </div>
         </section>
 

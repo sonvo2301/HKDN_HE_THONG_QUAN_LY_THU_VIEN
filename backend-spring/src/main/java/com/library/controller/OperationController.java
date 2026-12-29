@@ -444,8 +444,13 @@ public class OperationController {
         if (savedFine.getUser() != null) {
             savedFine.getUser().getFullName();
         }
-        if (savedFine.getBorrowDetail() != null && savedFine.getBorrowDetail().getBook() != null) {
-            savedFine.getBorrowDetail().getBook().getTitle();
+        if (savedFine.getBorrowDetail() != null) {
+            if (savedFine.getBorrowDetail().getBook() != null) {
+                savedFine.getBorrowDetail().getBook().getTitle();
+            }
+            if (savedFine.getBorrowDetail().getBorrowOrder() != null) {
+                savedFine.getBorrowDetail().getBorrowOrder().getId();
+            }
         }
         if (savedFine.getReturnTicket() != null) {
             savedFine.getReturnTicket().getTicketCode();

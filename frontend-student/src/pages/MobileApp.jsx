@@ -22,6 +22,7 @@ import {
   Send,
   ChevronRight,
   HelpCircle,
+  KeyRound,
   Bell,
   LogOut,
   Check,
@@ -31,6 +32,7 @@ import {
   Share2,
   ThumbsDown,
   ThumbsUp,
+  UserRound,
   WifiOff,
 } from "lucide-react";
 import BookDetailPageMobile from "./BookDetailPageMobile";
@@ -608,12 +610,6 @@ function extractBookIdFromPath(pathname = "") {
 
 const RECENTLY_VIEWED_KEY = "uth_mobile_recently_viewed";
 const EMAIL_REMINDER_KEY = "uth_mobile_email_reminder";
-const PREFERRED_CAMPUS_KEY = "uth_mobile_preferred_campus";
-const CAMPUS_OPTIONS = [
-  { id: "CS1", label: "Cơ sở 1" },
-  { id: "CS2", label: "Cơ sở 2" },
-  { id: "CS3", label: "Cơ sở 3" },
-];
 
 function readEmailReminderEnabled() {
   try {
@@ -621,15 +617,6 @@ function readEmailReminderEnabled() {
     return raw === null ? true : raw === "true";
   } catch {
     return true;
-  }
-}
-
-function readPreferredCampus() {
-  try {
-    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
-    return ["CS1", "CS2", "CS3"].includes(raw) ? raw : "CS1";
-  } catch {
-    return "CS1";
   }
 }
 
@@ -657,7 +644,6 @@ export default function MobileApp({ onLogout } = {}) {
   const [studentProfile, setStudentProfile] = useState(() =>
     getStoredStudentProfile(),
   );
-  const [showStudentQr, setShowStudentQr] = useState(false);
   const [studentQrData, setStudentQrData] = useState(null);
   const [studentQrLoading, setStudentQrLoading] = useState(false);
   const [studentQrError, setStudentQrError] = useState("");
@@ -678,9 +664,6 @@ export default function MobileApp({ onLogout } = {}) {
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [emailReminderEnabled, setEmailReminderEnabled] = useState(() =>
     readEmailReminderEnabled(),
-  );
-  const [preferredCampus, setPreferredCampus] = useState(() =>
-    readPreferredCampus(),
   );
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -919,6 +902,33 @@ export default function MobileApp({ onLogout } = {}) {
       });
   };
 
+  // Tự động nạp mã QR thẻ sinh viên khi mở trang Thông tin tài khoản
+  useEffect(() => {
+    if (!isDrawerOpen || !hasValidAuthToken() || studentQrData?.dataUri) {
+      return undefined;
+    }
+    let cancelled = false;
+    paymentApi
+      .getMyStudentCardQr()
+      .then((res) => {
+        if (cancelled) return;
+        setStudentQrData(res || null);
+        setStudentQrError(
+          res?.dataUri ? "" : "Chưa nhận được ảnh QR từ máy chủ.",
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setStudentQrData(null);
+        setStudentQrError(
+          "Không thể tải mã QR trực tuyến — dùng mã MSSV dự phòng.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDrawerOpen, studentQrData?.dataUri]);
+
   // Nạp thông báo nhắc hạn trả sách động khi đã đăng nhập + lắng nghe sự kiện đồng bộ đơn & tài khoản
   useEffect(() => {
     let cancelled = false;
@@ -1104,7 +1114,10 @@ export default function MobileApp({ onLogout } = {}) {
 
   // Khóa cuộn nền & đóng nhanh các Sheet / Ngăn kéo / Modal bằng phím Escape
   useEffect(() => {
-    const hasOverlay = isDrawerOpen || isNotifOpen || isRulesModalOpen;
+    const hasOverlay =
+      (isDrawerOpen && location.pathname !== "/profile") ||
+      isNotifOpen ||
+      isRulesModalOpen;
     if (!hasOverlay) return undefined;
 
     const prevOverflow =
@@ -1127,7 +1140,7 @@ export default function MobileApp({ onLogout } = {}) {
       }
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isDrawerOpen, isNotifOpen, isRulesModalOpen]);
+  }, [isDrawerOpen, isNotifOpen, isRulesModalOpen, location.pathname]);
 
   // Đồng bộ hồ sơ sinh viên thật qua authApi.getMe() nếu có JWT hợp lệ
   useEffect(() => {
@@ -1476,21 +1489,34 @@ export default function MobileApp({ onLogout } = {}) {
   );
 
   if (location.pathname === "/profile") {
+    const tabParam = new URLSearchParams(location.search).get("tab") || "card";
+    const fromAccountDrawer = Boolean(location.state?.fromAccountDrawer);
+    const isPasswordOnly = fromAccountDrawer || tabParam === "password";
+    const handleProfileBack = () => {
+      if (fromAccountDrawer) {
+        const returnPath = location.state?.returnPath || "/";
+        setIsDrawerOpen(true);
+        navigate(returnPath);
+      } else {
+        navigate("/");
+      }
+    };
+
     return (
       <div className="min-h-screen bg-[#f4f8f7] pb-24">
         <header className="sticky top-0 z-30 h-14 bg-[#00666b] text-white px-3 sm:px-6 flex items-center justify-between gap-2 shadow-md">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => navigate("/")}
+              onClick={handleProfileBack}
               className="p-1.5 rounded-xl hover:bg-white/10 active:bg-white/20 text-white cursor-pointer transition-colors"
-              aria-label="Quay lại trang chủ"
-              title="Quay lại trang chủ"
+              aria-label="Quay lại"
+              title="Quay lại"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <span className="text-sm font-bold text-white truncate">
-              Tài khoản sinh viên UTH
+              {isPasswordOnly ? "Đổi mật khẩu" : "Tài khoản sinh viên UTH"}
             </span>
           </div>
           <button
@@ -1506,9 +1532,10 @@ export default function MobileApp({ onLogout } = {}) {
         </header>
         <div className="p-4">
           <UserProfilePage
-            initialTab={new URLSearchParams(location.search).get("tab") || "card"}
+            initialTab={isPasswordOnly ? "password" : tabParam}
+            passwordOnly={isPasswordOnly}
             onShowToast={showMobileToast}
-            onBack={() => navigate("/")}
+            onBack={handleProfileBack}
             onAddToCart={handleAddToCart}
             onViewDetail={handleOpenMobileDetail}
             cartItems={cartItems}
@@ -1982,129 +2009,78 @@ export default function MobileApp({ onLogout } = {}) {
       )}
 
       {/* ============================================================
-          2. THÔNG TIN SINH VIÊN & ĐĂNG XUẤT (Khi ấn Avatar User "NL")
+          2. THÔNG TIN TÀI KHOẢN TOÀN MÀN HÌNH (Khi ấn Avatar User)
       ============================================================ */}
-      {/* Backdrop mờ cho User Drawer */}
-      <div
-        onClick={() => setIsDrawerOpen(false)}
-        className={`fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm transition-opacity duration-300 ${
-          isDrawerOpen
-            ? "opacity-100 pointer-events-auto"
-            : "opacity-0 pointer-events-none"
-        }`}
-        aria-hidden
-      />
-
-      {/* Sheet Thông Tin Sinh Viên */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Thông tin tài khoản"
-        aria-hidden={!isDrawerOpen}
-        className={`fixed inset-x-0 bottom-0 z-50 max-w-lg mx-auto bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 transform transition-transform duration-300 ease-out max-h-[85vh] flex flex-col ${
-          isDrawerOpen
-            ? "translate-y-0 visible pointer-events-auto"
-            : "translate-y-full invisible pointer-events-none"
-        }`}
-        style={{
-          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1.25rem)",
-        }}
-      >
-        {/* Handle kéo */}
+      {isDrawerOpen && (
         <div
-          className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 mb-2 cursor-pointer"
-          onClick={() => setIsDrawerOpen(false)}
-        />
-
-        {/* Tiêu đề Drawer */}
-        <div className="px-5 pb-3 flex items-center justify-between border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-teal-600" />
-            <h2 className="text-base font-bold text-slate-800">
-              Thông tin tài khoản
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsDrawerOpen(false)}
-            className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-all cursor-pointer"
-            aria-label="Đóng"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Thân Drawer cuộn được */}
-        <div className="overflow-y-auto px-4 py-3.5 space-y-3.5">
-          {/* Card Thẻ Sinh Viên UTH */}
-          <div className="p-4 bg-gradient-to-br from-[#00666b] via-teal-700 to-teal-800 text-white rounded-2xl shadow-sm relative overflow-hidden">
-            <div className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-white/20 border-2 border-white/30 text-white flex items-center justify-center font-bold text-lg shadow-inner shrink-0">
-                {studentProfile.initials}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold truncate">
-                    {studentProfile.fullName}
-                  </h3>
-                  <span className="px-2 py-0.5 text-[9px] font-extrabold bg-emerald-400 text-slate-900 rounded-full shrink-0">
-                    {studentProfile.cardStatus}
-                  </span>
-                </div>
-                <p className="text-teal-200 text-xs mt-0.5">
-                  MSSV:{" "}
-                  <span className="font-semibold text-white">
-                    {studentProfile.studentId}
-                  </span>
-                </p>
-                <p className="text-teal-100/80 text-[11px] truncate">
-                  {studentProfile.email} • {studentProfile.major}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !showStudentQr;
-                  setShowStudentQr(next);
-                  if (next) {
-                    fetchStudentCardQr(false);
-                  }
-                }}
-                className="shrink-0 px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-bold flex flex-col items-center gap-0.5 cursor-pointer transition-colors"
-                title="Mở thẻ thư viện số QR"
-              >
-                <QrCode className="w-4 h-4" />
-                <span>{showStudentQr ? "Ẩn QR" : "Thẻ QR"}</span>
-              </button>
+          role="dialog"
+          aria-modal="true"
+          aria-label="Thông tin tài khoản"
+          className="fixed inset-0 z-[70] h-[100dvh] w-full bg-[#f4f8f7] flex flex-col overflow-hidden"
+        >
+          {/* Header cố định trên cùng */}
+          <div className="bg-white border-b border-slate-200 px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#00666b]" />
+              <h2 className="text-base font-bold text-slate-800">
+                Thông tin tài khoản
+              </h2>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsDrawerOpen(false)}
+              className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center transition-all cursor-pointer"
+              aria-label="Đóng"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            {showStudentQr && (
-              <div className="mt-3 p-3 rounded-xl bg-white text-slate-900 flex items-center justify-between gap-3 shadow-sm">
+          {/* Thân trang cuộn toàn chiều cao */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-4 max-w-2xl w-full mx-auto">
+            {/* Card Thẻ Sinh Viên UTH */}
+            <div className="p-4 bg-gradient-to-br from-[#00666b] via-teal-700 to-teal-800 text-white rounded-2xl shadow-sm relative overflow-hidden space-y-3.5">
+              <div className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
+
+              {/* Avatar + Tên sinh viên căn giữa cùng hàng */}
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-white/20 border-2 border-white/30 text-white flex items-center justify-center font-bold text-lg shadow-inner shrink-0">
+                  {studentProfile.initials}
+                </div>
+                <h3 className="text-base font-bold text-white truncate min-w-0">
+                  {studentProfile.fullName}
+                </h3>
+              </div>
+
+              {/* Khối Mã QR Thẻ Sinh Viên luôn hiển thị sẵn */}
+              <div className="p-3.5 rounded-xl bg-white text-slate-900 flex items-center justify-between gap-3 shadow-sm">
                 <div className="flex items-center gap-3 min-w-0">
                   {studentQrLoading ? (
-                    <div className="w-16 h-16 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
-                      <Loader2 className="w-6 h-6 text-[#00666b] animate-spin" />
+                    <div className="w-24 h-24 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
+                      <Loader2 className="w-7 h-7 text-[#00666b] animate-spin" />
                     </div>
                   ) : studentQrData?.dataUri ? (
                     <img
                       src={studentQrData.dataUri}
-                      alt={`Mã QR thẻ sinh viên ${studentProfile.studentId}`}
-                      className="w-16 h-16 rounded-xl border border-teal-200 bg-white p-1 object-contain shrink-0"
+                      alt={`Mã QR thẻ sinh viên ${studentQrData?.studentCode || studentProfile.studentId}`}
+                      className="w-24 h-24 rounded-xl border border-teal-200 bg-white p-1 object-contain shrink-0"
                     />
                   ) : (
-                    <div className="w-16 h-16 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
-                      <QrCode className="w-9 h-9 text-[#00666b]" />
+                    <div className="w-24 h-24 rounded-xl bg-[#f4f8f7] border border-teal-200 flex items-center justify-center shrink-0">
+                      <QrCode className="w-11 h-11 text-[#00666b]" />
                     </div>
                   )}
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-0.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#00666b] block">
                       Thẻ Thư Viện Số UTH
                     </span>
                     <strong className="font-mono text-sm font-black text-slate-900 block truncate tabular-nums">
-                      {studentQrData?.studentId || studentProfile.studentId}
+                      {studentQrData?.studentCode ||
+                        studentQrData?.studentId ||
+                        studentProfile.studentId ||
+                        "—"}
                     </strong>
-                    <span className="text-[10px] text-slate-500 block truncate">
+                    <span className="text-[10.5px] text-slate-500 block leading-snug">
                       {studentQrLoading
                         ? "Đang tạo mã QR thẻ sinh viên..."
                         : studentQrError ||
@@ -2112,7 +2088,7 @@ export default function MobileApp({ onLogout } = {}) {
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-col items-center gap-1.5 shrink-0">
                   {hasValidAuthToken() && (
                     <button
                       type="button"
@@ -2130,295 +2106,330 @@ export default function MobileApp({ onLogout } = {}) {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard
-                        ?.writeText(studentProfile.studentId)
-                        .catch(() => {});
-                      showMobileToast(
-                        `Đã sao chép MSSV: ${studentProfile.studentId}`,
-                      );
+                      const code =
+                        studentQrData?.studentCode ||
+                        studentQrData?.studentId ||
+                        studentProfile.studentId;
+                      if (!code) return;
+                      navigator.clipboard?.writeText(code).catch(() => {});
+                      showMobileToast(`Đã sao chép MSSV: ${code}`);
                     }}
                     aria-label="Sao chép MSSV"
+                    title="Sao chép MSSV"
                     className="p-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 shrink-0 cursor-pointer"
                   >
                     <Copy className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsDrawerOpen(false);
-                navigate("/profile");
-              }}
-              className="mt-3 w-full px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer"
-            >
-              <span className="truncate">Tài khoản, Đổi mật khẩu &amp; Thẻ bạn đọc</span>
-              <ChevronRight className="w-4 h-4 shrink-0" />
-            </button>
+              {latestPendingOrder && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    setMobileQrOrder({ mode: "pickup", ...latestPendingOrder });
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-between gap-2 shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      Mở QR đơn chờ nhận (
+                      {latestPendingOrder.orderCode || latestPendingOrder.code})
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              )}
 
-            {latestPendingOrder && (
+              {/* Chỉ số Giỏ mượn & Tiền phạt (đã bỏ ô Cơ sở chính) */}
+              <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/15 text-center">
+                <div className="bg-white/10 rounded-xl py-2 px-2">
+                  <div className="text-[10px] text-teal-200">Giỏ mượn</div>
+                  <div className="text-xs font-bold text-white mt-0.5">
+                    {cartItems.length} / 20 cuốn
+                  </div>
+                </div>
+                <div className="bg-white/10 rounded-xl py-2 px-2">
+                  <div className="text-[10px] text-teal-200">Tiền phạt</div>
+                  <div
+                    className={`text-xs font-bold mt-0.5 ${
+                      unpaidFinesTotal > 0 ? "text-rose-300" : "text-emerald-300"
+                    }`}
+                  >
+                    {unpaidFinesTotal > 0
+                      ? `${unpaidFinesTotal.toLocaleString("vi-VN")} đ`
+                      : "0 VNĐ"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Huy hiệu Bạn đọc UTH / Cảnh báo quá hạn nổi bật */}
+              <div
+                className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
+                  overdueCount === 0 && unpaidFinesTotal === 0
+                    ? "bg-emerald-400/15 border-emerald-300/30 text-emerald-100"
+                    : "bg-rose-600/90 border-rose-300/70 text-white shadow-sm"
+                }`}
+              >
+                <span className="flex items-center gap-1.5 font-bold min-w-0">
+                  {overdueCount === 0 && unpaidFinesTotal === 0 ? (
+                    <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-100 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {overdueCount === 0 && unpaidFinesTotal === 0
+                      ? "Huy hiệu Bạn đọc gương mẫu UTH"
+                      : "Cần chú ý hạn trả / phí phạt"}
+                  </span>
+                </span>
+                <span
+                  className={`text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                    overdueCount === 0 && unpaidFinesTotal === 0
+                      ? "bg-white/15"
+                      : "bg-white/25 text-white"
+                  }`}
+                >
+                  {overdueCount === 0 && unpaidFinesTotal === 0
+                    ? "Đúng hạn 100%"
+                    : `${overdueCount} quá hạn`}
+                </span>
+              </div>
+            </div>
+
+            {/* Khung Thông tin cá nhân đầy đủ */}
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-2.5">
+              <div className="flex items-center gap-1.5 pb-2 border-b border-slate-100">
+                <UserRound className="w-4 h-4 text-[#00666b]" />
+                <span className="text-xs font-bold text-slate-800">
+                  Thông tin cá nhân
+                </span>
+              </div>
+              <div className="space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Họ và tên</span>
+                  <span className="font-semibold text-slate-800 text-right">
+                    {studentProfile.fullName || "—"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Mã số sinh viên</span>
+                  <span className="font-mono font-semibold text-slate-800 text-right">
+                    {studentQrData?.studentCode ||
+                      studentProfile.studentId ||
+                      studentProfile.username ||
+                      "—"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Email</span>
+                  <span className="font-medium text-slate-800 text-right break-all">
+                    {studentQrData?.email || studentProfile.email || "—"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Chuyên ngành</span>
+                  <span className="font-medium text-slate-800 text-right">
+                    {studentQrData?.major ||
+                      studentProfile.major ||
+                      "Chưa cập nhật"}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-500 shrink-0">Số điện thoại</span>
+                  <span className="font-medium text-slate-800 text-right">
+                    {studentProfile.phone || "Chưa cập nhật"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Sách quan tâm đã lưu (Bookmark từ BookDetailPage) */}
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Bookmark className="w-3.5 h-3.5 text-[#00666b]" />
+                  <span className="text-xs font-bold text-slate-800">
+                    Sách quan tâm đã lưu ({savedBooks.length})
+                  </span>
+                </div>
+                {savedBooks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleShareSavedBooks}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 text-[10px] font-bold cursor-pointer"
+                    aria-label="Chia sẻ danh sách sách quan tâm"
+                  >
+                    <Share2 className="w-3 h-3" />
+                    <span>Chia sẻ</span>
+                  </button>
+                )}
+              </div>
+              {savedBooks.length === 0 ? (
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Chưa có sách nào được lưu. Bấm biểu tượng đánh dấu trong trang
+                  chi tiết sách để lưu lại.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                  {savedBooks.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl p-2 border border-slate-100"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDrawerOpen(false);
+                          handleOpenMobileDetail(item);
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <p className="text-xs font-bold text-slate-800 truncate hover:text-[#00666b]">
+                          {item.title}
+                        </p>
+                        <p className="text-[10px] text-slate-500 truncate">
+                          {item.author}
+                        </p>
+                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleAddToCart(item)}
+                          className="w-7 h-7 rounded-lg bg-teal-50 text-[#00666b] hover:bg-[#00666b] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          title="Thêm vào giỏ mượn"
+                          aria-label={`Thêm ${item.title} vào giỏ mượn`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveBookmark(item.id)}
+                          className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
+                          title="Bỏ lưu"
+                          aria-label={`Bỏ lưu ${item.title}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Tiện ích tài khoản & Quy định */}
+            <div className="space-y-1 bg-white rounded-2xl p-2 border border-slate-200/80 shadow-sm">
               <button
                 type="button"
                 onClick={() => {
                   setIsDrawerOpen(false);
-                  setMobileQrOrder({ mode: "pickup", ...latestPendingOrder });
+                  setIsRulesModalOpen(true);
                 }}
-                className="mt-3 w-full px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-between gap-2 shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+                className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition-colors text-left cursor-pointer"
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <QrCode className="w-4 h-4 shrink-0" />
-                  <span className="truncate">
-                    Mở QR đơn chờ nhận (
-                    {latestPendingOrder.orderCode || latestPendingOrder.code})
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
+                    <HelpCircle className="w-4 h-4" />
                   </span>
-                </span>
-                <ChevronRight className="w-4 h-4 shrink-0" />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">
+                      Nội quy &amp; Hướng dẫn mượn trả
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      Quy định hạn mức sách &amp; đối soát phạt
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
               </button>
-            )}
 
-            {/* Chỉ số theo quy tắc nghiệp vụ BR01 & BR04 */}
-            <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/15 text-center">
-              <div className="bg-white/10 rounded-xl py-1.5 px-1">
-                <div className="text-[10px] text-teal-200">Giỏ mượn</div>
-                <div className="text-xs font-bold text-white mt-0.5">
-                  {cartItems.length} / 20 cuốn
-                </div>
-              </div>
-              <div className="bg-white/10 rounded-xl py-1.5 px-1">
-                <div className="text-[10px] text-teal-200">Tiền phạt</div>
-                <div
-                  className={`text-xs font-bold mt-0.5 ${
-                    unpaidFinesTotal > 0 ? "text-rose-300" : "text-emerald-300"
-                  }`}
-                >
-                  {unpaidFinesTotal > 0
-                    ? `${unpaidFinesTotal.toLocaleString("vi-VN")} đ`
-                    : "0 VNĐ"}
-                </div>
-              </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={emailReminderEnabled}
                 onClick={() => {
-                  const idx = CAMPUS_OPTIONS.findIndex(
-                    (c) => c.id === preferredCampus,
-                  );
-                  const next =
-                    CAMPUS_OPTIONS[(idx + 1) % CAMPUS_OPTIONS.length];
-                  setPreferredCampus(next.id);
+                  const next = !emailReminderEnabled;
+                  setEmailReminderEnabled(next);
                   try {
-                    localStorage.setItem(PREFERRED_CAMPUS_KEY, next.id);
+                    localStorage.setItem(EMAIL_REMINDER_KEY, String(next));
                   } catch {
                     // Bỏ qua lỗi bộ nhớ trình duyệt
                   }
                   showMobileToast(
-                    `Đã đặt cơ sở mặc định: ${next.label} (${next.id})`,
+                    next
+                      ? `Đã bật nhắc hạn trả sách qua email ${studentProfile.email} (trước 2 ngày).`
+                      : "Đã tắt thông báo nhắc hạn qua email.",
                   );
                 }}
-                className="bg-white/10 hover:bg-white/20 rounded-xl py-1.5 px-1 transition-colors cursor-pointer"
-                title="Chạm để đổi cơ sở chính mặc định"
-                aria-label="Đổi cơ sở chính mặc định"
+                className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition-colors text-left cursor-pointer"
               >
-                <div className="text-[10px] text-teal-200">Cơ sở chính</div>
-                <div className="text-xs font-bold text-white mt-0.5">
-                  {CAMPUS_OPTIONS.find((c) => c.id === preferredCampus)
-                    ?.label || "Cơ sở 1"}
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">
+                      Thông báo nhắc hạn qua Email
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {emailReminderEnabled
+                        ? "Đang bật (Nhắc trước hạn 2 ngày)"
+                        : "Đang tắt"}
+                    </div>
+                  </div>
                 </div>
+                <span
+                  className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                    emailReminderEnabled
+                      ? "bg-[#00666b] justify-end"
+                      : "bg-slate-300 justify-start"
+                  }`}
+                >
+                  <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+                </span>
               </button>
             </div>
 
-            {/* Huy hiệu Bạn đọc UTH */}
-            <div
-              className={`mt-2.5 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
-                overdueCount === 0 && unpaidFinesTotal === 0
-                  ? "bg-emerald-400/15 border-emerald-300/30 text-emerald-100"
-                  : "bg-amber-400/15 border-amber-300/30 text-amber-100"
-              }`}
-            >
-              <span className="flex items-center gap-1.5 font-bold min-w-0">
-                <Award className="w-4 h-4 text-amber-300 shrink-0" />
-                <span className="truncate">
-                  {overdueCount === 0 && unpaidFinesTotal === 0
-                    ? "Huy hiệu Bạn đọc gương mẫu UTH"
-                    : "Cần chú ý hạn trả / phí phạt"}
-                </span>
-              </span>
-              <span className="text-[10px] font-mono font-extrabold bg-white/15 px-2 py-0.5 rounded-full shrink-0">
-                {overdueCount === 0 && unpaidFinesTotal === 0
-                  ? "Đúng hạn 100%"
-                  : `${overdueCount} quá hạn`}
-              </span>
-            </div>
-          </div>
-
-          {/* Sách quan tâm đã lưu (Bookmark từ BookDetailPage) */}
-          <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Bookmark className="w-3.5 h-3.5 text-[#00666b]" />
-                <span className="text-xs font-bold text-slate-800">
-                  Sách quan tâm đã lưu ({savedBooks.length})
-                </span>
-              </div>
-              {savedBooks.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleShareSavedBooks}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#00666b] border border-teal-200 text-[10px] font-bold cursor-pointer"
-                  aria-label="Chia sẻ danh sách sách quan tâm"
-                >
-                  <Share2 className="w-3 h-3" />
-                  <span>Chia sẻ</span>
-                </button>
-              )}
-            </div>
-            {savedBooks.length === 0 ? (
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                Chưa có sách nào được lưu. Bấm biểu tượng đánh dấu trong trang
-                chi tiết sách để lưu lại.
-              </p>
-            ) : (
-              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
-                {savedBooks.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-2 bg-white rounded-xl p-2 border border-slate-100 shadow-sm"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDrawerOpen(false);
-                        handleOpenMobileDetail(item);
-                      }}
-                      className="flex-1 min-w-0 text-left cursor-pointer"
-                    >
-                      <p className="text-xs font-bold text-slate-800 truncate hover:text-[#00666b]">
-                        {item.title}
-                      </p>
-                      <p className="text-[10px] text-slate-500 truncate">
-                        {item.author}
-                      </p>
-                    </button>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleAddToCart(item)}
-                        className="w-7 h-7 rounded-lg bg-teal-50 text-[#00666b] hover:bg-[#00666b] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                        title="Thêm vào giỏ mượn"
-                        aria-label={`Thêm ${item.title} vào giỏ mượn`}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveBookmark(item.id)}
-                        className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
-                        title="Bỏ lưu"
-                        aria-label={`Bỏ lưu ${item.title}`}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Tiện ích tài khoản & Quy định */}
-          <div className="space-y-1 bg-slate-50 rounded-2xl p-2 border border-slate-100">
-            <button
-              type="button"
-              onClick={() => {
-                setIsDrawerOpen(false);
-                setIsRulesModalOpen(true);
-              }}
-              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-white active:bg-slate-100 transition-colors text-left cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
-                  <HelpCircle className="w-4 h-4" />
-                </span>
-                <div>
-                  <div className="text-xs font-semibold text-slate-800">
-                    Nội quy &amp; Hướng dẫn mượn trả
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Quy định hạn mức sách &amp; đối soát phạt
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={emailReminderEnabled}
-              onClick={() => {
-                const next = !emailReminderEnabled;
-                setEmailReminderEnabled(next);
-                try {
-                  localStorage.setItem(EMAIL_REMINDER_KEY, String(next));
-                } catch {
-                  // Bỏ qua lỗi bộ nhớ trình duyệt
+            {/* Nút Đổi mật khẩu & Đăng xuất */}
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  navigate("/profile?tab=password", {
+                    state: {
+                      fromAccountDrawer: true,
+                      returnPath: location.pathname,
+                    },
+                  })
                 }
-                showMobileToast(
-                  next
-                    ? `Đã bật nhắc hạn trả sách qua email ${studentProfile.email} (trước 2 ngày).`
-                    : "Đã tắt thông báo nhắc hạn qua email.",
-                );
-              }}
-              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-white active:bg-slate-100 transition-colors text-left cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-                  <Bell className="w-4 h-4" />
-                </span>
-                <div>
-                  <div className="text-xs font-semibold text-slate-800">
-                    Thông báo nhắc hạn qua Email
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    {emailReminderEnabled
-                      ? "Đang bật (Nhắc trước hạn 2 ngày)"
-                      : "Đang tắt"}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                  emailReminderEnabled
-                    ? "bg-[#00666b] justify-end"
-                    : "bg-slate-300 justify-start"
-                }`}
+                className="w-full py-3 px-3 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[#00666b] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
               >
-                <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
-              </span>
-            </button>
-          </div>
+                <KeyRound className="w-4 h-4 text-[#00666b] shrink-0" />
+                <span>Đổi mật khẩu</span>
+              </button>
 
-          {/* Nút Đăng xuất / Đăng nhập */}
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setIsDrawerOpen(false);
-                if (hasValidAuthToken()) {
-                  clearAuthSession();
-                  onLogout?.();
-                }
-                navigate("/login");
-              }}
-              className="w-full py-3 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
-            >
-              <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{hasValidAuthToken() ? "Đăng xuất" : "Đăng nhập"}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  if (hasValidAuthToken()) {
+                    clearAuthSession();
+                    onLogout?.();
+                  }
+                  navigate("/login");
+                }}
+                className="w-full py-3 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
+              >
+                <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{hasValidAuthToken() ? "Đăng xuất" : "Đăng nhập"}</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Ngăn kéo Thông Báo Nhắc Hạn Trả Sách & Đơn Pick & Go */}
       {isNotifOpen && (

@@ -126,9 +126,6 @@ describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
 
     expect(screen.queryByRole('button', { name: /Đăng ký mới/i })).not.toBeInTheDocument();
 
-    const qrToggleBtn = await screen.findByRole('button', { name: /Thẻ QR/i });
-    fireEvent.click(qrToggleBtn);
-
     await waitFor(() => {
       expect(paymentApi.getMyStudentCardQr).toHaveBeenCalled();
       expect(
