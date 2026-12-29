@@ -1222,14 +1222,15 @@ export default function BookListPage({
         </div>
       )}
 
-      {/* 3. KHUNG TRẠNG THÁI BỘ LỌC DUY NHẤT (không trượt ngang) */}
+      {/* 3. KHUNG TRẠNG THÁI BỘ LỌC DUY NHẤT (chỉ hiện khi đang lọc/tìm kiếm/sắp xếp) */}
+      {hasActiveFilters && (
       <section
         aria-label="Trạng thái bộ lọc đang áp dụng"
         className="flex flex-wrap items-center gap-1.5 p-2.5 bg-teal-50/70 rounded-xl border border-teal-200/70 text-xs"
       >
         <span className="font-bold text-[#00666B] text-[10px] uppercase tracking-wider flex items-center gap-1 shrink-0 mr-0.5">
           <Filter className="w-3 h-3" />
-          <span>{hasActiveFilters ? 'Đang lọc:' : 'Bộ lọc:'}</span>
+          <span>Đang lọc:</span>
         </span>
 
         {/* 1. Tình trạng sách */}
@@ -1357,17 +1358,16 @@ export default function BookListPage({
           </span>
         )}
 
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-full transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Xóa tất cả</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleResetFilters}
+          className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-full transition-colors cursor-pointer"
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>Xóa tất cả</span>
+        </button>
       </section>
+      )}
 
       {/* 5. THANH CÔNG CỤ KẾT QUẢ & CHUYỂN ĐỔI CHẾ ĐỘ HIỂN THỊ (Result & View Toolbar) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-b border-slate-200/80 pb-2">

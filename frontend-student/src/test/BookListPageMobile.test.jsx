@@ -144,8 +144,11 @@ describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
     const inCartBtn = await screen.findByRole('button', { name: /Đã trong giỏ/i });
     expect(inCartBtn).toBeDisabled();
 
+    // Khi chưa lọc gì, khung trạng thái bộ lọc màu xanh không hiển thị
+    expect(screen.queryByRole('region', { name: /Trạng thái bộ lọc đang áp dụng/i })).not.toBeInTheDocument();
+
     // 12 UTH categories fallback inside FilterModalMobile
-    fireEvent.click(screen.getByRole('button', { name: /Tất cả chuyên ngành/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Mở bộ lọc nâng cao/i }));
     expect(screen.getByRole('button', { name: /Lý luận chính trị & Pháp luật/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Đóng bộ lọc/i }));
 
