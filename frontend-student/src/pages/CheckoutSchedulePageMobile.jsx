@@ -45,6 +45,7 @@ import {
   getAvailableCampusesForBook,
   evaluateCartForCampus,
 } from "../utils/campusStock";
+import { useRealtimeSync } from "../services/realtimeSync";
 
 /**
  * CheckoutSchedulePage – Trang lên lịch hẹn nhận / trả sách (TV2 · Mobile Web)
@@ -284,14 +285,11 @@ export default function CheckoutSchedulePageMobile({
     }
 
     if (evaluation.unavailableBooks.length > 0 && notifyUser) {
-      const names = evaluation.unavailableBooks
-        .map((b) => `"${b.title}"`)
-        .join(", ");
       setCampusNotice({
         campusCode: campusId,
         campusName: campusInfo.name,
         unavailableBooks: evaluation.unavailableBooks,
-        message: `${campusInfo.name} hiện không có tồn kho cho ${evaluation.unavailableBooks.length} cuốn: ${names}. Hệ thống đã tự động bỏ tích các cuốn không phù hợp.`,
+        message: `${campusInfo.name} hiện không có tồn kho cho ${evaluation.unavailableBooks.length} cuốn:`,
       });
       if (onShowToast) {
         onShowToast(
@@ -303,6 +301,29 @@ export default function CheckoutSchedulePageMobile({
     }
     return evaluation;
   };
+
+  const refreshLiveStock = (notifyUser = true) => {
+    if (isReturn || !cartItems || cartItems.length === 0) return;
+    const ids = cartItems
+      .map((b) => Number(b.id ?? b.bookId))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (ids.length === 0) return;
+    bookApi
+      .getCampusAvailability(ids)
+      .then((map) => {
+        if (!map || Object.keys(map).length === 0) return;
+        setLiveStockMap(map);
+        applyPickupCampusValidation(selectedCampus, map, notifyUser);
+      })
+      .catch(() => {});
+  };
+
+  useRealtimeSync(
+    () => {
+      refreshLiveStock(true);
+    },
+    { intervalMs: 10000, enabled: !isReturn && cartItems.length > 0 }
+  );
 
   useEffect(() => {
     if (isReturn || !cartItems || cartItems.length === 0) return undefined;
@@ -807,6 +828,12 @@ export default function CheckoutSchedulePageMobile({
         "Không thể tạo đơn mượn hoặc phiếu hẹn trả. Vui lòng thử lại.";
       setErrorMessage(message);
       setIsSubmitting(false);
+      if (!isReturn) {
+        refreshLiveStock(true);
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("uth-orders-changed"));
+      }
       if (onShowToast) onShowToast(message);
       return;
     }
@@ -1233,27 +1260,54 @@ export default function CheckoutSchedulePageMobile({
               {!isReturn && campusNotice && (
                 <div
                   role="alert"
-                  className="m-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 flex items-start justify-between gap-2"
+                  className="m-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2 shadow-2xs"
                 >
-                  <div className="flex items-start gap-1.5">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="block text-amber-900">
-                        Đã tự động bỏ tích sách hết tại{" "}
-                        {campusNotice.campusName}
-                      </strong>
-                      <p className="text-amber-800 leading-snug mt-0.5">
-                        {campusNotice.message}
-                      </p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="font-bold text-amber-900 leading-snug">
+                          {campusNotice.message}
+                        </p>
+                        {Array.isArray(campusNotice.unavailableBooks) && (
+                          <ul className="space-y-0.5 pt-0.5 text-[11px]">
+                            {campusNotice.unavailableBooks.map((ub, idx) => (
+                              <li key={ub.id || idx} className="text-amber-900">
+                                • <strong>{ub.title}</strong>:{" "}
+                                {ub._alternativeCampuses?.length > 0
+                                  ? `Còn tại ${ub._alternativeCampuses.map((a) => `${a.name} (${a.qty})`).join(", ")}`
+                                  : "Hết hàng trên cả 3 cơ sở"}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setCampusNotice(null)}
+                      className="p-1 text-amber-600 hover:text-amber-900 cursor-pointer shrink-0"
+                      aria-label="Đóng thông báo"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setCampusNotice(null)}
-                    className="text-amber-600 hover:text-amber-900 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                  {bestCampus &&
+                    bestCampus.id !== selectedCampus &&
+                    bestCampus.count > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSelectCampus(bestCampus.id, {
+                            recheckAllAvailable: true,
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] cursor-pointer transition-colors"
+                      >
+                        Chuyển sang {getCampusInfo(bestCampus.id).name} (Đủ {bestCampus.count}/
+                        {cartItems.length} cuốn)
+                      </button>
+                    )}
                 </div>
               )}
 

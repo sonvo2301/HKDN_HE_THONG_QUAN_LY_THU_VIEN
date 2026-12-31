@@ -9,6 +9,13 @@ class SocketClient {
     this.subscribers = new Map()
     this.connected = true
     this.client = null
+    this.ws = null
+    this.wsConnected = false
+    this.wsConnecting = false
+    this.wsReconnectTimer = null
+    this.wsHeartbeatTimer = null
+    this.wsRetryDelayMs = 2000
+    this.wsRxBuffer = ''
 
     // Kenh truyen tin da tab trong trinh duyet
     this.channel = null
@@ -40,12 +47,156 @@ class SocketClient {
         }
       })
     }
+
+    this.connectBackendStomp()
+  }
+
+  resolveBackendWsUrl() {
+    if (typeof window === 'undefined') return null
+    const rawBase = String(
+      import.meta.env?.VITE_API_URL ||
+      import.meta.env?.VITE_API_BASE_URL ||
+      '/api'
+    ).trim()
+
+    if (/^https?:\/\//i.test(rawBase)) {
+      const wsBase = rawBase.replace(/^http/i, 'ws').replace(/\/api\/?$/i, '')
+      return `${wsBase}/ws-raw`
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${protocol}//${window.location.host}/ws-raw`
+  }
+
+  connectBackendStomp() {
+    if (
+      import.meta.env?.VITEST ||
+      typeof window === 'undefined' ||
+      typeof WebSocket === 'undefined'
+    ) {
+      return
+    }
+    if (this.wsConnected || this.wsConnecting) return
+
+    const url = this.resolveBackendWsUrl()
+    if (!url) return
+
+    this.wsConnecting = true
+    try {
+      const ws = new WebSocket(url)
+      this.ws = ws
+
+      ws.onopen = () => {
+        if (this.ws !== ws) return
+        this.wsRxBuffer = ''
+        ws.send('CONNECT\naccept-version:1.2,1.1,1.0\nheart-beat:15000,15000\n\n\0')
+      }
+
+      ws.onmessage = (event) => {
+        if (typeof event?.data !== 'string') return
+        this.handleStompChunk(event.data)
+      }
+
+      ws.onerror = () => {
+        // Tu reconnect trong onclose
+      }
+
+      ws.onclose = () => {
+        if (this.ws === ws) {
+          this.ws = null
+        }
+        this.wsConnected = false
+        this.wsConnecting = false
+        this.clearWsHeartbeat()
+        this.scheduleWsReconnect()
+      }
+    } catch {
+      this.wsConnected = false
+      this.wsConnecting = false
+      this.scheduleWsReconnect()
+    }
+  }
+
+  handleStompChunk(chunk) {
+    if (chunk === '\n' || chunk === '\r\n') return
+    this.wsRxBuffer += chunk
+
+    let nullIdx = this.wsRxBuffer.indexOf('\0')
+    while (nullIdx !== -1) {
+      const rawFrame = this.wsRxBuffer.slice(0, nullIdx).replace(/^\r?\n+/, '')
+      this.wsRxBuffer = this.wsRxBuffer.slice(nullIdx + 1)
+      if (rawFrame) {
+        this.processStompFrame(rawFrame)
+      }
+      nullIdx = this.wsRxBuffer.indexOf('\0')
+    }
+  }
+
+  processStompFrame(frame) {
+    const splitIdx = frame.indexOf('\n\n')
+    const headerPart = splitIdx >= 0 ? frame.slice(0, splitIdx) : frame
+    const bodyPart = splitIdx >= 0 ? frame.slice(splitIdx + 2) : ''
+    const command = headerPart.split(/\r?\n/)[0]?.trim()
+
+    if (command === 'CONNECTED') {
+      this.wsConnected = true
+      this.wsConnecting = false
+      this.wsRetryDelayMs = 2000
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send('SUBSCRIBE\nid:admin-orders\ndestination:/topic/orders\n\n\0')
+      }
+      this.startWsHeartbeat()
+      return
+    }
+
+    if (command === 'MESSAGE' && bodyPart) {
+      let payload = null
+      try {
+        payload = JSON.parse(bodyPart)
+      } catch {
+        payload = { raw: bodyPart }
+      }
+      this.publishLocal('/topic/orders', payload)
+    }
+  }
+
+  startWsHeartbeat() {
+    this.clearWsHeartbeat()
+    this.wsHeartbeatTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        try {
+          this.ws.send('\n')
+        } catch {
+          // Bo qua loi ping
+        }
+      }
+    }, 20000)
+  }
+
+  clearWsHeartbeat() {
+    if (this.wsHeartbeatTimer) {
+      clearInterval(this.wsHeartbeatTimer)
+      this.wsHeartbeatTimer = null
+    }
+  }
+
+  scheduleWsReconnect() {
+    if (import.meta.env?.VITEST || this.wsReconnectTimer) return
+    const delay = this.wsRetryDelayMs
+    this.wsRetryDelayMs = Math.min(15000, Math.round(this.wsRetryDelayMs * 1.6))
+    this.wsReconnectTimer = setTimeout(() => {
+      this.wsReconnectTimer = null
+      this.connectBackendStomp()
+    }, delay)
   }
 
   /*
     Dang ky lang nghe su kien tren mot kenh (topic).
   */
   subscribe(topic, callback) {
+    if (!import.meta.env?.VITEST && !this.wsConnected && !this.wsConnecting) {
+      this.connectBackendStomp()
+    }
     if (!this.subscribers.has(topic)) {
       this.subscribers.set(topic, new Set())
     }

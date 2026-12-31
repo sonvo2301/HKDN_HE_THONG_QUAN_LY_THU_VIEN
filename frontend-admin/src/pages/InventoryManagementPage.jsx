@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import {
   AlertTriangle,
   BookOpen,
@@ -23,6 +23,7 @@ import adminApi, { resolveShelfByCategory } from '../services/adminApi'
 import BookCopiesModal from '../components/BookCopiesModal'
 import { TopbarActions } from '../components/TopbarContext'
 import { getLockedLibrarianCampus, isAdminUser } from '../utils/qrScanParser'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 
 /* Loai bo ky tu am, chu cai, dau thap phan — chi giu so nguyen khong am */
 function sanitizeNonNegativeIntInput(raw) {
@@ -131,11 +132,23 @@ export default function InventoryManagementPage() {
     }, 3500)
   }
 
+  const searchKeywordRef = useRef(searchKeyword)
+  searchKeywordRef.current = searchKeyword
+  const selectedCategoryRef = useRef(selectedCategory)
+  selectedCategoryRef.current = selectedCategory
+  const selectedStatusRef = useRef(selectedStatus)
+  selectedStatusRef.current = selectedStatus
+
   useEffect(() => {
     loadCategories()
     loadShelves()
     fetchBooks()
   }, [])
+
+  useAutoRefresh(() => fetchBooks({ silent: true }), {
+    topics: ['/topic/orders'],
+    intervalMs: 12000
+  })
 
   /* Tai danh sach the loai sach */
   async function loadCategories() {
@@ -158,19 +171,19 @@ export default function InventoryManagementPage() {
   }
 
   /* Tai danh sach sach tu API */
-  async function fetchBooks() {
-    setLoading(true)
+  async function fetchBooks({ silent = false } = {}) {
+    if (!silent) setLoading(true)
     try {
       const data = await adminApi.getInventory({
-        search: searchKeyword,
-        category: selectedCategory,
-        status: selectedStatus
+        search: searchKeywordRef.current,
+        category: selectedCategoryRef.current,
+        status: selectedStatusRef.current
       })
       setBooks(data)
     } catch (err) {
       console.error('Lỗi khi lấy danh sách sách:', err)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 

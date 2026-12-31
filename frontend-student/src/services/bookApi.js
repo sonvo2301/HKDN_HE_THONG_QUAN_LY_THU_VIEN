@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 import mockPCBooks from '../mockPCBooks.json';
 import { matchBookSmart } from './aiSearchService';
+import { getBookCoverColor } from '../utils/bookCoverTheme';
 
 export const DEFAULT_UTH_CATEGORIES = [
   'Công nghệ thông tin',
@@ -100,7 +101,15 @@ export const normalizeBook = (book) => {
     coverImage:
       book.coverImage ||
       'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=400',
-    coverTheme: book.coverTheme,
+    coverTheme: {
+      ...(book.coverTheme && typeof book.coverTheme === 'object' ? book.coverTheme : {}),
+      bg: getBookCoverColor({
+        category: book.category,
+        shelfLocation: shelfLoc,
+        location: book.location || shelfLoc,
+        documentCode: book.documentCode || book.code,
+      }),
+    },
     publishYear: book.publishYear || 2024,
     publisher: book.publisher || 'NXB Đại học Giao thông Vận tải',
     shelfLocation: shelfLoc,

@@ -1,4 +1,5 @@
 import { normalizeCampusCode, getCampusInfo } from './campusStock';
+import { getBookCoverColor } from './bookCoverTheme';
 
 /**
  * Tiện ích quản lý phiên sinh viên, giỏ mượn đồng bộ giữa Mobile (TV2) & Desktop (TV3),
@@ -20,8 +21,6 @@ export const DEFAULT_STUDENT_PROFILE = {
   cardStatus: 'Chưa đăng nhập',
   role: 'STUDENT',
 };
-
-const COVER_PALETTE = ['#0f4c81', '#065f46', '#991b1b', '#0e7490', '#4c1d95', '#0f766e'];
 
 /**
  * Lấy chữ cái viết tắt từ họ tên sinh viên (vd: "Nguyễn Văn A" -> "VA")
@@ -474,7 +473,11 @@ export function mapLoanFromApi(raw) {
     campus: campusInfo.fullName,
     shelfLocation: normalizedShelf,
     callNumber: raw.callNumber || code,
-    coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
+    coverBg: getBookCoverColor({
+      category: resolvedCategory,
+      shelfLocation: normalizedShelf,
+      code,
+    }),
     copyCode: raw.copyCode || null,
     copyBarcode: raw.copyCode || raw.copyBarcode || `UTH-BC-${id}`,
     librarian: raw.librarian || 'Thủ thư trực quầy UTH',

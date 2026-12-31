@@ -26,6 +26,7 @@ import {
 import { getCampusInfo, normalizeCampusCode } from '../utils/campusStock';
 import DataLoadError from '../components/common/DataLoadError';
 import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
+import { useRealtimeSync } from '../services/realtimeSync';
 
 function resolveReceiptFileBaseName(receipt) {
   const rawReceiptCode = String(receipt?.receiptCode || '').trim();
@@ -377,6 +378,24 @@ export default function LoanHistoryPage({
       window.removeEventListener('uth-orders-changed', loadHistory);
     };
   }, []);
+
+  useRealtimeSync(
+    () => {
+      fetchHistorySnapshot()
+        .then(([data, finesData]) => {
+          setDataLoadError(false);
+          setHistory(mapReturnedHistoryItemsFromOrders(data, finesData));
+          if (Array.isArray(finesData)) {
+            const totalUnpaid = finesData
+              .filter((f) => f?.status === 'UNPAID')
+              .reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0), 0);
+            setUnpaidFineTotal(totalUnpaid);
+          }
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 15000 }
+  );
 
   const handleRefreshHistory = () => {
     setIsLoading(true);

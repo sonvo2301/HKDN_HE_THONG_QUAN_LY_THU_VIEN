@@ -11,10 +11,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +44,21 @@ public class DashboardService {
     private final FineRepository fineRepository;
     private final PasswordEncoder passwordEncoder;
     private final BookCopyService bookCopyService;
+
+    @Autowired(required = false)
+    private SimpMessagingTemplate messagingTemplate;
+
+    private void broadcastLibraryEvent(String event, Map<String, Object> extra) {
+        if (messagingTemplate == null) return;
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("event", event);
+            if (extra != null) payload.putAll(extra);
+            messagingTemplate.convertAndSend("/topic/orders", payload);
+        } catch (Exception ignored) {
+            // Khong lam gian doan giao dich DB neu broadcast WebSocket gap su co tam thoi
+        }
+    }
 
     // ==================== 1. DASHBOARD OVERVIEW & ANALYTICS ====================
 
@@ -266,6 +283,7 @@ public class DashboardService {
         BookService.syncCampusQuantities(book, available);
         Book saved = bookRepository.save(book);
         bookCopyService.ensureCopiesForNewBook(saved);
+        broadcastLibraryEvent("INVENTORY_UPDATED", Map.of("bookId", saved.getId(), "action", "CREATE"));
         return toInventoryDto(saved);
     }
 
@@ -415,6 +433,7 @@ public class DashboardService {
         if (deltaCs1 != 0 || deltaCs2 != 0 || deltaCs3 != 0) {
             bookCopyService.syncCopiesForBookUpdate(saved, deltaCs1, deltaCs2, deltaCs3);
         }
+        broadcastLibraryEvent("INVENTORY_UPDATED", Map.of("bookId", saved.getId(), "action", "UPDATE"));
         return toInventoryDto(saved);
     }
 
@@ -433,6 +452,7 @@ public class DashboardService {
         Book book = bookRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Sách", "id", id));
         bookRepository.delete(book);
+        broadcastLibraryEvent("INVENTORY_UPDATED", Map.of("bookId", id, "action", "DELETE"));
     }
 
     // ==================== 3. QUẢN LÝ NGƯỜI DÙNG (LIBRARIAN & ADMIN) ====================
@@ -462,7 +482,9 @@ public class DashboardService {
         }
 
         targetUser.setStatus(status);
-        return userRepository.save(targetUser);
+        User saved = userRepository.save(targetUser);
+        broadcastLibraryEvent("USERS_UPDATED", Map.of("userId", saved.getId(), "action", "STATUS"));
+        return saved;
     }
 
     // ==================== 4. QUẢN LÝ THỦ THƯ & PHÂN QUYỀN (CHỈ DÀNH CHO ADMIN) ====================
@@ -511,7 +533,9 @@ public class DashboardService {
                 .status(UserStatus.ACTIVE)
                 .build();
 
-        return userRepository.save(librarian);
+        User saved = userRepository.save(librarian);
+        broadcastLibraryEvent("USERS_UPDATED", Map.of("userId", saved.getId(), "action", "CREATE_LIBRARIAN"));
+        return saved;
     }
 
     /**
@@ -563,7 +587,9 @@ public class DashboardService {
             librarian.setPassword(passwordEncoder.encode(request.getPassword()));
         }
 
-        return userRepository.save(librarian);
+        User saved = userRepository.save(librarian);
+        broadcastLibraryEvent("USERS_UPDATED", Map.of("userId", saved.getId(), "action", "UPDATE_LIBRARIAN"));
+        return saved;
     }
 
     /**
@@ -583,6 +609,7 @@ public class DashboardService {
         }
 
         userRepository.delete(target);
+        broadcastLibraryEvent("USERS_UPDATED", Map.of("userId", id, "action", "DELETE"));
     }
 
     /**
@@ -602,7 +629,9 @@ public class DashboardService {
         }
 
         target.setRole(newRole);
-        return userRepository.save(target);
+        User saved = userRepository.save(target);
+        broadcastLibraryEvent("USERS_UPDATED", Map.of("userId", saved.getId(), "action", "ROLE"));
+        return saved;
     }
 
     /**
