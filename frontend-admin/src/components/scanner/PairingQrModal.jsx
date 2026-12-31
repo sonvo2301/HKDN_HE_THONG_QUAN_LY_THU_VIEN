@@ -15,6 +15,7 @@ import {
   X
 } from 'lucide-react'
 import scanApi from '../../services/scanApi'
+import axiosClient from '../../services/axiosClient'
 import socketClient from '../../services/socketClient'
 import { clearStoredScannerSession, saveStoredScannerSession } from '../../utils/qrScanParser'
 
@@ -39,6 +40,8 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
   const [pairedDevice, setPairedDevice] = useState(null)
   const [copied, setCopied] = useState(false)
   const [qrImgFailed, setQrImgFailed] = useState(false)
+  const [qrBlobUrl, setQrBlobUrl] = useState('')
+  const [qrLoading, setQrLoading] = useState(false)
   const [timeLeft, setTimeLeft] = useState(900) /* 15 phut = 900s */
   const [customPublicOrigin, setCustomPublicOrigin] = useState(() => {
     if (typeof window === 'undefined' || !window.localStorage) return ''
@@ -240,13 +243,57 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
   const remoteUrl = session?.sessionToken
     ? `${effectiveOrigin}/scanner-remote?session=${session.sessionToken}`
     : ''
-  const apiBase =
-    import.meta.env.VITE_API_URL ||
-    import.meta.env.VITE_API_BASE_URL ||
-    (import.meta.env?.VITEST ? 'http://localhost:8080/api' : '/api')
-  const pairingQrImageUrl = remoteUrl
-    ? `${apiBase}/qr/image?content=${encodeURIComponent(remoteUrl)}`
-    : ''
+
+  /* Tai anh QR qua axiosClient de dinh kem header ngrok-skip-browser-warning va JWT */
+  useEffect(() => {
+    if (!isOpen || !remoteUrl) {
+      setQrBlobUrl('')
+      setQrLoading(false)
+      return undefined
+    }
+
+    let cancelled = false
+    let objectUrl = ''
+    setQrLoading(true)
+    setQrImgFailed(false)
+
+    axiosClient
+      .get('/qr/image', {
+        params: { content: remoteUrl },
+        responseType: 'blob'
+      })
+      .then((blob) => {
+        if (cancelled) return
+        if (
+          blob instanceof Blob &&
+          blob.size > 0 &&
+          (!blob.type || blob.type.startsWith('image/'))
+        ) {
+          objectUrl = URL.createObjectURL(blob)
+          setQrBlobUrl(objectUrl)
+          setQrImgFailed(false)
+        } else {
+          setQrBlobUrl('')
+          setQrImgFailed(true)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setQrBlobUrl('')
+          setQrImgFailed(true)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setQrLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+      }
+    }
+  }, [isOpen, remoteUrl])
 
   /* Dinh dang phut giay dem nguoc */
   const minutes = Math.floor(timeLeft / 60)
@@ -399,9 +446,26 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
                   boxShadow: '0 4px 12px rgba(37, 99, 235, 0.08)'
                 }}
               >
-                {pairingQrImageUrl && !qrImgFailed ? (
+                {qrLoading ? (
+                  <div
+                    style={{
+                      width: '180px',
+                      height: '180px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '10px',
+                      color: '#64748b',
+                      fontSize: '12px'
+                    }}
+                  >
+                    <RefreshCw size={24} className="spin-icon" color="#2563eb" />
+                    <span>Đang tạo mã QR...</span>
+                  </div>
+                ) : qrBlobUrl && !qrImgFailed ? (
                   <img
-                    src={pairingQrImageUrl}
+                    src={qrBlobUrl}
                     alt="Mã QR ghép đôi điện thoại"
                     width="180"
                     height="180"
@@ -409,41 +473,46 @@ export default function PairingQrModal({ isOpen, onClose, onDevicePaired }) {
                     onError={() => setQrImgFailed(true)}
                   />
                 ) : (
-                  <svg
-                    width="180"
-                    height="180"
-                    viewBox="0 0 200 200"
-                    style={{ display: 'block', margin: '0 auto' }}
-                  >
-                    <rect width="200" height="200" fill="#ffffff" rx="10" />
-                    {/* Dinh vi goc tren trai */}
-                    <rect x="20" y="20" width="50" height="50" rx="6" fill="#1e40af" />
-                    <rect x="28" y="28" width="34" height="34" rx="3" fill="#ffffff" />
-                    <rect x="36" y="36" width="18" height="18" rx="2" fill="#1e40af" />
-                    {/* Dinh vi goc tren phai */}
-                    <rect x="130" y="20" width="50" height="50" rx="6" fill="#1e40af" />
-                    <rect x="138" y="28" width="34" height="34" rx="3" fill="#ffffff" />
-                    <rect x="146" y="36" width="18" height="18" rx="2" fill="#1e40af" />
-                    {/* Dinh vi goc duoi trai */}
-                    <rect x="20" y="130" width="50" height="50" rx="6" fill="#1e40af" />
-                    <rect x="28" y="138" width="34" height="34" rx="3" fill="#ffffff" />
-                    <rect x="36" y="146" width="18" height="18" rx="2" fill="#1e40af" />
-                    {/* Hoa van du lieu trung tam */}
-                    <rect x="85" y="20" width="12" height="12" fill="#2563eb" />
-                    <rect x="105" y="35" width="12" height="12" fill="#3b82f6" />
-                    <rect x="85" y="55" width="12" height="12" fill="#1d4ed8" />
-                    <rect x="80" y="80" width="40" height="40" rx="6" fill="#eff6ff" />
-                    <circle cx="100" cy="100" r="14" fill="#2563eb" />
-                    <path d="M95 100 L105 100 M100 95 L100 105" stroke="#ffffff" strokeWidth="3" />
-                    <rect x="20" y="85" width="12" height="12" fill="#2563eb" />
-                    <rect x="40" y="100" width="12" height="12" fill="#3b82f6" />
-                    <rect x="140" y="85" width="12" height="12" fill="#2563eb" />
-                    <rect x="160" y="100" width="12" height="12" fill="#1d4ed8" />
-                    <rect x="85" y="135" width="12" height="12" fill="#2563eb" />
-                    <rect x="105" y="150" width="12" height="12" fill="#3b82f6" />
-                    <rect x="135" y="135" width="12" height="12" fill="#1d4ed8" />
-                    <rect x="155" y="155" width="12" height="12" fill="#2563eb" />
-                  </svg>
+                  <div>
+                    <svg
+                      width="180"
+                      height="180"
+                      viewBox="0 0 200 200"
+                      style={{ display: 'block', margin: '0 auto' }}
+                    >
+                      <rect width="200" height="200" fill="#ffffff" rx="10" />
+                      {/* Dinh vi goc tren trai */}
+                      <rect x="20" y="20" width="50" height="50" rx="6" fill="#1e40af" />
+                      <rect x="28" y="28" width="34" height="34" rx="3" fill="#ffffff" />
+                      <rect x="36" y="36" width="18" height="18" rx="2" fill="#1e40af" />
+                      {/* Dinh vi goc tren phai */}
+                      <rect x="130" y="20" width="50" height="50" rx="6" fill="#1e40af" />
+                      <rect x="138" y="28" width="34" height="34" rx="3" fill="#ffffff" />
+                      <rect x="146" y="36" width="18" height="18" rx="2" fill="#1e40af" />
+                      {/* Dinh vi goc duoi trai */}
+                      <rect x="20" y="130" width="50" height="50" rx="6" fill="#1e40af" />
+                      <rect x="28" y="138" width="34" height="34" rx="3" fill="#ffffff" />
+                      <rect x="36" y="146" width="18" height="18" rx="2" fill="#1e40af" />
+                      {/* Hoa van du lieu trung tam */}
+                      <rect x="85" y="20" width="12" height="12" fill="#2563eb" />
+                      <rect x="105" y="35" width="12" height="12" fill="#3b82f6" />
+                      <rect x="85" y="55" width="12" height="12" fill="#1d4ed8" />
+                      <rect x="80" y="80" width="40" height="40" rx="6" fill="#eff6ff" />
+                      <circle cx="100" cy="100" r="14" fill="#2563eb" />
+                      <path d="M95 100 L105 100 M100 95 L100 105" stroke="#ffffff" strokeWidth="3" />
+                      <rect x="20" y="85" width="12" height="12" fill="#2563eb" />
+                      <rect x="40" y="100" width="12" height="12" fill="#3b82f6" />
+                      <rect x="140" y="85" width="12" height="12" fill="#2563eb" />
+                      <rect x="160" y="100" width="12" height="12" fill="#1d4ed8" />
+                      <rect x="85" y="135" width="12" height="12" fill="#2563eb" />
+                      <rect x="105" y="150" width="12" height="12" fill="#3b82f6" />
+                      <rect x="135" y="135" width="12" height="12" fill="#1d4ed8" />
+                      <rect x="155" y="155" width="12" height="12" fill="#2563eb" />
+                    </svg>
+                    <p style={{ margin: '8px 0 0', fontSize: '11px', color: '#dc2626', fontWeight: 600 }}>
+                      Không tải được ảnh QR từ máy chủ. Vui lòng nhập mã phiên thủ công hoặc bấm &ldquo;Tạo mã mới&rdquo;.
+                    </p>
+                  </div>
                 )}
               </div>
 
