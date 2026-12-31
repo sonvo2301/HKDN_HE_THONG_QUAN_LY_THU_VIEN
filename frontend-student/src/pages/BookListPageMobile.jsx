@@ -35,6 +35,8 @@ import {
   getCampusInfo,
 } from '../utils/campusStock';
 import mockPCBooks from '../mockPCBooks.json';
+import { STORAGE_KEYS } from '../constants/libraryConfig';
+import { readStorageItem, writeStorageItem, removeStorageItem } from '../utils/storage';
 
 /**
  * MobileBookCard - Thẻ sách chuyên biệt cho TV2 Mobile & Tablet (Tailwind v3.4)
@@ -460,12 +462,12 @@ function matchSearchSmart(book, query) {
  * 8. Trạng thái rỗng (Empty state) thân thiện khi không tìm thấy kết quả.
  * 9. Tích hợp Bottom Sheet FilterModalMobile hoàn chỉnh.
  */
-const RECENT_SEARCHES_KEY = 'uth_mobile_recent_searches';
+const RECENT_SEARCHES_KEY = STORAGE_KEYS.RECENT_SEARCHES;
 const PAGE_SIZE = 12;
 
 function readRecentSearches() {
   try {
-    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const raw = readStorageItem(RECENT_SEARCHES_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
   } catch {
@@ -663,7 +665,7 @@ export default function BookListPage({
       setRecentSearches((prev) => {
         const next = [q, ...prev.filter((item) => item.toLowerCase() !== q.toLowerCase())].slice(0, 5);
         try {
-          localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+          writeStorageItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
         } catch {
           // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
         }
@@ -677,7 +679,7 @@ export default function BookListPage({
     setRecentSearches((prev) => {
       const next = prev.filter((item) => item !== kw);
       try {
-        localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+        writeStorageItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
       } catch {
         // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
       }
@@ -688,7 +690,7 @@ export default function BookListPage({
   const handleClearAllRecentSearches = () => {
     setRecentSearches([]);
     try {
-      localStorage.removeItem(RECENT_SEARCHES_KEY);
+      removeStorageItem(RECENT_SEARCHES_KEY);
     } catch {
       // Bỏ qua nếu bộ nhớ trình duyệt bị khóa
     }

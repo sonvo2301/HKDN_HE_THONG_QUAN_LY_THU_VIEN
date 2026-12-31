@@ -31,10 +31,13 @@ import {
   getLocalIsoDate,
 } from "../../utils/campusStock";
 import useMediaQuery from "../../hooks/useMediaQuery";
+import { BREAKPOINTS } from "../../constants/libraryConfig";
 import ReturnScheduleModal from "./ReturnScheduleModal";
 import DataLoadError from "../common/DataLoadError";
 import OverdueFineQrModal from "../common/OverdueFineQrModal";
 import RenewBooksModal from "../common/RenewBooksModal";
+import { emitAppEvent, APP_EVENTS } from '../../utils/appEvents';
+import { logWarn } from '../../utils/logger';
 
 function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
   if (!graceUntil) return "";
@@ -59,7 +62,7 @@ function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
  * - BR06: Lịch hẹn trả phải <= hạn trả lớn nhất của các tài liệu được chọn.
  */
 export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
-  const isDesktopTable = useMediaQuery("(min-width: 1024px)");
+  const isDesktopTable = useMediaQuery(BREAKPOINTS.TABLET_QUERY);
   // Khởi tạo rỗng để luôn đồng bộ trực tiếp từ CSDL, tránh nháy dữ liệu mẫu
   const [loans, setLoans] = useState([]);
 
@@ -375,10 +378,10 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
     };
 
     loadData();
-    window.addEventListener("uth-orders-changed", loadData);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, loadData);
     return () => {
       cancelled = true;
-      window.removeEventListener("uth-orders-changed", loadData);
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, loadData);
     };
   }, []);
 
@@ -439,7 +442,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       newlyExpired.forEach((l) => {
         expiredGraceReloadedRef.current.add(`${l.id}-${l.overdueGraceUntilTs}`);
       });
-      window.dispatchEvent(new Event("uth-orders-changed"));
+      emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
     }
   }, [loans, nowTick]);
 
@@ -765,7 +768,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         if (onShowToast) onShowToast(err.message);
         return;
       }
-      console.warn("[handleRenew] Backend renew fallback:", err);
+      logWarn("[handleRenew] Backend renew fallback:", err);
     }
 
     setLoans((prev) =>
@@ -817,7 +820,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         return item;
       }),
     );
-    window.dispatchEvent(new Event("uth-orders-changed"));
+    emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
   };
 
   // Gia hạn hàng loạt cho tất cả các sách đang được chọn và đủ điều kiện
@@ -923,7 +926,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       );
     }
     setSelectedBookIds([]);
-    window.dispatchEvent(new Event("uth-orders-changed"));
+    emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
   };
 
   // Mở đúng mã QR cho 1 đơn mượn cụ thể (truyền danh sách sách của chính đơn đó)
@@ -1286,7 +1289,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         if (onShowToast) onShowToast(err.message);
         return;
       }
-      console.warn("[handleConfirmScheduleReturn] API fallback:", err);
+      logWarn("[handleConfirmScheduleReturn] API fallback:", err);
     }
 
     setIsScheduleModalOpen(false);
@@ -3081,7 +3084,6 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         renewableLoans={returnableLoans}
         hasBlockingOverdue={stats.hasBlockingOverdue}
         onClose={() => setIsRenewModalOpen(false)}
-        onOpenReturnSchedule={handleOpenScheduleModal}
         onOpenOverdueFineQr={() =>
           openOverdueFineQrModal(
             stats.overdueLoans.map((l) => l.borrowDetailId || l.id),

@@ -9,52 +9,28 @@ import {
   ThumbsUp,
   ThumbsDown,
 } from 'lucide-react';
-import {
-  sendMessageToAI,
-  submitChatFeedback,
-} from '../../services/aiChatService';
 import { QUICK_SUGGESTIONS, BOT_NAME } from '../../data/chatbotKnowledge';
+import { useLibraryChat } from '../../hooks/useLibraryChat';
+import {
+  CHAT_SOURCE_LABELS as SOURCE_LABELS,
+  formatChatBookShelf as formatBookShelf,
+  getChatNavigationShortcuts as getNavigationShortcuts,
+} from '../../utils/chatbotHelpers';
 
 const BUTTON_SIZE = 58; // Đường kính nút tròn (px)
 const PADDING = 20; // Khoảng cách an toàn so với mép màn hình
-const SOURCE_LABELS = {
-  ai: 'Trợ lý AI',
-  instant: 'Hướng dẫn nhanh',
-  personal: 'Tài khoản của bạn',
-  fallback: 'Trả lời ngoại tuyến',
-  guardrail: 'Phạm vi hỗ trợ',
-};
-
-const createLocalRequestId = () =>
-  globalThis.crypto?.randomUUID?.() ||
-  `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-const createWelcomeMessage = () => ({
-  id: 'welcome',
-  role: 'model',
-  text: `Chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nHỏi mình nhanh về tìm sách, giờ mở cửa, mượn trả, gia hạn hoặc tiền phạt nhé.`,
-  timestamp: new Date(),
-});
-
-function formatBookShelf(book) {
-  const shelf = book?.shelfLocation || book?.location || 'A1';
-  return String(shelf).toLowerCase().includes('kệ') ? shelf : `Kệ ${shelf}`;
-}
-
-function getNavigationShortcuts(text = '') {
-  const shortcuts = [];
-  if (text.includes('/books')) shortcuts.push({ tab: 'catalog', label: 'Kho sách & Giáo trình' });
-  if (text.includes('/loans')) shortcuts.push({ tab: 'loans', label: 'Sách đang mượn' });
-  if (text.includes('/history')) shortcuts.push({ tab: 'history', label: 'Lịch sử mượn trả' });
-  if (text.includes('/checkout')) shortcuts.push({ tab: 'checkout', label: 'Đặt lịch Pick & Go' });
-  return shortcuts.slice(0, 2);
-}
 
 export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [inputMessage, setInputMessage] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [messages, setMessages] = useState(() => [createWelcomeMessage()]);
+  const {
+    messages,
+    inputMessage,
+    setInputMessage,
+    isLoading,
+    handleSendMessage,
+    handleResetChat,
+    handleMessageFeedback,
+  } = useLibraryChat();
 
   // Vị trí kéo thả (tọa độ left, top tuyệt đối trên viewport)
   const [position, setPosition] = useState(() => {
@@ -205,106 +181,7 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
     }
   };
 
-  // ==================== XỬ LÝ CHAT ====================
-  const handleSendMessage = async (textToSend) => {
-    const text = (textToSend || inputMessage).trim();
-    if (!text || isLoading) return;
-
-    const userMsg = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      text,
-      timestamp: new Date(),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInputMessage('');
-    setIsLoading(true);
-
-    try {
-      const conversationHistory = messages.map((m) => ({
-        role: m.role,
-        text: m.text,
-        isPrivate: m.isPrivate,
-      })).filter((message) => !message.isPrivate);
-
-      const response = await sendMessageToAI(conversationHistory, text);
-      if (response.isPrivate) {
-        setMessages((prev) =>
-          prev.map((message) =>
-            message.id === userMsg.id
-              ? { ...message, isPrivate: true }
-              : message,
-          ),
-        );
-      }
-
-      const aiMsg = {
-        id: `ai-${Date.now()}`,
-        requestId: response.requestId || createLocalRequestId(),
-        role: 'model',
-        text: response.text,
-        matchedBooks: response.matchedBooks,
-        isFallback: response.isFallback,
-        isPrivate: response.isPrivate,
-        source: response.source,
-        generatedAt: response.generatedAt,
-        timestamp: new Date(),
-      };
-
-      setMessages((prev) => [...prev, aiMsg]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          requestId: createLocalRequestId(),
-          role: 'model',
-          text: 'Xin lỗi bạn, có sự cố tạm thời khi xử lý tin nhắn. Bạn thử lại giúp mình nhé! 🙏',
-          source: 'fallback',
-          timestamp: new Date(),
-        },
-      ]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleResetChat = () => {
-    setMessages([createWelcomeMessage()]);
-  };
-
-  const handleMessageFeedback = async (message, helpful) => {
-    if (!message.requestId || ['sending', 'sent'].includes(message.feedbackStatus)) {
-      return;
-    }
-    setMessages((current) =>
-      current.map((item) =>
-        item.id === message.id ? { ...item, feedbackStatus: 'sending' } : item,
-      ),
-    );
-    try {
-      await submitChatFeedback({
-        requestId: message.requestId,
-        helpful,
-        source: message.source || 'fallback',
-      });
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === message.id
-            ? { ...item, feedbackStatus: 'sent', helpful }
-            : item,
-        ),
-      );
-    } catch {
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === message.id ? { ...item, feedbackStatus: 'error' } : item,
-        ),
-      );
-    }
-  };
-
+  // ==================== XỬ LÝ CHAT (dùng hook useLibraryChat) ====================
   const renderFormattedText = (text) => {
     if (!text) return null;
     return text.split('\n').map((line, idx) => {

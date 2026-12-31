@@ -28,6 +28,7 @@ import {
 import borrowApi, { MAX_BOOKS_PER_STUDENT } from "../../services/borrowApi";
 import bookApi from "../../services/bookApi";
 import OverdueFineQrModal from "../common/OverdueFineQrModal";
+import { STORAGE_KEYS } from "../../constants/libraryConfig";
 import {
   UTH_CAMPUSES,
   PICKUP_TIME_SLOTS,
@@ -38,6 +39,8 @@ import {
   getAvailableCampusesForBook,
   evaluateCartForCampus,
 } from "../../utils/campusStock";
+import { emitAppEvent, APP_EVENTS } from '../../utils/appEvents';
+import { readStorageItem } from '../../utils/storage';
 
 const CAMPUSES = UTH_CAMPUSES;
 
@@ -82,11 +85,11 @@ function formatShortViDate(isoStr) {
   return `${parts[2]}/${parts[1]}`;
 }
 
-const PREFERRED_CAMPUS_KEY = "uth_mobile_preferred_campus";
+const PREFERRED_CAMPUS_KEY = STORAGE_KEYS.PREFERRED_CAMPUS;
 
 function readPreferredCampus() {
   try {
-    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
+    const raw = readStorageItem(PREFERRED_CAMPUS_KEY);
     return ["CS1", "CS2", "CS3"].includes(raw) ? raw : "CS1";
   } catch {
     return "CS1";
@@ -321,11 +324,10 @@ export default function CartDrawerMobile({
     if (isOpen) {
       refreshActiveBorrowCount();
     }
-    window.addEventListener("uth-orders-changed", refreshActiveBorrowCount);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, refreshActiveBorrowCount);
     return () => {
       cancelled = true;
-      window.removeEventListener(
-        "uth-orders-changed",
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED,
         refreshActiveBorrowCount,
       );
     };
@@ -622,7 +624,7 @@ export default function CartDrawerMobile({
       setIsSubmitting(false);
       setActiveStep("books");
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("uth-orders-changed"));
+        emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
       }
       if (onCheckoutSuccess) {
         onCheckoutSuccess(newOrder);

@@ -1,5 +1,8 @@
 import axiosClient from './axiosClient';
 import { normalizeCampusCode, getCampusInfo } from '../utils/campusStock';
+import { LIBRARY_POLICY } from '../constants/libraryConfig';
+import { logWarn } from '../utils/logger';
+import { readStorageItem } from '../utils/storage';
 
 /**
  * Service API Quản lý Mượn Sách & Quy tắc Nghiệp vụ BR01 - BR08 (TV3 - Desktop & Mobile)
@@ -12,7 +15,7 @@ import { normalizeCampusCode, getCampusInfo } from '../utils/campusStock';
  * - Hủy đơn mượn khi chưa nhận sách: POST /api/borrows/{orderId}/cancel
  */
 
-export const MAX_BOOKS_PER_STUDENT = 20; // Quy định thư viện
+export const MAX_BOOKS_PER_STUDENT = LIBRARY_POLICY.MAX_BOOKS_PER_STUDENT; // Quy định thư viện
 
 export function countActiveBorrowDetails(loans = []) {
   if (!Array.isArray(loans)) return 0;
@@ -240,7 +243,7 @@ export const borrowApi = {
    */
   async getActiveBorrowState() {
     if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('token') || localStorage.getItem('accessToken');
+      const token = readStorageItem('token') || readStorageItem('accessToken');
       if (!token || token === 'demo-offline-jwt-token') {
         return { activeBorrowCount: 0, borrowedBookIds: [] };
       }
@@ -268,7 +271,7 @@ export const borrowApi = {
         (item) => item?.orderStatus !== 'RETURNED' && item?.orderStatus !== 'CANCELLED'
       );
     } catch (error) {
-      console.warn('[borrowApi.getMyLoans] Không thể tải sách đang mượn:', error.message);
+      logWarn('[borrowApi.getMyLoans] Không thể tải sách đang mượn:', error.message);
       throw error;
     }
   },
@@ -285,7 +288,7 @@ export const borrowApi = {
       }
       return list;
     } catch (error) {
-      console.warn('[borrowApi.getMyOrders] Không thể tải lịch sử mượn:', error.message);
+      logWarn('[borrowApi.getMyOrders] Không thể tải lịch sử mượn:', error.message);
       throw error;
     }
   },
@@ -302,7 +305,7 @@ export const borrowApi = {
       }
       return list;
     } catch (error) {
-      console.warn('[borrowApi.getMyFines] Không thể tải tiền phạt:', error.message);
+      logWarn('[borrowApi.getMyFines] Không thể tải tiền phạt:', error.message);
       throw error;
     }
   },
@@ -316,7 +319,7 @@ export const borrowApi = {
       const response = await axiosClient.post(`/borrows/${orderId}/cancel`);
       return response?.data || response;
     } catch (error) {
-      console.warn(`[borrowApi.cancelBorrowOrder] Lỗi khi hủy đơn #${orderId}:`, error.message);
+      logWarn(`[borrowApi.cancelBorrowOrder] Lỗi khi hủy đơn #${orderId}:`, error.message);
       throw error;
     }
   },

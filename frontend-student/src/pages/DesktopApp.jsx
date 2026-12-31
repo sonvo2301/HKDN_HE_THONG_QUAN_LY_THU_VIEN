@@ -54,6 +54,7 @@ import mockBooks from '../mockPCBooks.json';
 import campusesData from '../data/campusesData';
 import CampusExplorerSection from '../components/pages/sections/CampusExplorerSection';
 import AcademicServicesSection from '../components/pages/sections/AcademicServicesSection';
+import { emitAppEvent, APP_EVENTS } from '../utils/appEvents';
 
 const CARD_THEMES = {
   teal: {
@@ -453,10 +454,10 @@ export default function DesktopApp() {
         .catch(() => {});
     };
     syncActiveBorrowCount();
-    window.addEventListener("uth-orders-changed", syncActiveBorrowCount);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, syncActiveBorrowCount);
     return () => {
       cancelled = true;
-      window.removeEventListener("uth-orders-changed", syncActiveBorrowCount);
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, syncActiveBorrowCount);
     };
   }, []);
 
@@ -535,7 +536,7 @@ export default function DesktopApp() {
     }
     setQrModalOrder(newOrder);
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("uth-orders-changed"));
+      emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
     }
     showToast(`Đặt mượn thành công! Đơn hàng: ${newOrder.code}`);
   };

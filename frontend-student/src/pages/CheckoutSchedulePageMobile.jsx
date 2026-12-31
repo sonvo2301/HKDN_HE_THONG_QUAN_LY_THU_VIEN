@@ -33,6 +33,7 @@ import bookApi from "../services/bookApi";
 import { hasValidAuthToken, mapLoanFromApi } from "../utils/studentSession";
 import ReturnQrModal from "../components/common/ReturnQrModal";
 import OverdueFineQrModal from "../components/common/OverdueFineQrModal";
+import { STORAGE_KEYS } from "../constants/libraryConfig";
 import {
   UTH_CAMPUSES,
   PICKUP_TIME_SLOTS,
@@ -45,6 +46,8 @@ import {
   getAvailableCampusesForBook,
   evaluateCartForCampus,
 } from "../utils/campusStock";
+import { emitAppEvent, APP_EVENTS } from '../utils/appEvents';
+import { readStorageItem } from '../utils/storage';
 
 /**
  * CheckoutSchedulePage – Trang lên lịch hẹn nhận / trả sách (TV2 · Mobile Web)
@@ -153,11 +156,11 @@ function downloadScheduleIcs({
   URL.revokeObjectURL(url);
 }
 
-const PREFERRED_CAMPUS_KEY = "uth_mobile_preferred_campus";
+const PREFERRED_CAMPUS_KEY = STORAGE_KEYS.PREFERRED_CAMPUS;
 
 function readPreferredCampus() {
   try {
-    const raw = localStorage.getItem(PREFERRED_CAMPUS_KEY);
+    const raw = readStorageItem(PREFERRED_CAMPUS_KEY);
     return ["CS1", "CS2", "CS3"].includes(raw) ? raw : "CS1";
   } catch {
     return "CS1";
@@ -605,10 +608,10 @@ export default function CheckoutSchedulePageMobile({
         .catch(() => {});
     };
     refreshActiveCount();
-    window.addEventListener("uth-orders-changed", refreshActiveCount);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, refreshActiveCount);
     return () => {
       cancelled = true;
-      window.removeEventListener("uth-orders-changed", refreshActiveCount);
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, refreshActiveCount);
     };
   }, [isReturn]);
 
@@ -845,7 +848,7 @@ export default function CheckoutSchedulePageMobile({
     setIsSubmitting(false);
     setConfirmedOrder(order);
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("uth-orders-changed"));
+      emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
     }
     if (onConfirm) onConfirm(order);
     if (onShowToast)

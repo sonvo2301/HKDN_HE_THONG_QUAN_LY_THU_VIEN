@@ -53,11 +53,8 @@ import {
   MAX_BOOKS_PER_STUDENT,
 } from "../services/borrowApi";
 import paymentApi from "../services/paymentApi";
-import {
-  sendMessageToAI,
-  submitChatFeedback,
-} from "../services/aiChatService";
 import { QUICK_SUGGESTIONS, BOT_NAME } from "../data/chatbotKnowledge";
+import { useLibraryChat } from "../hooks/useLibraryChat";
 import { normalizeCampusCode, getCampusInfo } from "../utils/campusStock";
 import {
   loadCartItems,
@@ -70,52 +67,15 @@ import {
   saveBookmarkedIds,
 } from "../utils/studentSession";
 import mockBooks from "../mockPCBooks.json";
-
-const MOBILE_AI_SOURCE_LABELS = {
-  ai: "Trợ lý AI",
-  instant: "Hướng dẫn nhanh",
-  personal: "Tài khoản của bạn",
-  fallback: "Trả lời ngoại tuyến",
-  guardrail: "Phạm vi hỗ trợ",
-};
-
-function createMobileAiRequestId() {
-  return (
-    globalThis.crypto?.randomUUID?.() ||
-    `local-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
-}
-
-function createMobileAiWelcomeMessage() {
-  return {
-    id: "welcome",
-    role: "model",
-    text: `Chào bạn! 👋 Mình là **${BOT_NAME}**.\n\nHỏi mình nhanh về tìm sách, giờ mở cửa, mượn trả, gia hạn hoặc tiền phạt nhé.`,
-    timestamp: new Date(),
-  };
-}
-
-function formatMobileAiBookShelf(book) {
-  const shelf = book?.shelfLocation || book?.location || "A1";
-  return String(shelf).toLowerCase().includes("kệ") ? shelf : `Kệ ${shelf}`;
-}
-
-function getMobileAiNavShortcuts(text = "") {
-  const shortcuts = [];
-  if (text.includes("/books")) {
-    shortcuts.push({ tab: "catalog", label: "Kho sách & Giáo trình" });
-  }
-  if (text.includes("/loans")) {
-    shortcuts.push({ tab: "loans", label: "Sách đang mượn" });
-  }
-  if (text.includes("/history")) {
-    shortcuts.push({ tab: "history", label: "Lịch sử mượn trả" });
-  }
-  if (text.includes("/checkout")) {
-    shortcuts.push({ tab: "checkout", label: "Đặt lịch Pick & Go" });
-  }
-  return shortcuts.slice(0, 2);
-}
+import { STORAGE_KEYS } from "../constants/libraryConfig";
+import {
+  CHAT_SOURCE_LABELS as MOBILE_AI_SOURCE_LABELS,
+  createChatWelcomeMessage as createMobileAiWelcomeMessage,
+  formatChatBookShelf as formatMobileAiBookShelf,
+  getChatNavigationShortcuts as getMobileAiNavShortcuts,
+} from "../utils/chatbotHelpers";
+import { emitAppEvent, APP_EVENTS } from '../utils/appEvents';
+import { readStorageItem, writeStorageItem } from '../utils/storage';
 
 function MobileAiFullscreenView({
   isOpen,
@@ -125,11 +85,16 @@ function MobileAiFullscreenView({
   onNavigateToBook,
   onNavigateToTab,
 }) {
-  const [inputMessage, setInputMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const {
+    inputMessage,
+    setInputMessage,
+    isLoading,
+    handleSendMessage,
+    handleResetChat,
+    handleMessageFeedback,
+  } = useLibraryChat({ messages, setMessages });
   const messagesContainerRef = useRef(null);
   const inputRef = useRef(null);
-  const chatGenerationRef = useRef(0);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -167,116 +132,6 @@ function MobileAiFullscreenView({
       container.scrollTop = container.scrollHeight;
     }
   }, [isOpen, messages.length, isLoading]);
-
-  const handleSendMessage = async (textToSend) => {
-    const text = (textToSend ?? inputMessage).trim();
-    if (!text || isLoading) return;
-
-    const requestGen = chatGenerationRef.current;
-    const userMsg = {
-      id: `user-${Date.now()}`,
-      role: "user",
-      text,
-      timestamp: new Date(),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInputMessage("");
-    setIsLoading(true);
-
-    try {
-      const conversationHistory = messages
-        .map((m) => ({
-          role: m.role,
-          text: m.text,
-          isPrivate: m.isPrivate,
-        }))
-        .filter((message) => !message.isPrivate);
-
-      const response = await sendMessageToAI(conversationHistory, text);
-      if (chatGenerationRef.current !== requestGen) return;
-      if (response?.isPrivate) {
-        setMessages((prev) =>
-          prev.map((message) =>
-            message.id === userMsg.id
-              ? { ...message, isPrivate: true }
-              : message,
-          ),
-        );
-      }
-
-      const aiMsg = {
-        id: `ai-${Date.now()}`,
-        requestId: response?.requestId || createMobileAiRequestId(),
-        role: "model",
-        text: response?.text || "",
-        matchedBooks: response?.matchedBooks,
-        isFallback: response?.isFallback,
-        isPrivate: response?.isPrivate,
-        source: response?.source,
-        generatedAt: response?.generatedAt,
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, aiMsg]);
-    } catch {
-      if (chatGenerationRef.current !== requestGen) return;
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          requestId: createMobileAiRequestId(),
-          role: "model",
-          text: "Xin lỗi bạn, có sự cố tạm thời khi xử lý tin nhắn. Bạn thử lại giúp mình nhé! 🙏",
-          source: "fallback",
-          timestamp: new Date(),
-        },
-      ]);
-    } finally {
-      if (chatGenerationRef.current === requestGen) {
-        setIsLoading(false);
-      }
-    }
-  };
-
-  const handleResetChat = () => {
-    chatGenerationRef.current += 1;
-    setIsLoading(false);
-    setMessages([createMobileAiWelcomeMessage()]);
-  };
-
-  const handleMessageFeedback = async (message, helpful) => {
-    if (
-      !message.requestId ||
-      ["sending", "sent"].includes(message.feedbackStatus)
-    ) {
-      return;
-    }
-    setMessages((current) =>
-      current.map((item) =>
-        item.id === message.id ? { ...item, feedbackStatus: "sending" } : item,
-      ),
-    );
-    try {
-      await submitChatFeedback({
-        requestId: message.requestId,
-        helpful,
-        source: message.source || "fallback",
-      });
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === message.id
-            ? { ...item, feedbackStatus: "sent", helpful }
-            : item,
-        ),
-      );
-    } catch {
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === message.id ? { ...item, feedbackStatus: "error" } : item,
-        ),
-      );
-    }
-  };
 
   const renderFormattedText = (text) => {
     if (!text) return null;
@@ -608,12 +463,12 @@ function extractBookIdFromPath(pathname = "") {
   }
 }
 
-const RECENTLY_VIEWED_KEY = "uth_mobile_recently_viewed";
-const EMAIL_REMINDER_KEY = "uth_mobile_email_reminder";
+const RECENTLY_VIEWED_KEY = STORAGE_KEYS.RECENTLY_VIEWED;
+const EMAIL_REMINDER_KEY = STORAGE_KEYS.EMAIL_REMINDER;
 
 function readEmailReminderEnabled() {
   try {
-    const raw = localStorage.getItem(EMAIL_REMINDER_KEY);
+    const raw = readStorageItem(EMAIL_REMINDER_KEY);
     return raw === null ? true : raw === "true";
   } catch {
     return true;
@@ -622,7 +477,7 @@ function readEmailReminderEnabled() {
 
 function readRecentlyViewed() {
   try {
-    const raw = localStorage.getItem(RECENTLY_VIEWED_KEY);
+    const raw = readStorageItem(RECENTLY_VIEWED_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
   } catch {
@@ -632,7 +487,7 @@ function readRecentlyViewed() {
 
 function saveRecentlyViewed(ids) {
   try {
-    localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(ids.slice(0, 5)));
+    writeStorageItem(RECENTLY_VIEWED_KEY, JSON.stringify(ids.slice(0, 5)));
   } catch {
     // Bỏ qua lỗi bộ nhớ trình duyệt
   }
@@ -1100,15 +955,15 @@ export default function MobileApp({ onLogout } = {}) {
     };
 
     loadStudentSummary();
-    window.addEventListener("uth-orders-changed", loadStudentSummary);
-    window.addEventListener("uth-auth-changed", syncAuthAndSummary);
-    window.addEventListener("uth-bookmarks-changed", syncBookmarksOnly);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, loadStudentSummary);
+    window.addEventListener(APP_EVENTS.AUTH_CHANGED, syncAuthAndSummary);
+    window.addEventListener(APP_EVENTS.BOOKMARKS_CHANGED, syncBookmarksOnly);
 
     return () => {
       cancelled = true;
-      window.removeEventListener("uth-orders-changed", loadStudentSummary);
-      window.removeEventListener("uth-auth-changed", syncAuthAndSummary);
-      window.removeEventListener("uth-bookmarks-changed", syncBookmarksOnly);
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, loadStudentSummary);
+      window.removeEventListener(APP_EVENTS.AUTH_CHANGED, syncAuthAndSummary);
+      window.removeEventListener(APP_EVENTS.BOOKMARKS_CHANGED, syncBookmarksOnly);
     };
   }, []);
 
@@ -1425,7 +1280,7 @@ export default function MobileApp({ onLogout } = {}) {
       setPendingOrders((prev) => [{ mode: "pickup", ...newOrder }, ...prev]);
     }
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("uth-orders-changed"));
+      emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
     }
     const orderCodeText = newOrder?.code || newOrder?.orderCode || "";
     showMobileToast(
@@ -1583,7 +1438,7 @@ export default function MobileApp({ onLogout } = {}) {
               }
             }
             if (typeof window !== "undefined") {
-              window.dispatchEvent(new Event("uth-orders-changed"));
+              emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
             }
             const codeText = order?.code || order?.orderCode || "";
             showMobileToast(
@@ -2354,7 +2209,7 @@ export default function MobileApp({ onLogout } = {}) {
                   const next = !emailReminderEnabled;
                   setEmailReminderEnabled(next);
                   try {
-                    localStorage.setItem(EMAIL_REMINDER_KEY, String(next));
+                    writeStorageItem(EMAIL_REMINDER_KEY, String(next));
                   } catch {
                     // Bỏ qua lỗi bộ nhớ trình duyệt
                   }

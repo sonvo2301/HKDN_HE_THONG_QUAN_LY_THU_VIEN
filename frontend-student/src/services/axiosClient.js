@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { logError, logWarn } from '../utils/logger';
+import { readStorageItem, removeStorageItem } from '../utils/storage';
 
 /**
  * Axios Client dùng chung cho Cổng Sinh Viên (Mobile & PC)
@@ -24,7 +26,7 @@ const axiosClient = axios.create({
 // Tự động đính kèm JWT Bearer Token nếu người dùng đã đăng nhập
 axiosClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token') || localStorage.getItem('accessToken');
+    const token = readStorageItem('token') || readStorageItem('accessToken');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -56,10 +58,10 @@ axiosClient.interceptors.response.use(
       switch (status) {
         case 401:
           // Token hết hạn hoặc không hợp lệ -> Xóa token và điều hướng về đăng nhập
-          console.warn('[AxiosClient] 401 Unauthorized - Hết hạn phiên đăng nhập');
-          localStorage.removeItem('token');
-          localStorage.removeItem('accessToken');
-          localStorage.removeItem('user');
+          logWarn('[AxiosClient] 401 Unauthorized - Hết hạn phiên đăng nhập');
+          removeStorageItem('token');
+          removeStorageItem('accessToken');
+          removeStorageItem('user');
           // Nếu không đang ở trang đăng nhập/đăng ký (tránh điều hướng trong môi trường test)
           if (
             typeof window !== 'undefined' &&
@@ -72,19 +74,19 @@ axiosClient.interceptors.response.use(
           break;
 
         case 403:
-          console.error('[AxiosClient] 403 Forbidden - Không có quyền truy cập');
+          logError('[AxiosClient] 403 Forbidden - Không có quyền truy cập');
           break;
 
         case 404:
-          console.warn('[AxiosClient] 404 Not Found - Không tìm thấy tài nguyên:', error.config?.url);
+          logWarn('[AxiosClient] 404 Not Found - Không tìm thấy tài nguyên:', error.config?.url);
           break;
 
         case 500:
-          console.error('[AxiosClient] 500 Internal Server Error - Lỗi máy chủ Backend');
+          logError('[AxiosClient] 500 Internal Server Error - Lỗi máy chủ Backend');
           break;
 
         default:
-          console.error(`[AxiosClient] HTTP Error ${status}:`, data?.message || error.message);
+          logError(`[AxiosClient] HTTP Error ${status}:`, data?.message || error.message);
       }
 
       // Trả về lỗi đã chuẩn hóa từ Backend nếu có
@@ -92,7 +94,7 @@ axiosClient.interceptors.response.use(
     }
 
     // Lỗi mạng hoặc server không phản hồi
-    console.error('[AxiosClient] Lỗi kết nối mạng (Network Error):', error.message);
+    logError('[AxiosClient] Lỗi kết nối mạng (Network Error):', error.message);
     return Promise.reject({
       success: false,
       message: 'Không thể kết nối đến máy chủ thư viện. Vui lòng kiểm tra lại đường truyền!',

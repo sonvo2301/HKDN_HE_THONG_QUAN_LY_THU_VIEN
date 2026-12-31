@@ -4,6 +4,7 @@ import {
   getCampusInfo,
   getLocalIsoDate,
 } from "../utils/campusStock";
+import { logWarn } from '../utils/logger';
 
 /**
  * Service API Quy trình Trả Sách, Lên Lịch Hẹn & Gia Hạn Trực Tuyến (TV3 - Desktop & Mobile)
@@ -345,7 +346,7 @@ export const returnApi = {
       }
       return list;
     } catch (error) {
-      console.warn(
+      logWarn(
         "[returnApi.getMyReturnTickets] Không thể tải phiếu hẹn trả:",
         error.message,
       );
@@ -365,7 +366,7 @@ export const returnApi = {
       const response = await axiosClient.post(`/returns/${ticketId}/cancel`);
       return response?.data || response;
     } catch (error) {
-      console.warn(
+      logWarn(
         `[returnApi.cancelReturnTicket] Lỗi khi hủy phiếu #${ticketId}:`,
         error?.message || error,
       );

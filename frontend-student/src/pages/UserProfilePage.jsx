@@ -32,6 +32,7 @@ import {
   loadBookmarkedIds,
   saveBookmarkedIds,
 } from "../utils/studentSession";
+import { APP_EVENTS } from '../utils/appEvents';
 
 const PASSWORD_RULES = [
   { key: "length", label: "Ít nhất 8 ký tự", test: (pw) => pw.length >= 8 },
@@ -73,11 +74,11 @@ export default function UserProfilePage({
 
   useEffect(() => {
     const syncSaved = () => setSavedIds(loadBookmarkedIds());
-    window.addEventListener("uth-bookmarks-changed", syncSaved);
-    window.addEventListener("uth-auth-changed", syncSaved);
+    window.addEventListener(APP_EVENTS.BOOKMARKS_CHANGED, syncSaved);
+    window.addEventListener(APP_EVENTS.AUTH_CHANGED, syncSaved);
     return () => {
-      window.removeEventListener("uth-bookmarks-changed", syncSaved);
-      window.removeEventListener("uth-auth-changed", syncSaved);
+      window.removeEventListener(APP_EVENTS.BOOKMARKS_CHANGED, syncSaved);
+      window.removeEventListener(APP_EVENTS.AUTH_CHANGED, syncSaved);
     };
   }, []);
 

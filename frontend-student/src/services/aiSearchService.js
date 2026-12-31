@@ -10,6 +10,7 @@
  */
 
 import axiosClient from "./axiosClient";
+import { logWarn } from '../utils/logger';
 
 export const UTH_CATEGORIES = [
   'Công nghệ thông tin',
@@ -448,7 +449,7 @@ export async function expandQueryWithAI(userQuery) {
         return aiResult;
       }
     } catch (err) {
-      console.warn('[aiSearchService.expandQueryWithAI] Fallback về bộ quy tắc nội bộ:', err?.message || err);
+      logWarn('[aiSearchService.expandQueryWithAI] Fallback về bộ quy tắc nội bộ:', err?.message || err);
     }
   }
 

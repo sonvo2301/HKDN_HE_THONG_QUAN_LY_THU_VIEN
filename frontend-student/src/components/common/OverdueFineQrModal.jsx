@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import paymentApi from '../../services/paymentApi';
+import { emitAppEvent, APP_EVENTS } from '../../utils/appEvents';
 
 function formatCurrency(amount) {
   return `${Number(amount || 0).toLocaleString('vi-VN')} đ`;
@@ -93,7 +94,7 @@ export default function OverdueFineQrModal({
         if (!cancelled && res?.status === 'PAID' && !confirmedRef.current) {
           confirmedRef.current = true;
           setPaidResult(res);
-          window.dispatchEvent(new Event('uth-orders-changed'));
+          emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
           if (onShowToast) {
             onShowToast(
               'Thanh toán phạt thành công! Bạn có 24 giờ để gia hạn hoặc hoàn trả sách.'
@@ -122,7 +123,7 @@ export default function OverdueFineQrModal({
       const res = await paymentApi.confirmOverdueFinePayment(session.sessionId);
       confirmedRef.current = true;
       setPaidResult(res);
-      window.dispatchEvent(new Event('uth-orders-changed'));
+      emitAppEvent(APP_EVENTS.ORDERS_CHANGED);
       if (onShowToast) {
         onShowToast(
           'Đã ghi nhận đóng phạt! Bạn có 24 giờ để gia hạn hoặc tạo lịch hẹn trả sách.'

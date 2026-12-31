@@ -12,6 +12,7 @@ import {
   normalizeUthCategory,
   removeVietnameseAccents,
 } from "./aiSearchService";
+import { logWarn } from '../utils/logger';
 
 /**
  * Service kết nối chatbot với API AI và dữ liệu Thư viện UTH.
@@ -488,7 +489,7 @@ export async function sendMessageToAI(conversationHistory = [], userMessage) {
       }
     }
 
-    console.warn("Chuyển sang chế độ trợ lý cục bộ (Fallback):", error?.message || error);
+    logWarn("Chuyển sang chế độ trợ lý cục bộ (Fallback):", error?.message || error);
     let fallbackAnswer = null;
     let isFaqFallback = false;
 

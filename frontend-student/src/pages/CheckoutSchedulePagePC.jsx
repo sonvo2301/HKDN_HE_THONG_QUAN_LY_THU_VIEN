@@ -24,6 +24,7 @@ import {
   getAvailableCampusesForBook,
   evaluateCartForCampus,
 } from "../utils/campusStock";
+import { APP_EVENTS } from '../utils/appEvents';
 
 /**
  * CheckoutSchedulePage - Màn hình Xác nhận Đơn mượn & Đặt lịch hẹn Pick & Go (TV3 - Desktop)
@@ -251,10 +252,10 @@ export default function CheckoutSchedulePagePC({
         .catch(() => {});
     };
     refreshActiveCount();
-    window.addEventListener("uth-orders-changed", refreshActiveCount);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, refreshActiveCount);
     return () => {
       cancelled = true;
-      window.removeEventListener("uth-orders-changed", refreshActiveCount);
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, refreshActiveCount);
     };
   }, []);
 

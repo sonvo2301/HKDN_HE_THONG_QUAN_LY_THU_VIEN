@@ -26,12 +26,13 @@ import {
   UserPlus,
   Check,
 } from 'lucide-react';
+import { readStorageItem, writeStorageItem, removeStorageItem } from '../utils/storage';
 
 const REMEMBER_LOGIN_ID_KEY = 'uth_remembered_login_id';
 
 function readRememberedLoginId() {
   try {
-    return localStorage.getItem(REMEMBER_LOGIN_ID_KEY) || '';
+    return readStorageItem(REMEMBER_LOGIN_ID_KEY) || '';
   } catch {
     return '';
   }
@@ -40,9 +41,9 @@ function readRememberedLoginId() {
 function writeRememberedLoginId(value) {
   try {
     if (value) {
-      localStorage.setItem(REMEMBER_LOGIN_ID_KEY, value);
+      writeStorageItem(REMEMBER_LOGIN_ID_KEY, value);
     } else {
-      localStorage.removeItem(REMEMBER_LOGIN_ID_KEY);
+      removeStorageItem(REMEMBER_LOGIN_ID_KEY);
     }
   } catch {
     // Bỏ qua nếu trình duyệt chặn localStorage

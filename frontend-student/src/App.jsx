@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { RefreshCw } from 'lucide-react';
 import useMediaQuery from './hooks/useMediaQuery';
 import { hasValidAuthToken } from './utils/studentSession';
+import { BREAKPOINTS } from './constants/libraryConfig';
+import ErrorBoundary from './components/common/ErrorBoundary';
 
 // Code-splitting các phân hệ Mobile (TV2), Desktop (TV3) và Auth
 const MobileApp = lazy(() => import('./pages/MobileApp'));
@@ -32,7 +34,7 @@ function MainAppSwitcher() {
   // Tối ưu hóa Session 20: Dùng useMediaQuery để Conditional Rendering thực sự,
   // chỉ mount DesktopApp (TV3) khi >= 768px và MobileApp (TV2) khi < 768px.
   // Tránh duplicate API calls, duplicate timers và tiết kiệm 50% DOM node.
-  const isDesktop = useMediaQuery('(min-width: 768px)');
+  const isDesktop = useMediaQuery(BREAKPOINTS.DESKTOP_QUERY);
   const requiresStudentAccount = ['/loans', '/history', '/checkout', '/profile'].includes(
     location.pathname
   );
@@ -62,18 +64,20 @@ function MainAppSwitcher() {
 
 function App() {
   return (
-    <BrowserRouter>
-      <Suspense fallback={<PageLoadingFallback />}>
-        <Routes>
-          {/* Trang Đăng nhập & Đăng ký theo mẫu thiết kế UTH */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Suspense fallback={<PageLoadingFallback />}>
+          <Routes>
+            {/* Trang Đăng nhập & Đăng ký theo mẫu thiết kế UTH */}
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
 
-          {/* Phân hệ thư viện tự động chuyển đổi theo kích thước màn hình */}
-          <Route path="/*" element={<MainAppSwitcher />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
+            {/* Phân hệ thư viện tự động chuyển đổi theo kích thước màn hình */}
+            <Route path="/*" element={<MainAppSwitcher />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }
 

@@ -22,6 +22,8 @@ import {
   X,
   FileText,
 } from "lucide-react";
+import { readStorageItem, writeStorageItem, removeStorageItem } from '../../utils/storage';
+import { STORAGE_KEYS } from '../../constants/libraryConfig';
 
 /**
  * AuthPage - Giao diện Đăng nhập & Đăng ký Thư viện UTH (Desktop Web - TV3)
@@ -56,7 +58,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
   // Form State - Login
   const [loginIdentifier, setLoginIdentifier] = useState(() => {
     try {
-      return localStorage.getItem("uth_remembered_login_id") || "";
+      return readStorageItem(STORAGE_KEYS.REMEMBERED_LOGIN_ID) || "";
     } catch {
       return "";
     }
@@ -86,6 +88,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotError, setForgotError] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
 
   // Kiểm tra điều kiện hợp lệ của form Đăng ký theo quy định UTH
@@ -295,12 +298,12 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
       });
       try {
         if (rememberMe) {
-          localStorage.setItem(
-            "uth_remembered_login_id",
+          writeStorageItem(
+            STORAGE_KEYS.REMEMBERED_LOGIN_ID,
             loginIdentifier.trim(),
           );
         } else {
-          localStorage.removeItem("uth_remembered_login_id");
+          removeStorageItem(STORAGE_KEYS.REMEMBERED_LOGIN_ID);
         }
       } catch {
         // Bỏ qua nếu localStorage bị chặn
@@ -756,7 +759,14 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
 
                       <button
                         type="button"
-                        onClick={() => setShowForgotModal(true)}
+                        onClick={() => {
+                          if (!forgotEmail && loginIdentifier.trim()) {
+                            setForgotEmail(loginIdentifier.trim());
+                          }
+                          setForgotError("");
+                          setForgotSent(false);
+                          setShowForgotModal(true);
+                        }}
                         className="text-[#00666B] font-bold hover:underline cursor-pointer"
                       >
                         Quên mật khẩu?
@@ -1419,6 +1429,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
             onClick={() => {
               setShowForgotModal(false);
               setForgotSent(false);
+              setForgotError("");
             }}
           />
           <div className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-8 space-y-4 border border-slate-100 z-10 animate-in zoom-in-95 duration-150">
@@ -1431,6 +1442,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                 onClick={() => {
                   setShowForgotModal(false);
                   setForgotSent(false);
+                  setForgotError("");
                 }}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
@@ -1456,6 +1468,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                   onClick={() => {
                     setShowForgotModal(false);
                     setForgotSent(false);
+                    setForgotError("");
                   }}
                   className="w-full py-2.5 bg-[#00666B] text-white text-xs font-bold rounded-xl hover:bg-[#005458] transition-colors cursor-pointer"
                 >
@@ -1466,7 +1479,17 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!forgotEmail) return;
+                  const cleaned = forgotEmail.trim();
+                  if (!cleaned) {
+                    setForgotError("Vui lòng nhập MSSV hoặc email sinh viên.");
+                    return;
+                  }
+                  if (cleaned.includes("@") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+                    setForgotError("Địa chỉ email chưa đúng định dạng.");
+                    return;
+                  }
+                  setForgotError("");
+                  setForgotEmail(cleaned);
                   setForgotSent(true);
                 }}
                 className="space-y-4 text-xs"
@@ -1483,15 +1506,30 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                     type="text"
                     required
                     value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
+                    onChange={(e) => {
+                      setForgotEmail(e.target.value);
+                      if (forgotError) setForgotError("");
+                    }}
                     placeholder="VD: 2151053001 hoặc sinhvien@ut.edu.vn"
-                    className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#00666B] focus:outline-none"
+                    className={`w-full p-2.5 rounded-xl border focus:outline-none ${
+                      forgotError
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-slate-300 focus:border-[#00666B]"
+                    }`}
                   />
+                  {forgotError && (
+                    <p role="alert" className="text-[11px] font-semibold text-rose-600">
+                      {forgotError}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setShowForgotModal(false)}
+                    onClick={() => {
+                      setShowForgotModal(false);
+                      setForgotError("");
+                    }}
                     className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 font-bold hover:bg-slate-50 transition-colors cursor-pointer"
                   >
                     Hủy bỏ

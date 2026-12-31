@@ -26,6 +26,7 @@ import {
   loadBookmarkedIds,
   toggleBookmarkedId,
 } from "../../utils/studentSession";
+import { APP_EVENTS } from '../../utils/appEvents';
 
 /**
  * BookDetailPage - Giao diện chi tiết giáo trình & tài liệu học thuật (Desktop Web - TV3)
@@ -53,11 +54,11 @@ export default function BookDetailPage({
   const [bookmarkedIds, setBookmarkedIds] = useState(() => loadBookmarkedIds());
   useEffect(() => {
     const syncBookmarks = () => setBookmarkedIds(loadBookmarkedIds());
-    window.addEventListener("uth-bookmarks-changed", syncBookmarks);
-    window.addEventListener("uth-auth-changed", syncBookmarks);
+    window.addEventListener(APP_EVENTS.BOOKMARKS_CHANGED, syncBookmarks);
+    window.addEventListener(APP_EVENTS.AUTH_CHANGED, syncBookmarks);
     return () => {
-      window.removeEventListener("uth-bookmarks-changed", syncBookmarks);
-      window.removeEventListener("uth-auth-changed", syncBookmarks);
+      window.removeEventListener(APP_EVENTS.BOOKMARKS_CHANGED, syncBookmarks);
+      window.removeEventListener(APP_EVENTS.AUTH_CHANGED, syncBookmarks);
     };
   }, []);
   const isBookmarked = Boolean(

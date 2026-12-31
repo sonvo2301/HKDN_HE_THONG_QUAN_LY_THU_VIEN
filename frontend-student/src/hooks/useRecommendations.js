@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import authApi from '../services/authApi';
 import bookApi, { DEFAULT_UTH_CATEGORIES } from '../services/bookApi';
 import { getAuthenticatedStudent } from '../utils/studentSession';
+import { APP_EVENTS } from '../utils/appEvents';
+import { readStorageItem } from '../utils/storage';
 
 /**
  * 4 tab đề xuất mặc định dành cho người dùng chưa đăng nhập (hoặc chưa chọn chuyên ngành)
@@ -48,10 +50,10 @@ export function useRecommendations(availableCategories = []) {
       });
     };
 
-    window.addEventListener('uth-auth-changed', syncFromStorage);
+    window.addEventListener(APP_EVENTS.AUTH_CHANGED, syncFromStorage);
     window.addEventListener('storage', syncFromStorage);
     return () => {
-      window.removeEventListener('uth-auth-changed', syncFromStorage);
+      window.removeEventListener(APP_EVENTS.AUTH_CHANGED, syncFromStorage);
       window.removeEventListener('storage', syncFromStorage);
     };
   }, []);
@@ -60,7 +62,7 @@ export function useRecommendations(availableCategories = []) {
   useEffect(() => {
     const token =
       typeof window !== 'undefined' &&
-      (localStorage.getItem('token') || localStorage.getItem('accessToken'));
+      (readStorageItem('token') || readStorageItem('accessToken'));
 
     if (!token || token.startsWith('demo-') || typeof authApi?.getMe !== 'function') {
       syncedTokenRef.current = null;

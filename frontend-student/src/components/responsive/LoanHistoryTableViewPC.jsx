@@ -7,6 +7,7 @@ import {
   mapReturnedHistoryItemsFromOrders,
 } from "../../utils/studentSession";
 import useMediaQuery from "../../hooks/useMediaQuery";
+import { BREAKPOINTS } from "../../constants/libraryConfig";
 import DataLoadError from "../common/DataLoadError";
 import {
   History,
@@ -23,6 +24,7 @@ import {
   Receipt,
   ShieldCheck,
 } from "lucide-react";
+import { APP_EVENTS } from '../../utils/appEvents';
 
 const STATUS_CONFIG = {
   ALL: { label: "Tất cả trạng thái" },
@@ -70,7 +72,7 @@ const CAMPUSES = [
  * Component Bảng Lịch sử Mượn trả & Đối soát nợ phạt cho Desktop (TV3)
  */
 export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
-  const isDesktopTable = useMediaQuery("(min-width: 1024px)");
+  const isDesktopTable = useMediaQuery(BREAKPOINTS.TABLET_QUERY);
   const studentProfile = getStoredStudentProfile();
   const [historyList, setHistoryList] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -110,10 +112,10 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
     };
 
     loadHistory();
-    window.addEventListener("uth-orders-changed", loadHistory);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, loadHistory);
     return () => {
       cancelled = true;
-      window.removeEventListener("uth-orders-changed", loadHistory);
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, loadHistory);
     };
   }, []);
 

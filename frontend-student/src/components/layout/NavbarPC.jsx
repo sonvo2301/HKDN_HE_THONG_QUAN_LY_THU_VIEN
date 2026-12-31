@@ -25,6 +25,8 @@ import {
   UserRound,
   Bookmark
 } from 'lucide-react';
+import { APP_EVENTS } from '../../utils/appEvents';
+import { readStorageItem } from '../../utils/storage';
 
 const NavbarPC = ({
   activeTab = 'catalog',
@@ -54,8 +56,8 @@ const NavbarPC = ({
     if (hasValidAuthToken()) {
       authApi.getMe().then(syncProfile).catch(() => {});
     }
-    window.addEventListener('uth-auth-changed', syncProfile);
-    return () => window.removeEventListener('uth-auth-changed', syncProfile);
+    window.addEventListener(APP_EVENTS.AUTH_CHANGED, syncProfile);
+    return () => window.removeEventListener(APP_EVENTS.AUTH_CHANGED, syncProfile);
   }, []);
 
   const notifRef = useRef(null);
@@ -66,7 +68,7 @@ const NavbarPC = ({
   useEffect(() => {
     const token =
       typeof window !== 'undefined' &&
-      (localStorage.getItem('token') || localStorage.getItem('accessToken'));
+      (readStorageItem('token') || readStorageItem('accessToken'));
     if (!token) return undefined;
 
     let cancelled = false;
@@ -161,11 +163,11 @@ const NavbarPC = ({
     };
 
     loadSummary();
-    window.addEventListener('uth-orders-changed', loadSummary);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, loadSummary);
 
     return () => {
       cancelled = true;
-      window.removeEventListener('uth-orders-changed', loadSummary);
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, loadSummary);
     };
   }, []);
 

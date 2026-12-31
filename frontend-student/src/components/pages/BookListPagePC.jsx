@@ -17,6 +17,7 @@ import FilterSidebarPC from '../responsive/FilterSidebarPC';
 import defaultMockBooks from '../../mockPCBooks.json';
 import bookApi from '../../services/bookApi';
 import { matchBookSmart, expandQueryWithAI, normalizeUthCategory } from '../../services/aiSearchService';
+import { logWarn } from '../../utils/logger';
 
 /**
  * Component Skeleton Loader hiển thị khung xương khi tải dữ liệu từ API (Session 18 - TV3)
@@ -236,7 +237,7 @@ export default function BookListPage({
         }
       })
       .catch((err) => {
-        console.warn('[BookListPage] API connection notice, using local books:', err.message);
+        logWarn('[BookListPage] API connection notice, using local books:', err.message);
         if (active) {
           setLiveBooks(null);
           setLiveTotalElements(null);

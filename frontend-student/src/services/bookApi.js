@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 import mockPCBooks from '../mockPCBooks.json';
 import { matchBookSmart } from './aiSearchService';
+import { logWarn } from '../utils/logger';
 
 export const DEFAULT_UTH_CATEGORIES = [
   'Công nghệ thông tin',
@@ -199,7 +200,7 @@ export const bookApi = {
 
       throw new Error('Dữ liệu trả về từ máy chủ không đúng định dạng');
     } catch (error) {
-      console.warn('[bookApi.getBooks] Dùng dữ liệu fallback mockPCBooks:', error.message);
+      logWarn('[bookApi.getBooks] Dùng dữ liệu fallback mockPCBooks:', error.message);
 
       // Xử lý bộ lọc trên mockPCBooks khi offline
       let filtered = [...mockPCBooks];
@@ -259,7 +260,7 @@ export const bookApi = {
       const rawBook = response?.data || response;
       return normalizeBook(rawBook);
     } catch (error) {
-      console.warn(`[bookApi.getBookById] Dùng mock cho sách ID #${id}:`, error.message);
+      logWarn(`[bookApi.getBookById] Dùng mock cho sách ID #${id}:`, error.message);
       const found = mockPCBooks.find((b) => String(b.id) === String(id));
       if (!found) {
         throw new Error(`Không tìm thấy cuốn sách có mã #${id}`);
@@ -297,7 +298,7 @@ export const bookApi = {
       });
       return map;
     } catch (error) {
-      console.warn('[bookApi.getCampusAvailability] Dùng tồn kho cục bộ:', error.message);
+      logWarn('[bookApi.getCampusAvailability] Dùng tồn kho cục bộ:', error.message);
       return {};
     }
   },
@@ -314,7 +315,7 @@ export const bookApi = {
       }
       throw new Error('Danh mục chuyên ngành rỗng');
     } catch (error) {
-      console.warn('[bookApi.getCategories] Dùng mock categories:', error.message);
+      logWarn('[bookApi.getCategories] Dùng mock categories:', error.message);
       const uniqueCats = Array.from(new Set(mockPCBooks.map((b) => b.category).filter(Boolean)));
       return uniqueCats.length > 0 ? uniqueCats : DEFAULT_UTH_CATEGORIES;
     }
@@ -341,7 +342,7 @@ export const bookApi = {
         }
       }
     } catch (error) {
-      console.warn('[bookApi.getCategoryStats] Không lấy được stats, chuyển sang /books/categories:', error.message);
+      logWarn('[bookApi.getCategoryStats] Không lấy được stats, chuyển sang /books/categories:', error.message);
     }
 
     try {
@@ -355,7 +356,7 @@ export const bookApi = {
         };
       }
     } catch (error) {
-      console.warn('[bookApi.getCategoryStats] Dùng danh sách chuyên ngành chuẩn UTH:', error.message);
+      logWarn('[bookApi.getCategoryStats] Dùng danh sách chuyên ngành chuẩn UTH:', error.message);
     }
 
     return {
@@ -395,7 +396,7 @@ export const bookApi = {
         };
       }
     } catch (error) {
-      console.warn('[bookApi.getFilterStats] Fallback sang getCategoryStats:', error.message);
+      logWarn('[bookApi.getFilterStats] Fallback sang getCategoryStats:', error.message);
     }
 
     const catStats = await this.getCategoryStats();
@@ -416,7 +417,7 @@ export const bookApi = {
       const response = await axiosClient.get('/books/shelves');
       return response?.data || response;
     } catch (error) {
-      console.warn('[bookApi.getShelves] Dùng mock shelves:', error.message);
+      logWarn('[bookApi.getShelves] Dùng mock shelves:', error.message);
       return [
         { code: 'A1', groupCode: 'CNTT', categoryName: 'Công nghệ thông tin', description: 'Kệ A1 - Tầng 1 (Công nghệ thông tin)' },
         { code: 'A2', groupCode: 'DDT', categoryName: 'Kỹ thuật điện, Điện tử & Tự động hóa', description: 'Kệ A2 - Tầng 1 (Kỹ thuật điện, Điện tử & Tự động hóa)' },
@@ -462,7 +463,7 @@ export const bookApi = {
         isFallback: false,
       };
     } catch (error) {
-      console.warn('[bookApi.getRecommendedBooks] Backend chưa phản hồi, dùng dữ liệu mẫu:', error.message);
+      logWarn('[bookApi.getRecommendedBooks] Backend chưa phản hồi, dùng dữ liệu mẫu:', error.message);
       const pool = mockPCBooks
         .map(normalizeBook)
         .filter((b) => {

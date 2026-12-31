@@ -27,6 +27,7 @@ import {
   getAvailableCampusesForBook,
   evaluateCartForCampus,
 } from "../../utils/campusStock";
+import { APP_EVENTS } from '../../utils/appEvents';
 
 /**
  * CartDrawer - Ngăn kéo giỏ mượn sách & Lên lịch hẹn nhận tài liệu Pick & Go
@@ -236,11 +237,10 @@ export default function CartDrawer({
     if (isOpen) {
       refreshActiveBorrowCount();
     }
-    window.addEventListener("uth-orders-changed", refreshActiveBorrowCount);
+    window.addEventListener(APP_EVENTS.ORDERS_CHANGED, refreshActiveBorrowCount);
     return () => {
       cancelled = true;
-      window.removeEventListener(
-        "uth-orders-changed",
+      window.removeEventListener(APP_EVENTS.ORDERS_CHANGED,
         refreshActiveBorrowCount,
       );
     };
@@ -1227,7 +1227,7 @@ export default function CartDrawer({
               )}
             </button>
 
-            {/* Tùy chọn chuyển sang trang toàn màn hình CheckoutSchedulePage (Desktop) */}
+            {/* Tùy chọn chuyển sang trang toàn màn hình CheckoutSchedulePage */}
             {onOpenFullCheckout && (
               <button
                 type="button"
@@ -1238,7 +1238,7 @@ export default function CartDrawer({
                 className="w-full py-1.5 px-3 bg-teal-50 hover:bg-teal-100/80 text-[#00666B] text-[11px] font-bold rounded-xl border border-teal-200 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <Calendar className="w-3.5 h-3.5" />
-                <span>Mở trang đối soát &amp; lên lịch chi tiết (Desktop)</span>
+                <span>Mở trang đối soát &amp; lên lịch chi tiết</span>
               </button>
             )}
           </div>
