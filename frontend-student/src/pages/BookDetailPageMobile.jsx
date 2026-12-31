@@ -26,6 +26,8 @@ import { MobileBookCard } from "./BookListPageMobile";
 import { bookApi } from "../services/bookApi";
 import { MAX_BOOKS_PER_STUDENT } from "../services/borrowApi";
 import { getBookCampusQty, getCampusInfo } from "../utils/campusStock";
+import { getBookCoverColor } from "../utils/bookCoverTheme";
+import { useRealtimeSync } from "../services/realtimeSync";
 import {
   hasValidAuthToken,
   loadBookmarkedIds,
@@ -137,6 +139,21 @@ export default function BookDetailPage({
       cancelled = true;
     };
   }, [propBook?.id]);
+
+  useRealtimeSync(
+    () => {
+      if (!propBook?.id) return;
+      bookApi
+        .getBookById(propBook.id)
+        .then((fresh) => {
+          if (fresh) {
+            setFetchedBook({ id: propBook.id, data: fresh });
+          }
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 12000, enabled: Boolean(propBook?.id), listenOrdersChanged: true }
+  );
 
   const book =
     fetchedBook && propBook?.id && fetchedBook.id === propBook.id
@@ -481,7 +498,7 @@ export default function BookDetailPage({
 
             {/* Bìa sách 3D vật lý */}
             <div
-              style={{ backgroundColor: book.coverTheme?.bg || "#00666B" }}
+              style={{ backgroundColor: getBookCoverColor(book) }}
               className="w-36 h-52 sm:w-44 sm:h-64 rounded-r-xl rounded-l-sm text-white p-3 flex flex-col justify-between shadow-2xl relative transition-transform hover:scale-105"
             >
               {/* Gáy sách dập nổi */}

@@ -455,6 +455,10 @@ public class OperationController {
         if (savedFine.getReturnTicket() != null) {
             savedFine.getReturnTicket().getTicketCode();
         }
+        messagingTemplate.convertAndSend("/topic/orders", Map.of(
+                "event", "FINE_PAID",
+                "fineId", savedFine.getId(),
+                "fineCode", savedFine.getFineCode() != null ? savedFine.getFineCode() : ""));
         return ResponseEntity.ok(ApiResponse.success("Xác nhận thanh toán tiền phạt thành công", savedFine));
     }
 

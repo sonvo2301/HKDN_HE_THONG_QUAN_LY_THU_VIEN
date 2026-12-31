@@ -55,6 +55,8 @@ import campusesData from '../data/campusesData';
 import CampusExplorerSection from '../components/pages/sections/CampusExplorerSection';
 import AcademicServicesSection from '../components/pages/sections/AcademicServicesSection';
 import { emitAppEvent, APP_EVENTS } from '../utils/appEvents';
+import { getBookCoverColor } from '../utils/bookCoverTheme';
+import { useRealtimeSync } from '../services/realtimeSync';
 
 const CARD_THEMES = {
   teal: {
@@ -460,6 +462,36 @@ export default function DesktopApp() {
       window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, syncActiveBorrowCount);
     };
   }, []);
+
+  useRealtimeSync(
+    () => {
+      borrowApi
+        .getActiveBorrowState()
+        .then((state) => {
+          if (!state) return;
+          if (Number.isFinite(state.activeBorrowCount)) {
+            setActiveBorrowCount(state.activeBorrowCount);
+          }
+          if (Array.isArray(state.borrowedBookIds)) {
+            setBorrowedBookIds(state.borrowedBookIds);
+          }
+        })
+        .catch(() => {});
+      bookApi
+        .getBooks({ size: 50 })
+        .then((res) => {
+          if (
+            Array.isArray(res?.content) &&
+            !res?.isFallback &&
+            !res?.isOfflineFallback
+          ) {
+            setBooks(res.content);
+          }
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 15000 }
+  );
 
   // Giỏ mượn sách khởi tạo: Tự động khôi phục từ localStorage dùng chung giữa Mobile & Desktop
   const [cartItems, setCartItems] = useState(() =>
@@ -1148,8 +1180,7 @@ export default function DesktopApp() {
                         >
                           <div
                             style={{
-                              backgroundColor:
-                                featuredBook.coverTheme?.bg || "#0f4c81",
+                              backgroundColor: getBookCoverColor(featuredBook),
                             }}
                             className="w-32 h-44 rounded-r-md rounded-l-xs text-white p-3 flex flex-col justify-between shadow-2xl relative transition-transform duration-300 group-hover/cover:scale-105"
                           >

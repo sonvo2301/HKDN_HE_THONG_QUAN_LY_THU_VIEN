@@ -11,10 +11,12 @@ import com.library.enums.ShelfLocation;
 import com.library.repository.BookRepository;
 import com.library.repository.BorrowDetailRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +51,22 @@ public class BookService {
     private final BookRepository bookRepository;
     private final BorrowDetailRepository borrowDetailRepository;
     private final BookCopyService bookCopyService;
+
+    @Autowired(required = false)
+    private SimpMessagingTemplate messagingTemplate;
+
+    private void broadcastInventoryUpdated(Long bookId, String action) {
+        if (messagingTemplate == null) return;
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("event", "INVENTORY_UPDATED");
+            if (bookId != null) payload.put("bookId", bookId);
+            payload.put("action", action);
+            messagingTemplate.convertAndSend("/topic/orders", payload);
+        } catch (Exception ignored) {
+            // Khong lam gian doan giao dich DB neu WebSocket loi tam thoi
+        }
+    }
 
     /**
      * Tra cứu sách đa điều kiện kết hợp phân trang và sắp xếp
@@ -631,6 +649,7 @@ public class BookService {
         syncCampusQuantities(bookRequest, bookRequest.getAvailableQuantity());
         Book saved = bookRepository.save(bookRequest);
         bookCopyService.ensureCopiesForNewBook(saved);
+        broadcastInventoryUpdated(saved.getId(), "CREATE");
         return saved;
     }
 
@@ -712,6 +731,7 @@ public class BookService {
         if (deltaCs1 != 0 || deltaCs2 != 0 || deltaCs3 != 0) {
             bookCopyService.syncCopiesForBookUpdate(saved, deltaCs1, deltaCs2, deltaCs3);
         }
+        broadcastInventoryUpdated(saved.getId(), "UPDATE");
         return saved;
     }
 
@@ -722,5 +742,6 @@ public class BookService {
     public void deleteBook(Long id) {
         Book existingBook = getBookById(id);
         bookRepository.delete(existingBook);
+        broadcastInventoryUpdated(id, "DELETE");
     }
 }

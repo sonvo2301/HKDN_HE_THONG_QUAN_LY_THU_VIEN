@@ -28,6 +28,8 @@ import {
   evaluateCartForCampus,
 } from "../../utils/campusStock";
 import { APP_EVENTS } from '../../utils/appEvents';
+import { getBookCoverColor } from "../../utils/bookCoverTheme";
+import { useRealtimeSync } from "../../services/realtimeSync";
 
 /**
  * CartDrawer - Ngăn kéo giỏ mượn sách & Lên lịch hẹn nhận tài liệu Pick & Go
@@ -170,6 +172,35 @@ export default function CartDrawer({
       }
     }
   }, [pickupDate, selectedCampus, pickupTime]);
+
+  const refreshLiveStock = (notifyUser = true) => {
+    if (!cartItems || cartItems.length === 0) return;
+    const ids = cartItems
+      .map((b) => Number(b.id ?? b.bookId))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (ids.length === 0) return;
+    bookApi
+      .getCampusAvailability(ids)
+      .then((map) => {
+        if (!map || Object.keys(map).length === 0) return;
+        setLiveStockMap(map);
+        applyCampusValidation(selectedCampus, map, notifyUser);
+      })
+      .catch(() => {});
+  };
+
+  useRealtimeSync(
+    () => {
+      refreshLiveStock(true);
+      borrowApi
+        .getActiveBorrowCount()
+        .then((count) => {
+          if (Number.isFinite(count)) setActiveBorrowCount(count);
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 10000, enabled: isOpen && cartItems.length > 0 }
+  );
 
   // Tải tồn kho thực tế theo 3 cơ sở khi mở giỏ
   useEffect(() => {
@@ -484,6 +515,10 @@ export default function CartDrawer({
       }
     } catch (err) {
       setIsSubmitting(false);
+      refreshLiveStock(true);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("uth-orders-changed"));
+      }
       setErrorMsg(
         err?.message || "Không thể tạo đơn mượn sách. Vui lòng thử lại!",
       );
@@ -814,7 +849,7 @@ export default function CartDrawer({
                       {/* Bìa sách 3D mô phỏng vật lý chân thực */}
                       <div
                         style={{
-                          backgroundColor: book.coverTheme?.bg || "#0f4c81",
+                          backgroundColor: getBookCoverColor(book),
                         }}
                         className="w-14 h-20 rounded-r-lg rounded-l-xs shadow-md flex flex-col justify-between p-1.5 text-white shrink-0 relative overflow-hidden group-hover:scale-102 transition-transform"
                       >

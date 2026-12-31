@@ -27,6 +27,9 @@ import {
   toggleBookmarkedId,
 } from "../../utils/studentSession";
 import { APP_EVENTS } from '../../utils/appEvents';
+import { getBookCoverColor } from "../../utils/bookCoverTheme";
+import bookApi from "../../services/bookApi";
+import { useRealtimeSync } from "../../services/realtimeSync";
 
 /**
  * BookDetailPage - Giao diện chi tiết giáo trình & tài liệu học thuật (Desktop Web - TV3)
@@ -50,6 +53,7 @@ export default function BookDetailPage({
   onSelectBook,
 }) {
   const navigate = useNavigate();
+  const [fetchedBook, setFetchedBook] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [bookmarkedIds, setBookmarkedIds] = useState(() => loadBookmarkedIds());
   useEffect(() => {
@@ -68,6 +72,50 @@ export default function BookDetailPage({
   );
   const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'toc' | 'copies'
   const [toastMsg, setToastMsg] = useState("");
+
+  // Đồng bộ tồn kho 3 cơ sở mới nhất theo thời gian thực khi xem chi tiết
+  const refreshBookDetail = () => {
+    if (!book?.id || typeof bookApi?.getBookById !== "function") return;
+    bookApi
+      .getBookById(book.id)
+      .then((fresh) => {
+        if (fresh) {
+          setFetchedBook({ id: book.id, data: fresh });
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!book?.id) return undefined;
+    let cancelled = false;
+    if (typeof bookApi?.getBookById === "function") {
+      bookApi
+        .getBookById(book.id)
+        .then((fresh) => {
+          if (!cancelled && fresh) {
+            setFetchedBook({ id: book.id, data: fresh });
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [book?.id]);
+
+  useRealtimeSync(refreshBookDetail, {
+    intervalMs: 12000,
+    enabled: Boolean(book?.id),
+    listenOrdersChanged: true,
+  });
+
+  const liveBook =
+    fetchedBook && book?.id && fetchedBook.id === book.id
+      ? { ...book, ...fetchedBook.data }
+      : book;
+  const liveAvailQty = Math.max(0, Number(liveBook?.availableQuantity ?? 0));
+  const isLiveOutOfStock = liveAvailQty <= 0;
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -145,11 +193,11 @@ export default function BookDetailPage({
     }
   };
 
-  // Tồn kho từng cơ sở UTH đồng bộ từ book.campusStock (CS1, CS2, CS3)
-  const campusStock = book.campusStock || {
-    CS1: book.cs1Quantity ?? Math.ceil((book.availableQuantity ?? 0) / 3),
-    CS2: book.cs2Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
-    CS3: book.cs3Quantity ?? Math.floor((book.availableQuantity ?? 0) / 3),
+  // Tồn kho từng cơ sở UTH đồng bộ từ liveBook.campusStock (CS1, CS2, CS3)
+  const campusStock = liveBook.campusStock || {
+    CS1: liveBook.cs1Quantity ?? Math.ceil((liveBook.availableQuantity ?? 0) / 3),
+    CS2: liveBook.cs2Quantity ?? Math.floor((liveBook.availableQuantity ?? 0) / 3),
+    CS3: liveBook.cs3Quantity ?? Math.floor((liveBook.availableQuantity ?? 0) / 3),
   };
   const shelfLabel = book.shelfLocation || book.location || "Kệ chính";
   const callPrefix = book.code ? book.code.substring(0, 8) : "UTH";
@@ -379,11 +427,23 @@ export default function BookDetailPage({
               <span className="text-xs font-bold uppercase tracking-wider text-[#00666B] bg-teal-50 border border-teal-200/80 px-3.5 py-1.5 rounded-full shadow-2xs">
                 {book.category}
               </span>
-              <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <div
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-bold shadow-2xs ${
+                  isLiveOutOfStock
+                    ? "bg-rose-50 border-rose-200 text-rose-700"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isLiveOutOfStock
+                      ? "bg-rose-500"
+                      : "bg-emerald-500 animate-pulse"
+                  }`}
+                />
                 <span className="tabular-nums">
-                  {book.statusText ||
-                    `Còn ${book.availableQuantity} cuốn sẵn sàng`}
+                  {liveBook.statusText ||
+                    `Còn ${liveAvailQty} cuốn sẵn sàng`}
                 </span>
               </div>
             </div>
@@ -391,7 +451,7 @@ export default function BookDetailPage({
             {/* Bìa sách 3D có gáy dập nổi, mép trang giấy và bóng đổ vật lý tự nhiên */}
             <div className="relative group my-2 flex flex-col items-center">
               <div
-                style={{ backgroundColor: book.coverTheme?.bg || "#00666B" }}
+                style={{ backgroundColor: getBookCoverColor(liveBook) }}
                 className="w-56 h-80 sm:w-64 sm:h-92 rounded-r-2xl rounded-l-xs text-white p-6 flex flex-col justify-between shadow-2xl relative transition-transform duration-300 hover:scale-[1.02] hover:-translate-y-1.5 z-1"
               >
                 {/* Gáy sách vật lý có độ bóng tả thực */}

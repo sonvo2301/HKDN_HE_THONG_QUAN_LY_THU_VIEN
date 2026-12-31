@@ -53,6 +53,7 @@ import {
   MAX_BOOKS_PER_STUDENT,
 } from "../services/borrowApi";
 import paymentApi from "../services/paymentApi";
+import { useRealtimeSync } from "../services/realtimeSync";
 import { QUICK_SUGGESTIONS, BOT_NAME } from "../data/chatbotKnowledge";
 import { useLibraryChat } from "../hooks/useLibraryChat";
 import { normalizeCampusCode, getCampusInfo } from "../utils/campusStock";
@@ -506,6 +507,7 @@ export default function MobileApp({ onLogout } = {}) {
   const [isLoadingBooks, setIsLoadingBooks] = useState(true);
   const [booksError, setBooksError] = useState("");
   const [booksReloadTick, setBooksReloadTick] = useState(0);
+  const loadStudentSummaryRef = useRef(() => {});
   const activeTab = resolveMobileTabFromPath(location.pathname);
   const routeBookId = extractBookIdFromPath(location.pathname);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -728,6 +730,25 @@ export default function MobileApp({ onLogout } = {}) {
     setBooksReloadTick((prev) => prev + 1);
   };
 
+  useRealtimeSync(
+    () => {
+      bookApi
+        .getBooks({ size: 50 })
+        .then((res) => {
+          const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
+          const list = Array.isArray(res?.content) ? res.content : [];
+          if (!isFallback && list.length > 0) {
+            setBooks(list);
+          }
+        })
+        .catch(() => {});
+      if (hasValidAuthToken()) {
+        loadStudentSummaryRef.current?.();
+      }
+    },
+    { intervalMs: 15000 }
+  );
+
   // Nạp mã QR thẻ sinh viên thật từ backend khi bật thẻ QR (gọi từ event handler)
   const fetchStudentCardQr = (force = false) => {
     if (!hasValidAuthToken()) {
@@ -948,12 +969,14 @@ export default function MobileApp({ onLogout } = {}) {
       setStudentProfile(getStoredStudentProfile());
       setBookmarkedIds(loadBookmarkedIds());
       setStudentQrData(null);
-      loadStudentSummary();
+      loadStudentSummaryRef.current = loadStudentSummary;
+    loadStudentSummary();
     };
     const syncBookmarksOnly = () => {
       setBookmarkedIds(loadBookmarkedIds());
     };
 
+    loadStudentSummaryRef.current = loadStudentSummary;
     loadStudentSummary();
     window.addEventListener(APP_EVENTS.ORDERS_CHANGED, loadStudentSummary);
     window.addEventListener(APP_EVENTS.AUTH_CHANGED, syncAuthAndSummary);

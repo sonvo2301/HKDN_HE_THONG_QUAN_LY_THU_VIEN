@@ -18,6 +18,7 @@ import defaultMockBooks from '../../mockPCBooks.json';
 import bookApi from '../../services/bookApi';
 import { matchBookSmart, expandQueryWithAI, normalizeUthCategory } from '../../services/aiSearchService';
 import { logWarn } from '../../utils/logger';
+import { useRealtimeSync } from '../../services/realtimeSync';
 
 /**
  * Component Skeleton Loader hiển thị khung xương khi tải dữ liệu từ API (Session 18 - TV3)
@@ -253,6 +254,38 @@ export default function BookListPage({
       clearTimeout(loaderTimer);
     };
   }, [searchQuery, selectedCategory, selectedType, selectedCampus, onlyAvailable, currentPage, pageSize, sortBy]);
+
+  useRealtimeSync(
+    () => {
+      bookApi
+        .getBooks({
+          search: searchQuery,
+          category: selectedCategory,
+          documentType: selectedType,
+          campus: selectedCampus,
+          onlyAvailable,
+          page: currentPage - 1,
+          size: pageSize,
+          sortBy:
+            sortBy === 'newest'
+              ? 'publishYear'
+              : sortBy === 'available'
+                ? 'availableQuantity'
+                : sortBy === 'title'
+                  ? 'title'
+                  : 'id',
+          sortDir: sortBy === 'newest' || sortBy === 'available' ? 'desc' : 'asc',
+        })
+        .then((res) => {
+          if (res && Array.isArray(res.content) && !res.isFallback) {
+            setLiveBooks(res.content);
+            setLiveTotalElements(res.totalElements);
+          }
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 15000, listenOrdersChanged: true }
+  );
 
   // Danh mục thống kê toàn bộ chuyên ngành từ Backend (fallback sang books prop khi offline/test)
   const categories = useMemo(() => {

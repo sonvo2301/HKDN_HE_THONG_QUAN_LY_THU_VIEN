@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
   X
 } from 'lucide-react'
 import axiosClient from '../services/axiosClient'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 
 const fineStatusLabels = {
   UNPAID: 'Chưa thanh toán',
@@ -92,13 +93,18 @@ export default function FineTrackingPage() {
   }
 
   /* Tai danh sach cac khoan phat that tu DB (/api/operations/fines) */
-  async function fetchFines() {
-    setLoading(true)
+  const searchKeywordRef = useRef(searchKeyword)
+  searchKeywordRef.current = searchKeyword
+  const selectedStatusRef = useRef(selectedStatus)
+  selectedStatusRef.current = selectedStatus
+
+  async function fetchFines({ silent = false } = {}) {
+    if (!silent) setLoading(true)
     try {
       const res = await axiosClient.get('/operations/fines', {
         params: {
-          keyword: searchKeyword.trim() || undefined,
-          status: selectedStatus !== 'ALL' ? selectedStatus : undefined,
+          keyword: searchKeywordRef.current.trim() || undefined,
+          status: selectedStatusRef.current !== 'ALL' ? selectedStatusRef.current : undefined,
           page: 0,
           size: 50
         }
@@ -147,17 +153,24 @@ export default function FineTrackingPage() {
       }
     } catch (err) {
       console.error('Lỗi tải danh sách nợ phạt:', err.message)
-      setIsLiveBackend(false)
-      setFines([])
-      showToast('Không thể tải danh sách nợ phạt từ máy chủ', 'error')
+      if (!silent) {
+        setIsLiveBackend(false)
+        setFines([])
+        showToast('Không thể tải danh sách nợ phạt từ máy chủ', 'error')
+      }
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
     fetchFines()
   }, [])
+
+  useAutoRefresh(() => fetchFines({ silent: true }), {
+    topics: ['/topic/orders'],
+    intervalMs: 12000
+  })
 
   /* Mo modal thu phat cho mot bien lai */
   function handleOpenCollectModal(fine) {

@@ -1,7 +1,6 @@
 import { normalizeCampusCode, getCampusInfo } from './campusStock';
+import { getBookCoverColor } from './bookCoverTheme';
 import { LIBRARY_POLICY } from '../constants/libraryConfig';
-
-const COVER_PALETTE = ['#0f4c81', '#065f46', '#991b1b', '#0e7490', '#4c1d95', '#0f766e'];
 
 function toIsoDateTimeString(value) {
   if (!value) return null;
@@ -225,7 +224,11 @@ export function mapLoanFromApi(raw) {
     campus: campusInfo.fullName,
     shelfLocation: normalizedShelf,
     callNumber: raw.callNumber || code,
-    coverBg: raw.coverBg || COVER_PALETTE[Number(id || 0) % COVER_PALETTE.length],
+    coverBg: getBookCoverColor({
+      category: resolvedCategory,
+      shelfLocation: normalizedShelf,
+      code,
+    }),
     copyCode: raw.copyCode || null,
     copyBarcode: raw.copyCode || raw.copyBarcode || `UTH-BC-${id}`,
     librarian: raw.librarian || 'Thủ thư trực quầy UTH',

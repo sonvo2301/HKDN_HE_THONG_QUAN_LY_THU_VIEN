@@ -28,6 +28,7 @@ import DataLoadError from '../components/common/DataLoadError';
 import LoanCardSkeleton from '../components/responsive/LoanCardSkeleton';
 import { downloadReceiptPdfFile } from '../utils/receiptExport';
 import { APP_EVENTS } from '../utils/appEvents';
+import { useRealtimeSync } from '../services/realtimeSync';
 
 /**
  * LoanHistoryPage - Trang Lịch sử mượn trả & Đối soát tiền phạt cho Mobile/Tablet (TV2)
@@ -154,6 +155,24 @@ export default function LoanHistoryPage({
       window.removeEventListener(APP_EVENTS.ORDERS_CHANGED, loadHistory);
     };
   }, []);
+
+  useRealtimeSync(
+    () => {
+      fetchHistorySnapshot()
+        .then(([data, finesData]) => {
+          setDataLoadError(false);
+          setHistory(mapReturnedHistoryItemsFromOrders(data, finesData));
+          if (Array.isArray(finesData)) {
+            const totalUnpaid = finesData
+              .filter((f) => f?.status === 'UNPAID')
+              .reduce((sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0), 0);
+            setUnpaidFineTotal(totalUnpaid);
+          }
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 15000 }
+  );
 
   const handleRefreshHistory = () => {
     setIsLoading(true);

@@ -34,6 +34,8 @@ import {
   getBookCampusQty,
   getCampusInfo,
 } from '../utils/campusStock';
+import { getBookCoverColor } from '../utils/bookCoverTheme';
+import { useRealtimeSync } from '../services/realtimeSync';
 import mockPCBooks from '../mockPCBooks.json';
 import { STORAGE_KEYS } from '../constants/libraryConfig';
 import { readStorageItem, writeStorageItem, removeStorageItem } from '../utils/storage';
@@ -96,7 +98,7 @@ export function MobileBookCard({
       >
         <div className="flex items-start gap-3 min-w-0">
           <div
-            style={{ backgroundColor: book.coverTheme?.bg || '#00666b' }}
+            style={{ backgroundColor: getBookCoverColor(book) }}
             className="w-14 h-20 rounded-r-md rounded-l-sm text-white p-1.5 flex flex-col justify-between shadow-sm shrink-0 relative overflow-hidden"
           >
             <div className="absolute inset-y-0 left-0 w-1.5 bg-black/25 border-r border-white/20" />
@@ -214,7 +216,7 @@ export function MobileBookCard({
         </div>
 
         <div
-          style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
+          style={{ backgroundColor: getBookCoverColor(book) }}
           className="w-28 h-[9.5rem] sm:w-32 sm:h-44 md:w-36 md:h-48 rounded-r-lg rounded-l-sm text-white p-2.5 sm:p-3 md:p-3.5 flex flex-col justify-between shadow-[0_16px_32px_-4px_rgba(0,0,0,0.42)] relative transition-all duration-300 group-hover:scale-105 group-hover:-translate-y-1 z-[1]"
         >
           <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-white/20 rounded-r-lg pointer-events-none" />
@@ -952,6 +954,41 @@ export default function BookListPage({
     filterSignature,
     retryTick,
   ]);
+
+  useRealtimeSync(
+    () => {
+      if (propBooks || isLoadingBooks) return;
+      bookApi
+        .getBooks({
+          search: searchQuery,
+          category: selectedCategory,
+          documentType: selectedType,
+          campus: selectedCampus,
+          onlyAvailable,
+          sortBy: apiSort.sortBy,
+          sortDir: apiSort.sortDir,
+          page: Math.max(0, currentPage - 1),
+          size: PAGE_SIZE,
+        })
+        .then((res) => {
+          const list = Array.isArray(res?.content) ? res.content : null;
+          const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
+          if (!isFallback && list && typeof res.totalElements === 'number') {
+            if (isDefaultQuery && list.length > 0) {
+              setInternalBooks(list);
+            }
+            setLiveQuery({
+              items: list,
+              total: res.totalElements,
+              sig: filterSignature,
+              page: currentPage,
+            });
+          }
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 15000, listenOrdersChanged: true, enabled: !propBooks }
+  );
 
   const usingLiveServer =
     !propBooks &&

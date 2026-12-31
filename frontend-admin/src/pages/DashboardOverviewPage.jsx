@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
@@ -23,6 +23,7 @@ import { Bar, Doughnut } from 'react-chartjs-2'
 import MetricCard from '../components/MetricCard'
 import aiApi from '../services/aiApi'
 import statsApi from '../services/statsApi'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 
 /* Đăng ký các mô-đun cần thiết của Chart.js để vẽ biểu đồ */
 ChartJS.register(
@@ -49,30 +50,41 @@ export default function DashboardOverviewPage() {
   const [recentOrders, setRecentOrders] = useState([])
   const [chatFeedbackMetrics, setChatFeedbackMetrics] = useState(null)
   const [loading, setLoading] = useState(true)
+  const mountedRef = useRef(true)
+
+  async function loadDashboardData({ silent = false } = {}) {
+    try {
+      const [metricData, ordersForChart, shareData, ordersData] = await Promise.all([
+        statsApi.getMetrics(),
+        statsApi.getActivityOrders(),
+        statsApi.getCategoryShare(),
+        statsApi.getRecentOrders(),
+      ])
+
+      if (!mountedRef.current) return
+      setMetrics(metricData)
+      setActivityOrders(ordersForChart)
+      setCategoryShare(shareData)
+      setRecentOrders(ordersData)
+    } catch (error) {
+      console.error('Lỗi khi tải dữ liệu trang tổng quan:', error)
+    } finally {
+      if (!silent && mountedRef.current) setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    async function loadDashboardData() {
-      try {
-        const [metricData, ordersForChart, shareData, ordersData] = await Promise.all([
-          statsApi.getMetrics(),
-          statsApi.getActivityOrders(),
-          statsApi.getCategoryShare(),
-          statsApi.getRecentOrders(),
-        ])
-
-        setMetrics(metricData)
-        setActivityOrders(ordersForChart)
-        setCategoryShare(shareData)
-        setRecentOrders(ordersData)
-      } catch (error) {
-        console.error('Lỗi khi tải dữ liệu trang tổng quan:', error)
-      } finally {
-        setLoading(false)
-      }
-    }
-
+    mountedRef.current = true
     loadDashboardData()
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
+
+  useAutoRefresh(() => loadDashboardData({ silent: true }), {
+    topics: ['/topic/orders'],
+    intervalMs: 12000
+  })
 
   useEffect(() => {
     let active = true
