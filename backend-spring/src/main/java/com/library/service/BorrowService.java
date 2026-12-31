@@ -367,6 +367,12 @@ public class BorrowService {
         result.put("totalAmount", totalAmount);
         result.put("fineCodes", fineCodes);
         result.put("settledBorrowDetailIds", settledIds);
+
+        messagingTemplate.convertAndSend("/topic/orders", Map.of(
+                "event", "OVERDUE_FINE_PAID",
+                "userId", userId,
+                "totalAmount", totalAmount));
+
         return result;
     }
 
@@ -454,6 +460,12 @@ public class BorrowService {
         responseData.put("newDueDate", newDueDate);
         responseData.put("renewalCount", detail.getRenewalCount());
         responseData.put("remainingRenewals", Math.max(0, MAX_RENEWAL_COUNT - detail.getRenewalCount()));
+
+        messagingTemplate.convertAndSend("/topic/orders", Map.of(
+                "event", "BOOK_RENEWED",
+                "borrowDetailId", detail.getId(),
+                "renewalCount", detail.getRenewalCount()));
+
         return responseData;
     }
 
@@ -1014,6 +1026,12 @@ public class BorrowService {
         order.setCancelledAt(LocalDateTime.now());
         BorrowOrder saved = borrowOrderRepository.save(order);
         initializeOrderAssociations(saved);
+
+        messagingTemplate.convertAndSend("/topic/orders", Map.of(
+                "event", "ORDER_CANCELLED",
+                "orderCode", saved.getOrderCode(),
+                "pickupCampus", campus));
+
         return saved;
     }
 

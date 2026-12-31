@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import adminApi from '../services/adminApi'
 import { TopbarActions } from '../components/TopbarContext'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 
 const ROLE_LABELS = {
   STUDENT: 'Sinh viên',
@@ -66,31 +67,45 @@ export default function UserManagementPage() {
     setTimeout(() => setToastMessage(null), 3500)
   }
 
+  const searchKeywordRef = useRef(searchKeyword)
+  searchKeywordRef.current = searchKeyword
+  const selectedRoleRef = useRef(selectedRole)
+  selectedRoleRef.current = selectedRole
+  const selectedStatusRef = useRef(selectedStatus)
+  selectedStatusRef.current = selectedStatus
+
   /* Tai danh sach nguoi dung that tu Database */
-  async function fetchUsers() {
-    setLoading(true)
+  async function fetchUsers({ silent = false } = {}) {
+    if (!silent) setLoading(true)
     try {
       const result = await adminApi.getUsers({
-        keyword: searchKeyword,
-        role: selectedRole,
-        status: selectedStatus,
+        keyword: searchKeywordRef.current,
+        role: selectedRoleRef.current,
+        status: selectedStatusRef.current,
         page: 0,
         size: 100
       })
       setUsers(Array.isArray(result?.users) ? result.users : [])
-      setCurrentPage(1)
+      if (!silent) setCurrentPage(1)
     } catch (err) {
       console.error('Lỗi tải danh sách người dùng:', err)
-      showToast('Không thể tải danh sách người dùng từ máy chủ', 'error')
-      setUsers([])
+      if (!silent) {
+        showToast('Không thể tải danh sách người dùng từ máy chủ', 'error')
+        setUsers([])
+      }
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
     fetchUsers()
   }, [])
+
+  useAutoRefresh(() => fetchUsers({ silent: true }), {
+    topics: ['/topic/orders'],
+    intervalMs: 15000
+  })
 
   /* Thong ke nhanh tu du lieu that dang tai */
   const totalUsers = users.length
@@ -414,12 +429,12 @@ export default function UserManagementPage() {
               <thead>
                 <tr>
                   <th style={{ width: '13%' }}>TÊN ĐĂNG NHẬP / MSSV</th>
-                  <th style={{ width: '15%' }}>HỌ VÀ TÊN</th>
-                  <th style={{ width: '23%' }}>LIÊN HỆ</th>
-                  <th style={{ width: '13%' }}>VAI TRÒ</th>
+                  <th style={{ width: '14%' }}>HỌ VÀ TÊN</th>
+                  <th style={{ width: '20%' }}>LIÊN HỆ</th>
+                  <th style={{ width: '12%' }}>VAI TRÒ</th>
                   <th style={{ width: '12%' }}>TRẠNG THÁI</th>
                   <th style={{ width: '10%' }}>NGÀY TẠO</th>
-                  <th style={{ width: '14%', textAlign: 'right' }}>THAO TÁC</th>
+                  <th style={{ width: '19%', textAlign: 'center', whiteSpace: 'nowrap' }}>THAO TÁC</th>
                 </tr>
               </thead>
               <tbody>
@@ -489,8 +504,8 @@ export default function UserManagementPage() {
                       <td style={{ fontSize: '12px', color: '#64748b' }}>
                         {formatDate(user.createdAt)}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', justifyContent: 'center', flexWrap: 'nowrap' }}>
                           <button
                             type="button"
                             className="icon-button"

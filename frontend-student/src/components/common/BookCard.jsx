@@ -1,5 +1,6 @@
 import React from 'react';
 import { Plus, Eye, Check, MapPin, BookOpen } from 'lucide-react';
+import { getBookCoverColor } from '../../utils/bookCoverTheme';
 
 /**
  * Component BookCard - Thiết kế chuẩn Impeccable cho Desktop (TV3):
@@ -41,6 +42,10 @@ const BookCard = ({
         ['Giáo trình chính', 'Sách tham khảo', 'Sách chuyên ngành'].includes(book.type) ? book.type : null
     );
 
+    const availQty = Math.max(0, Number(book.availableQuantity ?? 0));
+    const isOutOfStock = availQty <= 0;
+    const majorCoverBg = getBookCoverColor(book);
+
     const campusStockEntries = [
         { code: 'CS1', name: 'Cơ sở 1 (Bình Thạnh)', qty: book.campusStock?.CS1 ?? book.cs1Quantity },
         { code: 'CS2', name: 'Cơ sở 2 (Thủ Đức)', qty: book.campusStock?.CS2 ?? book.cs2Quantity },
@@ -58,7 +63,7 @@ const BookCard = ({
                 <div className="flex items-start sm:items-center gap-4 flex-1 min-w-0">
                     {/* Bìa sách 3D thu nhỏ */}
                     <div
-                        style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
+                        style={{ backgroundColor: majorCoverBg }}
                         className="w-16 h-[5.5rem] rounded-r-md rounded-l-xs text-white p-1.5 flex flex-col justify-between shadow-md relative shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
                     >
                         <div className="absolute inset-y-0 left-0 w-1.5 bg-black/25 rounded-l-xs border-r border-white/20" />
@@ -100,25 +105,38 @@ const BookCard = ({
                                 </>
                             )}
                         </div>
-                        {docTypeLabel && (
-                            <p className="text-[11px] text-slate-500 font-medium">
-                                {docTypeLabel}
-                            </p>
+                        {(docTypeLabel || book.location) && (
+                            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                                {docTypeLabel && (
+                                    <p className="text-slate-500 font-medium">
+                                        {docTypeLabel}
+                                    </p>
+                                )}
+                                {book.location && (
+                                    <div className="inline-flex items-center gap-1 text-slate-600 font-semibold">
+                                        <MapPin className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
+                                        <span>{book.location}</span>
+                                    </div>
+                                )}
+                            </div>
                         )}
 
-                        {/* Vị trí kệ & Tình trạng kho */}
+                        {/* Tình trạng kho */}
                         <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                <span>{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
+                            <div
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border font-bold text-[11px] ${
+                                    isOutOfStock
+                                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                }`}
+                            >
+                                <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                        isOutOfStock ? 'bg-rose-500' : 'bg-emerald-500 animate-pulse'
+                                    }`}
+                                />
+                                <span>{book.statusText || `Còn ${availQty} cuốn sẵn sàng`}</span>
                             </div>
-
-                            {book.location && (
-                                <div className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-medium">
-                                    <MapPin className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
-                                    <span>{book.location}</span>
-                                </div>
-                            )}
                         </div>
 
                         {campusStockEntries.length > 0 && (
@@ -218,7 +236,7 @@ const BookCard = ({
 
                 {/* Khối sách vật lý 3D nổi bật */}
                 <div
-                    style={{ backgroundColor: book.coverTheme?.bg || '#00666B' }}
+                    style={{ backgroundColor: majorCoverBg }}
                     className="w-28 h-[9.5rem] sm:w-32 sm:h-44 md:w-36 md:h-48 rounded-r-lg rounded-l-xs text-white p-2.5 sm:p-3 md:p-3.5 flex flex-col justify-between shadow-[0_16px_32px_-4px_rgba(0,0,0,0.42)] relative transition-all duration-300 group-hover:scale-105 group-hover:-translate-y-1 z-1"
                 >
                     {/* Ánh sáng phản chiếu mặt bìa bóng */}
@@ -272,32 +290,49 @@ const BookCard = ({
                         {book.title}
                     </h3>
 
-                    {/* Tác giả & Loại tài liệu */}
+                    {/* Tác giả, Loại tài liệu & Vị trí kệ cùng hàng */}
                     <div className="space-y-0.5 min-w-0">
                         <p className="text-xs text-slate-500 truncate font-medium">
                             Tác giả: <span className="text-slate-700 font-semibold">{book.author}</span>
                         </p>
-                        {docTypeLabel && (
-                            <p className="text-[11px] text-slate-400 font-medium truncate">
-                                {docTypeLabel}
-                            </p>
+                        {(docTypeLabel || book.location) && (
+                            <div className="flex items-center justify-between gap-2 min-w-0">
+                                {docTypeLabel ? (
+                                    <p className="text-[11px] text-slate-400 font-medium truncate min-w-0">
+                                        {docTypeLabel}
+                                    </p>
+                                ) : (
+                                    <span />
+                                )}
+                                {book.location && (
+                                    <p
+                                        className="text-[11px] text-slate-600 font-semibold flex items-center gap-1 shrink-0 max-w-[45%]"
+                                        title={`Vị trí kệ: ${book.location}`}
+                                    >
+                                        <MapPin className="w-3 h-3 text-[#00666B] shrink-0" />
+                                        <span className="truncate">{book.location}</span>
+                                    </p>
+                                )}
+                            </div>
                         )}
                     </div>
-
-                    {/* Vị trí kệ sách */}
-                    {book.location && (
-                        <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
-                            <MapPin className="w-3 h-3 text-[#00666B] shrink-0" />
-                            <span className="truncate">{book.location}</span>
-                        </p>
-                    )}
 
                     {/* Tình trạng khả dụng & phân bổ 3 cơ sở */}
                     <div className="pt-1 space-y-1.5">
                         <div className="space-y-1.5">
-                            <div className="w-full h-8 px-3 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                                <span className="truncate">{book.statusText || `Còn ${book.availableQuantity} cuốn sẵn sàng`}</span>
+                            <div
+                                className={`w-full h-8 px-3 rounded-lg border text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 ${
+                                    isOutOfStock
+                                        ? 'bg-rose-50 border-rose-200/90 text-rose-700'
+                                        : 'bg-emerald-50 border-emerald-200/80 text-emerald-900'
+                                }`}
+                            >
+                                <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${
+                                        isOutOfStock ? 'bg-rose-500' : 'bg-emerald-500 animate-pulse'
+                                    }`}
+                                />
+                                <span className="truncate">{book.statusText || `Còn ${availQty} cuốn sẵn sàng`}</span>
                             </div>
                         </div>
                         {campusStockEntries.length > 0 && (

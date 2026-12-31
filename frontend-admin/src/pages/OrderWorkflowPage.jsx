@@ -29,6 +29,7 @@ import bookCopyApi from '../services/bookCopyApi'
 import socketClient from '../services/socketClient'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
 import { TopbarActions } from '../components/TopbarContext'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 import {
   getBookConditionMeta,
   getHighestSeverityCondition,
@@ -128,6 +129,10 @@ export default function OrderWorkflowPage() {
   selectedOrderRef.current = selectedOrder
   const borrowConditionsRef = useRef([])
   borrowConditionsRef.current = borrowConditions
+  const searchKeywordRef = useRef(searchKeyword)
+  searchKeywordRef.current = searchKeyword
+  const selectedDateRef = useRef(selectedDate)
+  selectedDateRef.current = selectedDate
 
   function scrollToStage(stageId) {
     const el = stageSectionRefs.current[stageId]
@@ -155,25 +160,38 @@ export default function OrderWorkflowPage() {
   }
 
   /* Tai danh sach don muon tu orderApi */
-  async function fetchOrders() {
-    setLoading(true)
+  async function fetchOrders({ silent = false } = {}) {
+    if (!silent) setLoading(true)
     try {
       const data = await orderApi.getAll({
-        search: searchKeyword,
-        pickupDate: selectedDate || undefined
+        search: searchKeywordRef.current,
+        pickupDate: selectedDateRef.current || undefined
       })
       setOrders(data)
+      // Neu dang mo modal chi tiet va don vua doi trang thai tu noi khac, cap nhat thong tin don ma khong ghi de tinh trang sach dang quet
+      const currentOpen = selectedOrderRef.current
+      if (silent && currentOpen?.id != null && Array.isArray(data)) {
+        const matched = data.find((o) => String(o.id) === String(currentOpen.id))
+        if (matched && matched.status !== currentOpen.status) {
+          setSelectedOrder(matched)
+        }
+      }
     } catch (err) {
       console.error('Lỗi khi tải danh sách đơn mượn:', err)
-      showToast('Không thể tải danh sách đơn mượn', 'error')
+      if (!silent) showToast('Không thể tải danh sách đơn mượn', 'error')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
     fetchOrders()
   }, [])
+
+  useAutoRefresh(() => fetchOrders({ silent: true }), {
+    topics: ['/topic/orders'],
+    intervalMs: 12000
+  })
 
   /* Tu dong cuon va nhan manh muc trang thai khi dieu huong tu trang Tong quan (VD: Don moi cho soan) */
   useEffect(() => {
@@ -874,6 +892,7 @@ export default function OrderWorkflowPage() {
 
   /* Hien thi nut chuyen trang thai theo tung giai doan don */
   function renderStageActionButtons(order, compact = false) {
+    if (isAdmin) return null
     const btnPadding = compact ? '4px 6px' : '5px 9px'
     const btnFont = compact ? '10px' : '11px'
 
@@ -957,15 +976,17 @@ export default function OrderWorkflowPage() {
 
       {/* Nut thao tac dua len Topbar */}
       <TopbarActions>
-        <button
-          type="button"
-          className="button button--secondary"
-          style={{ whiteSpace: 'nowrap' }}
-          onClick={() => setIsQrModalOpen(true)}
-          title="Nhập hoặc quét chuỗi QR để bàn giao nhanh"
-        >
-          <QrCode size={15} /> Quét nhận sách
-        </button>
+        {!isAdmin && (
+          <button
+            type="button"
+            className="button button--secondary"
+            style={{ whiteSpace: 'nowrap' }}
+            onClick={() => setIsQrModalOpen(true)}
+            title="Nhập hoặc quét chuỗi QR để bàn giao nhanh"
+          >
+            <QrCode size={15} /> Quét nhận sách
+          </button>
+        )}
         <button
           type="button"
           className="button button--secondary"
@@ -1714,19 +1735,21 @@ export default function OrderWorkflowPage() {
 
               {['NEW', 'PENDING', 'PROCESSING'].includes(selectedOrder.status) ? (
                 <>
-                  <div
-                    style={{
-                      padding: '9px 12px',
-                      marginBottom: '10px',
-                      borderRadius: '8px',
-                      background: '#fffbeb',
-                      border: '1px solid #fde68a',
-                      fontSize: '11.5px',
-                      color: '#92400e'
-                    }}
-                  >
-                    Đơn đang ở trạng thái <strong>Chờ soạn sách</strong>. Thủ thư chỉ cần gom đúng đầu sách theo vị trí kệ rồi bấm <strong>Xác nhận đã soạn xong</strong>. Việc quét mã bản sao và kiểm tra tình trạng sẽ thực hiện ở bước Bàn giao.
-                  </div>
+                  {!isAdmin && (
+                    <div
+                      style={{
+                        padding: '9px 12px',
+                        marginBottom: '10px',
+                        borderRadius: '8px',
+                        background: '#fffbeb',
+                        border: '1px solid #fde68a',
+                        fontSize: '11.5px',
+                        color: '#92400e'
+                      }}
+                    >
+                      Đơn đang ở trạng thái <strong>Chờ soạn sách</strong>. Thủ thư chỉ cần gom đúng đầu sách theo vị trí kệ rồi bấm <strong>Xác nhận đã soạn xong</strong>. Việc quét mã bản sao và kiểm tra tình trạng sẽ thực hiện ở bước Bàn giao.
+                    </div>
+                  )}
                   <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
                     <table className="order-list-table" style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}>
                       <thead style={{ background: '#f8fafc' }}>
@@ -1768,7 +1791,7 @@ export default function OrderWorkflowPage() {
                     </table>
                   </div>
                 </>
-              ) : selectedOrder.status === 'READY_FOR_PICKUP' ? (
+              ) : !isAdmin && selectedOrder.status === 'READY_FOR_PICKUP' ? (
                 <>
                   <div
                     style={{
@@ -2122,7 +2145,7 @@ export default function OrderWorkflowPage() {
                 Đóng
               </button>
 
-              {(selectedOrder.status === 'NEW' || selectedOrder.status === 'PENDING') && (
+              {!isAdmin && (selectedOrder.status === 'NEW' || selectedOrder.status === 'PENDING') && (
                 <button
                   type="button"
                   className="button button--primary"
@@ -2134,7 +2157,7 @@ export default function OrderWorkflowPage() {
                 </button>
               )}
 
-              {selectedOrder.status === 'PROCESSING' && (
+              {!isAdmin && selectedOrder.status === 'PROCESSING' && (
                 <button
                   type="button"
                   className="button button--primary"
@@ -2144,7 +2167,7 @@ export default function OrderWorkflowPage() {
                 </button>
               )}
 
-              {selectedOrder.status === 'READY_FOR_PICKUP' && (
+              {!isAdmin && selectedOrder.status === 'READY_FOR_PICKUP' && (
                 <button
                   type="button"
                   className="button button--primary"

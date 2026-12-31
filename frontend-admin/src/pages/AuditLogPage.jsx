@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import axiosClient from '../services/axiosClient'
 import { TopbarActions } from '../components/TopbarContext'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 
 /*
   Chuyen doi ban ghi nghiep vu that tu Database (don muon, tra sach, thu phat)
@@ -137,9 +138,14 @@ export default function AuditLogPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
+  const searchKeywordRef = useRef(searchKeyword)
+  searchKeywordRef.current = searchKeyword
+  const selectedActionRef = useRef(selectedAction)
+  selectedActionRef.current = selectedAction
+
   /* Tai danh sach nhat ky hoat dong that tu Database (/api/borrows & /api/operations/fines) */
-  async function fetchAuditLogs() {
-    setLoading(true)
+  async function fetchAuditLogs({ silent = false } = {}) {
+    if (!silent) setLoading(true)
     try {
       const [borrowsRes, finesRes] = await Promise.all([
         axiosClient.get('/borrows', { params: { size: 100 } }).catch(() => null),
@@ -162,12 +168,12 @@ export default function AuditLogPage() {
 
       let list = buildRealAuditLogs(ordersList, finesList)
 
-      if (selectedAction !== 'ALL') {
-        list = list.filter((item) => item.action === selectedAction)
+      if (selectedActionRef.current !== 'ALL') {
+        list = list.filter((item) => item.action === selectedActionRef.current)
       }
 
-      if (searchKeyword.trim()) {
-        const kw = searchKeyword.toLowerCase()
+      if (searchKeywordRef.current.trim()) {
+        const kw = searchKeywordRef.current.toLowerCase()
         list = list.filter(
           (item) =>
             item.librarianName?.toLowerCase().includes(kw) ||
@@ -180,15 +186,20 @@ export default function AuditLogPage() {
       setLogs(list)
     } catch (err) {
       console.error('Lỗi tải nhật ký hoạt động từ DB:', err.message)
-      setLogs([])
+      if (!silent) setLogs([])
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
     fetchAuditLogs()
   }, [])
+
+  useAutoRefresh(() => fetchAuditLogs({ silent: true }), {
+    topics: ['/topic/orders'],
+    intervalMs: 15000
+  })
 
   /* Thong ke nhanh */
   const totalLogs = logs.length

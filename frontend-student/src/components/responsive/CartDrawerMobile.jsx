@@ -38,19 +38,12 @@ import {
   getAvailableCampusesForBook,
   evaluateCartForCampus,
 } from "../../utils/campusStock";
+import { getBookCoverColor } from "../../utils/bookCoverTheme";
+import { useRealtimeSync } from "../../services/realtimeSync";
 
 const CAMPUSES = UTH_CAMPUSES;
 
 const TIME_SLOTS = PICKUP_TIME_SLOTS;
-
-const COVER_BG_CLASSES = [
-  "bg-[#00595e]",
-  "bg-[#0f4c81]",
-  "bg-[#065f46]",
-  "bg-[#1e3a8a]",
-  "bg-[#4c1d95]",
-  "bg-[#7c2d12]",
-];
 
 const WEEKDAY_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
@@ -230,14 +223,11 @@ export default function CartDrawerMobile({
     }
 
     if (evaluation.unavailableBooks.length > 0 && notifyUser) {
-      const names = evaluation.unavailableBooks
-        .map((b) => `"${b.title}"`)
-        .join(", ");
       setCampusNotice({
         campusCode: campusId,
         campusName: campusObj.displayName || campusObj.name,
         unavailableBooks: evaluation.unavailableBooks,
-        message: `${campusObj.name} hiện không có tồn kho cho ${evaluation.unavailableBooks.length} cuốn: ${names}. Hệ thống đã tự động bỏ tích các cuốn không phù hợp.`,
+        message: `${campusObj.displayName || campusObj.name} hiện không có tồn kho cho ${evaluation.unavailableBooks.length} cuốn:`,
       });
       if (onShowToast) {
         onShowToast(
@@ -249,6 +239,34 @@ export default function CartDrawerMobile({
     }
     return evaluation;
   };
+
+  const refreshLiveStock = (notifyUser = true) => {
+    if (!cartItems || cartItems.length === 0) return;
+    const ids = cartItems
+      .map((b) => Number(b.id ?? b.bookId))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (ids.length === 0) return;
+    bookApi
+      .getCampusAvailability(ids)
+      .then((map) => {
+        if (!map || Object.keys(map).length === 0) return;
+        setLiveStockMap(map);
+        applyCampusValidation(selectedCampus, map, notifyUser);
+      })
+      .catch(() => {});
+  };
+
+  useRealtimeSync(
+    () => {
+      refreshLiveStock(true);
+      Promise.resolve(borrowApi.getActiveBorrowCount?.())
+        .then((count) => {
+          if (Number.isFinite(count)) setFetchedBorrowCount(count);
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 10000, enabled: isOpen && cartItems.length > 0 }
+  );
 
   useEffect(() => {
     if (!isOpen || !cartItems || cartItems.length === 0) return undefined;
@@ -630,6 +648,10 @@ export default function CartDrawerMobile({
       handleSafeClose();
     } catch (err) {
       setIsSubmitting(false);
+      refreshLiveStock(true);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("uth-orders-changed"));
+      }
       setErrorMsg(
         err?.message || "Không thể tạo đơn mượn sách. Vui lòng thử lại!",
       );
@@ -949,38 +971,59 @@ export default function CartDrawerMobile({
               {campusNotice && (
                 <div
                   role="alert"
-                  className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-1.5"
+                  className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2 shadow-2xs"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-1.5">
+                    <div className="flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      <div>
-                        <strong className="block text-amber-900">
-                          Đã tự động bỏ tích sách hết kho tại{" "}
-                          {campusNotice.campusName}
-                        </strong>
-                        <p className="text-amber-800 leading-snug mt-0.5">
+                      <div className="space-y-1">
+                        <p className="font-bold text-amber-900 leading-snug">
                           {campusNotice.message}
                         </p>
+                        {Array.isArray(campusNotice.unavailableBooks) && (
+                          <ul className="space-y-0.5 pt-0.5 text-[11px]">
+                            {campusNotice.unavailableBooks.map((ub, idx) => (
+                              <li key={ub.id || idx} className="text-amber-900">
+                                • <strong>{ub.title}</strong>:{" "}
+                                {ub._alternativeCampuses?.length > 0
+                                  ? `Còn tại ${ub._alternativeCampuses.map((a) => `${a.name} (${a.qty})`).join(", ")}`
+                                  : "Hết hàng trên cả 3 cơ sở"}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setCampusNotice(null)}
-                      className="text-amber-600 hover:text-amber-900 cursor-pointer shrink-0"
+                      className="p-1 text-amber-600 hover:text-amber-900 cursor-pointer shrink-0"
+                      aria-label="Đóng cảnh báo"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                  {bestCampus &&
+                    bestCampus.id !== selectedCampus &&
+                    bestCampus.count > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSelectCampus(bestCampus.id, {
+                            recheckAllAvailable: true,
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] cursor-pointer transition-colors"
+                      >
+                        Chuyển sang {bestCampus.displayName || bestCampus.name} (Đủ {bestCampus.count}/
+                        {currentCount} cuốn)
+                      </button>
+                    )}
                 </div>
               )}
 
               <div className="space-y-2.5">
                 {cartItems.map((book, index) => {
-                  const coverClass =
-                    COVER_BG_CLASSES[
-                      Number(book.id || index) % COVER_BG_CLASSES.length
-                    ];
                   const idKey = String(book.id ?? book.bookId ?? index);
                   const campusQty = getBookCampusQty(
                     book,
@@ -1020,7 +1063,7 @@ export default function CartDrawerMobile({
                         />
                       </div>
 
-                      {/* Bìa thu nhỏ gọn đẹp không dùng inline style */}
+                      {/* Bìa thu nhỏ đồng bộ theo màu chuyên ngành UTH */}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1030,7 +1073,8 @@ export default function CartDrawerMobile({
                             onSelectBook(book);
                           }
                         }}
-                        className={`w-12 h-16 rounded-lg ${coverClass} text-white p-1.5 flex flex-col justify-between shrink-0 shadow-sm relative overflow-hidden text-left cursor-pointer`}
+                        style={{ backgroundColor: getBookCoverColor(book) }}
+                        className="w-12 h-16 rounded-lg text-white p-1.5 flex flex-col justify-between shrink-0 shadow-sm relative overflow-hidden text-left cursor-pointer"
                         title="Xem chi tiết sách"
                       >
                         <div className="absolute inset-y-0 left-0 w-1 bg-black/25" />

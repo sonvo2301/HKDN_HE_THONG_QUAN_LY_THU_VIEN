@@ -46,6 +46,8 @@ import {
   normalizeCampusCode,
   getCampusInfo,
 } from '../../utils/campusStock';
+import { getBookCoverColor } from '../../utils/bookCoverTheme';
+import { useRealtimeSync } from '../../services/realtimeSync';
 import LoanCardSkeleton from './LoanCardSkeleton';
 import DataLoadError from '../common/DataLoadError';
 import OverdueFineQrModal from '../common/OverdueFineQrModal';
@@ -1386,6 +1388,17 @@ export default function LoansCardListMobile({
     };
   }, []);
 
+  useRealtimeSync(
+    () => {
+      fetchAllLoanData()
+        .then((data) => {
+          applyLoanData(data);
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 10000 }
+  );
+
   // Báo trạng thái modal ra MobileApp & khóa cuộn nền + đóng modal bằng phím Escape
   const hasOpenModal = Boolean(
     selectedDetailLoan || isScheduleModalOpen || qrFineModal.open || isRenewModalOpen
@@ -2617,7 +2630,7 @@ export default function LoansCardListMobile({
                           <div
                             onClick={() => setSelectedDetailLoan(loan)}
                             className="w-11 h-14 rounded-xl text-white flex items-center justify-center text-[10px] font-black tracking-tight shrink-0 shadow-sm px-1 text-center leading-tight cursor-pointer"
-                            style={{ backgroundColor: loan.coverBg }}
+                            style={{ backgroundColor: getBookCoverColor(loan) }}
                           >
                             {(loan.code || 'UTH').split('-')[0]}
                           </div>

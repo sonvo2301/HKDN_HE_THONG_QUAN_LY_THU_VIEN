@@ -8,6 +8,7 @@ import {
 } from "../../utils/studentSession";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import DataLoadError from "../common/DataLoadError";
+import { useRealtimeSync } from "../../services/realtimeSync";
 import {
   History,
   Search,
@@ -116,6 +117,27 @@ export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
       window.removeEventListener("uth-orders-changed", loadHistory);
     };
   }, []);
+
+  useRealtimeSync(
+    () => {
+      Promise.all([borrowApi.getMyOrders(), borrowApi.getMyFines()])
+        .then(([data, finesData]) => {
+          setDataLoadError(false);
+          setHistoryList(mapReturnedHistoryItemsFromOrders(data, finesData));
+          if (Array.isArray(finesData)) {
+            const totalUnpaid = finesData
+              .filter((f) => f.status === "UNPAID")
+              .reduce(
+                (sum, f) => sum + (Number(f.totalAmount ?? f.amount ?? 0) || 0),
+                0
+              );
+            setUnpaidFineTotal(totalUnpaid);
+          }
+        })
+        .catch(() => {});
+    },
+    { intervalMs: 15000 }
+  );
 
   // Thống kê nhanh chỉ số học thuật
   const stats = useMemo(() => {

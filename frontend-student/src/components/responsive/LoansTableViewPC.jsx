@@ -30,6 +30,8 @@ import {
   getCampusInfo,
   getLocalIsoDate,
 } from "../../utils/campusStock";
+import { getBookCoverColor } from "../../utils/bookCoverTheme";
+import { useRealtimeSync } from "../../services/realtimeSync";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import ReturnScheduleModal from "./ReturnScheduleModal";
 import DataLoadError from "../common/DataLoadError";
@@ -381,6 +383,32 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
       window.removeEventListener("uth-orders-changed", loadData);
     };
   }, []);
+
+  useRealtimeSync(
+    () => {
+      fetchAllLoanData()
+        .then(
+          ({
+            mappedLoans,
+            activeOrders,
+            nextOrdersMap,
+            unpaidFinesList,
+            activeTickets,
+          }) => {
+            setDataLoadError(false);
+            if (mappedLoans.length > 0 || hasValidAuthToken()) {
+              setLoans(mappedLoans);
+            }
+            setPendingOrders(activeOrders);
+            setOrdersByCode(nextOrdersMap);
+            setUnpaidFines(unpaidFinesList);
+            setReturnTickets(activeTickets);
+          }
+        )
+        .catch(() => {});
+    },
+    { intervalMs: 10000 }
+  );
 
   // Bộ lọc giai đoạn đơn & tìm kiếm
   const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | PREPARING | READY_FOR_PICKUP | BORROWED
@@ -2040,7 +2068,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                             <div className="flex items-start gap-3">
                               <div
                                 onClick={() => setSelectedDetailLoan(loan)}
-                                style={{ backgroundColor: loan.coverBg }}
+                                style={{ backgroundColor: getBookCoverColor(loan) }}
                                 className="w-11 h-16 rounded-md shadow-2xs flex flex-col justify-between p-1 text-white shrink-0 relative overflow-hidden cursor-pointer"
                               >
                                 <span className="text-[6px] font-bold text-center">
@@ -2240,7 +2268,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
                                       onClick={() =>
                                         setSelectedDetailLoan(loan)
                                       }
-                                      style={{ backgroundColor: loan.coverBg }}
+                                      style={{ backgroundColor: getBookCoverColor(loan) }}
                                       className="w-10 h-14 rounded-md shadow-2xs flex flex-col justify-between p-1 text-white shrink-0 relative overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
                                       title="Xem chi tiết tài liệu này"
                                     >
@@ -2652,7 +2680,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
               {/* 1. KHỐI TỔNG QUAN TÀI LIỆU VÀ BÌA SÁCH */}
               <div className="flex flex-col sm:flex-row items-start gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-200">
                 <div
-                  style={{ backgroundColor: selectedDetailLoan.coverBg }}
+                  style={{ backgroundColor: getBookCoverColor(selectedDetailLoan) }}
                   className="w-20 h-28 rounded-lg shadow-md flex flex-col justify-between p-2 text-white shrink-0 relative overflow-hidden"
                 >
                   <div className="absolute inset-y-0 left-0 w-2 bg-black/20" />

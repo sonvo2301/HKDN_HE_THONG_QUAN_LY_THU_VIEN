@@ -29,6 +29,7 @@ import socketClient from '../services/socketClient'
 import VietQrPaymentBox from '../components/VietQrPaymentBox'
 import ReturnConditionMultiSelect from '../components/ReturnConditionMultiSelect'
 import { TopbarActions } from '../components/TopbarContext'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 import {
   getCampusDisplayName,
   getLockedLibrarianCampus,
@@ -143,6 +144,12 @@ export default function ReturnWorkflowPage() {
   selectedTicketRef.current = selectedTicket
   const inspectionItemsRef = useRef([])
   inspectionItemsRef.current = inspectionItems
+  const searchKeywordRef = useRef(searchKeyword)
+  searchKeywordRef.current = searchKeyword
+  const selectedDateRef = useRef(selectedDate)
+  selectedDateRef.current = selectedDate
+  const selectedCampusRef = useRef(selectedCampus)
+  selectedCampusRef.current = selectedCampus
 
   /* Modal tra cuu nhanh bang ma QR */
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
@@ -156,26 +163,38 @@ export default function ReturnWorkflowPage() {
     toastTimerRef.current = setTimeout(() => setToastMessage(null), timeout)
   }
 
-  async function fetchTickets() {
-    setLoading(true)
+  async function fetchTickets({ silent = false } = {}) {
+    if (!silent) setLoading(true)
     try {
       const data = await returnApi.getAll({
-        search: searchKeyword,
-        scheduledReturnDate: selectedDate || undefined,
-        campus: selectedCampus
+        search: searchKeywordRef.current,
+        scheduledReturnDate: selectedDateRef.current || undefined,
+        campus: selectedCampusRef.current
       })
       setTickets(data)
+      const currentOpen = selectedTicketRef.current
+      if (silent && currentOpen?.id != null && Array.isArray(data)) {
+        const matched = data.find((t) => String(t.id) === String(currentOpen.id))
+        if (matched && matched.status !== currentOpen.status) {
+          setSelectedTicket(matched)
+        }
+      }
     } catch (err) {
       console.error('Lỗi khi tải danh sách đơn trả:', err)
-      showToast(err.message || 'Không thể tải danh sách đơn trả', 'error')
+      if (!silent) showToast(err.message || 'Không thể tải danh sách đơn trả', 'error')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
     fetchTickets()
   }, [])
+
+  useAutoRefresh(() => fetchTickets({ silent: true }), {
+    topics: ['/topic/orders'],
+    intervalMs: 12000
+  })
 
   /* Tu dong nhay den muc phieu tra tuong ung va mo modal chi tiet khi quet QR toan cuc */
   useEffect(() => {
@@ -1073,15 +1092,17 @@ export default function ReturnWorkflowPage() {
 
       {/* Nut thao tac dua len Topbar */}
       <TopbarActions>
-        <button
-          type="button"
-          className="button button--primary"
-          style={{ whiteSpace: 'nowrap' }}
-          onClick={() => setIsQrModalOpen(true)}
-          title="Nhập hoặc quét mã QR phiếu hẹn trả để đối soát nhanh"
-        >
-          <QrCode size={15} /> Quét QR nhận trả
-        </button>
+        {!isAdmin && (
+          <button
+            type="button"
+            className="button button--primary"
+            style={{ whiteSpace: 'nowrap' }}
+            onClick={() => setIsQrModalOpen(true)}
+            title="Nhập hoặc quét mã QR phiếu hẹn trả để đối soát nhanh"
+          >
+            <QrCode size={15} /> Quét QR nhận trả
+          </button>
+        )}
         <button
           type="button"
           className="button button--secondary"
@@ -1451,7 +1472,7 @@ export default function ReturnWorkflowPage() {
                                   flexWrap: 'nowrap'
                                 }}
                               >
-                                {ticket.status === 'PENDING_RETURN' ? (
+                                { !isAdmin && ticket.status === 'PENDING_RETURN' ? (
                                   <button
                                     type="button"
                                     className="button button--primary"
@@ -1605,12 +1626,12 @@ export default function ReturnWorkflowPage() {
                             borderTop: '1px solid #f0f2f5',
                             display: 'flex',
                             alignItems: 'center',
-                            justifyContent: ticket.status === 'PENDING_RETURN' ? 'flex-end' : 'space-between',
+                            justifyContent: !isAdmin && ticket.status === 'PENDING_RETURN' ? 'flex-end' : 'space-between',
                             gap: '6px',
                             flexWrap: 'wrap'
                           }}
                         >
-                          {ticket.status === 'PENDING_RETURN' ? (
+                          {!isAdmin && ticket.status === 'PENDING_RETURN' ? (
                             <button
                               type="button"
                               className="button button--primary"
@@ -1941,7 +1962,7 @@ export default function ReturnWorkflowPage() {
                 </div>
               )}
 
-              {selectedTicket.status === 'PENDING_RETURN' &&
+              {!isAdmin && selectedTicket.status === 'PENDING_RETURN' &&
                 inspectionItems.some((it) => it.bookCopyId) && (
                 <div
                   style={{
@@ -2002,7 +2023,7 @@ export default function ReturnWorkflowPage() {
               )}
 
               <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
-                {selectedTicket.status === 'PENDING_RETURN' ? (
+                {!isAdmin && selectedTicket.status === 'PENDING_RETURN' ? (
                   <table
                     className="order-list-table"
                     style={{ width: '100%', minWidth: '100%', fontSize: '12px', tableLayout: 'fixed' }}
@@ -2489,7 +2510,7 @@ export default function ReturnWorkflowPage() {
             )}
 
             {/* Phan kiem tra co so quay, phi phat va ghi chu khi PENDING_RETURN */}
-            {selectedTicket.status === 'PENDING_RETURN' && (
+            {!isAdmin && selectedTicket.status === 'PENDING_RETURN' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
                 <div
                   style={{
@@ -2808,7 +2829,7 @@ export default function ReturnWorkflowPage() {
               }}
             >
               <div>
-                {selectedTicket.status === 'PENDING_RETURN' && (
+                {!isAdmin && selectedTicket.status === 'PENDING_RETURN' && (
                   <button
                     type="button"
                     className="button button--secondary"
@@ -2834,7 +2855,7 @@ export default function ReturnWorkflowPage() {
                   Đóng
                 </button>
 
-                {selectedTicket.status === 'PENDING_RETURN' &&
+                {!isAdmin && selectedTicket.status === 'PENDING_RETURN' &&
                   (modalGrandTotalFine > 0 && paymentMethod === 'TRANSFER' ? (
                     !qrPaymentSession && (
                       <button
