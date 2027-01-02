@@ -11,7 +11,7 @@ vi.mock('../services/borrowApi', () => ({
   },
 }));
 
-describe('LoanHistoryPage Component (TV2 Mobile Web)', () => {
+describe('LoanHistoryPage Component (Mobile)', () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
 

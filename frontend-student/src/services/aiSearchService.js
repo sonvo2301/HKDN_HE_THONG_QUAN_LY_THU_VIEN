@@ -1,5 +1,5 @@
 /**
- * Service Tìm kiếm Thông minh Bằng AI & Fuzzy Matching (Phương án 1)
+ * Service tìm kiếm thông minh bằng AI và so khớp mờ (fuzzy matching)
  * Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)
  *
  * Khả năng:

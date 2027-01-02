@@ -2,7 +2,7 @@ import axiosClient from './axiosClient';
 import { saveAuthSession, clearAuthSession, DEFAULT_STUDENT_PROFILE } from '../utils/studentSession';
 
 /**
- * Service Xác thực & Tài khoản Sinh viên (kết nối /api/auth/* của Spring Boot TV4)
+ * Service xác thực & tài khoản sinh viên (kết nối /api/auth/*)
  * Chỉ cho phép phiên demo cục bộ khi bật VITE_ENABLE_OFFLINE_DEMO=true.
  */
 export const authApi = {

@@ -21,7 +21,7 @@ import { logWarn } from '../../utils/logger';
 import { useRealtimeSync } from '../../services/realtimeSync';
 
 /**
- * Component Skeleton Loader hiển thị khung xương khi tải dữ liệu từ API (Session 18 - TV3)
+ * Skeleton loader hiển thị trong khi tải danh sách sách từ API
  */
 function BookCardSkeleton({ viewMode = 'grid' }) {
   if (viewMode === 'compact') {
@@ -61,8 +61,8 @@ function BookCardSkeleton({ viewMode = 'grid' }) {
 }
 
 /**
- * BookListPage - Trang danh mục & tra cứu giáo trình học thuật chuẩn Desktop (TV3)
- * Đáp ứng đầy đủ quy chuẩn Impeccable:
+ * BookListPagePC - Trang danh mục & tra cứu giáo trình học thuật (Desktop)
+ * Đặc điểm chính:
  * - Hệ thống lọc đa chiều (Khoa/Viện, Loại hình in/số, Cơ sở UTH, Tình trạng kho)
  * - Chế độ hiển thị Lưới 3D & Danh sách gọn
  * - Thanh phân trang Pagination chuyên nghiệp cho Desktop
@@ -340,7 +340,7 @@ export default function BookListPage({
     return [{ key: 'ALL', label: 'Tất cả cơ sở UTH' }, ...items];
   }, [categoryStats]);
 
-  // Bộ lọc danh mục sách kết hợp AI & Fuzzy Matching (Phương án 1)
+  // Bộ lọc danh mục sách kết hợp mở rộng ý định AI và so khớp mờ (fuzzy matching)
   const filteredBooks = useMemo(() => {
     const rawQuery = searchQuery.trim();
 

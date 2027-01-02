@@ -2,7 +2,6 @@ import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
-  ArrowRight,
   Building2,
   Check,
   CheckCircle2,

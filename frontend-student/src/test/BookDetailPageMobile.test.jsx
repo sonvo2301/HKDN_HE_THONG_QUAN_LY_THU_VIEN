@@ -34,7 +34,7 @@ const MOCK_BOOK = {
     "Tài liệu thiết kế kiến trúc hệ thống phân tán và microservices.",
 };
 
-describe("BookDetailPageMobile Component (TV2 Mobile & Tablet)", () => {
+describe("BookDetailPageMobile Component (Mobile & Tablet)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

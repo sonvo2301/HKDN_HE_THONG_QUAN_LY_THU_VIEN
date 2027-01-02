@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 
 /**
  * Custom Hook kiểm tra Breakpoint Media Query (vd: '(min-width: 768px)')
- * Phục vụ Conditional Rendering sạch cho TV3 (Desktop) và TV2 (Mobile),
+ * Phục vụ render có điều kiện giữa giao diện Desktop và Mobile,
  * loại bỏ việc mount trùng lặp cả 2 ứng dụng gây hao tổn tài nguyên.
  * 
  * @param {string} query - CSS Media Query

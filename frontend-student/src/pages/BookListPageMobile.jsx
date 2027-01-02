@@ -11,6 +11,7 @@ import {
   GraduationCap,
   LayoutGrid,
   List,
+  MapPin,
   Mic,
   MicOff,
   Plus,
@@ -41,7 +42,7 @@ import { STORAGE_KEYS } from '../constants/libraryConfig';
 import { readStorageItem, writeStorageItem, removeStorageItem } from '../utils/storage';
 
 /**
- * MobileBookCard - Thẻ sách chuyên biệt cho TV2 Mobile & Tablet (Tailwind v3.4)
+ * MobileBookCard - Thẻ sách cho giao diện Mobile & Tablet
  * - Bấm trực tiếp vào toàn bộ ô thẻ sách để mở trang chi tiết (bỏ nút Xem chi tiết / Chi tiết).
  * - Chỉ giữ duy nhất 1 nút hành động (Thêm vào giỏ / Đã trong giỏ / Đang mượn / Đã đặt).
  */
@@ -451,7 +452,7 @@ function matchSearchSmart(book, query) {
 }
 
 /**
- * BookListPage - Trang Tra Cứu & Danh Sách Sách Thư Viện UTH (Mobile & Tablet < 1024px - TV2)
+ * BookListPageMobile - Trang tra cứu & danh sách sách (Mobile & Tablet)
  *
  * Tính năng chính:
  * 1. Banner học thuật thu nhỏ đồng bộ UTH Deep Teal (#00666b) kèm các chỉ số thư viện.
@@ -460,7 +461,7 @@ function matchSearchSmart(book, query) {
  * 4. Thanh trượt chip chuyên ngành UTH cuộn ngang mượt mà.
  * 5. Dải tag các bộ lọc đang kích hoạt kèm nút bấm xóa nhanh từng tiêu chí và nút xóa tất cả.
  * 6. Thanh công cụ chuyển đổi hiển thị: Lưới 3D (Grid) và Danh sách gọn (Compact) + Sắp xếp nhanh.
- * 7. Lưới sách hiển thị BookCard TV3 PC co giãn chuẩn từ 375px đến 1023px.
+ * 7. Lưới sách tự động co giãn từ 375px đến 1023px.
  * 8. Trạng thái rỗng (Empty state) thân thiện khi không tìm thấy kết quả.
  * 9. Tích hợp Bottom Sheet FilterModalMobile hoàn chỉnh.
  */

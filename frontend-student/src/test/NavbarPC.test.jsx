@@ -9,7 +9,7 @@ function CurrentPath() {
   return <span data-testid="current-path">{pathname}</span>;
 }
 
-describe('NavbarPC Component (TV3 Desktop Web)', () => {
+describe('NavbarPC Component (Desktop)', () => {
   it('hiển thị logo Thư viện UTH và các liên kết điều hướng chính', () => {
     const setActiveTab = vi.fn();
 

@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import CheckoutSchedulePagePC from '../pages/CheckoutSchedulePagePC';
 
-describe('CheckoutSchedulePagePC Component (TV3 Desktop Web)', () => {
+describe('CheckoutSchedulePagePC Component (Desktop)', () => {
   const mockCartItems = [
     {
       id: 1,

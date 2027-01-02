@@ -71,7 +71,7 @@ vi.mock('../services/aiChatService', () => ({
   submitChatFeedback: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
-describe('MobileApp Component (TV2 Mobile & Tablet Shell)', () => {
+describe('MobileApp Component (Mobile & Tablet Shell)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

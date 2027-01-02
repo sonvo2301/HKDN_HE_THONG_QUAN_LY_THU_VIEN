@@ -1597,7 +1597,7 @@ export default function MobileApp({ onLogout } = {}) {
             <span>AI</span>
           </button>
 
-          {/* Nút Chuông Thông Báo (Đồng bộ NavbarPC TV3) */}
+          {/* Nút thông báo (đồng bộ với NavbarPC) */}
           <button
             type="button"
             onClick={() => {
@@ -1677,7 +1677,7 @@ export default function MobileApp({ onLogout } = {}) {
         </div>
       )}
 
-      {/* TAB TRANG CHỦ: SỬ DỤNG HOMEPAGE CHUẨN RESPONSIVE ĐỒNG BỘ TV3 PC */}
+      {/* Tab trang chủ */}
       {activeTab === "home" && (
         <HomePage
           onAddToCart={handleAddToCart}
@@ -2566,7 +2566,7 @@ export default function MobileApp({ onLogout } = {}) {
       {/* Giao diện Trợ lý ảo AI toàn màn hình (Portal) */}
       {aiOverlayNode}
 
-      {/* Thanh điều hướng cố định đáy màn hình đồng bộ TV2 */}
+      {/* Thanh điều hướng cố định dưới đáy */}
       <BottomNavMobile
         activeTab={activeTab}
         onTabChange={(tab) => {

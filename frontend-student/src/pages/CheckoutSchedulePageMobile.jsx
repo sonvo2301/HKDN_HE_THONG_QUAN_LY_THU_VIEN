@@ -51,9 +51,9 @@ import { readStorageItem } from '../utils/storage';
 import { useRealtimeSync } from "../services/realtimeSync";
 
 /**
- * CheckoutSchedulePage – Trang lên lịch hẹn nhận / trả sách (TV2 · Mobile Web)
+ * CheckoutSchedulePageMobile - Trang lên lịch hẹn nhận / trả sách (Mobile)
  * Mục đích: Sinh viên chọn ngày hẹn nhận sách (Pick & Go) hoặc hẹn trả sớm.
- * Phạm vi: 375px – 1023px · Không chỉnh sửa code Desktop TV3 / Admin TV6 / Backend TV4-5.
+ * Phạm vi màn hình: 375px – 1023px (độc lập với giao diện Desktop).
  * Quy tắc nghiệp vụ:
  *   BR01 – Tối đa 20 cuốn / lần mượn.
  *   BR02 – Thời hạn mượn 45 ngày kể từ khi nhận tại quầy.
@@ -132,7 +132,7 @@ function downloadScheduleIcs({
   const icsLines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//UTH Digital Library//TV2 Mobile//VI",
+    "PRODID:-//UTH Digital Library//Mobile Web//VI",
     "BEGIN:VEVENT",
     `UID:${code}@uth-library.edu.vn`,
     `DTSTAMP:${nowStamp}`,

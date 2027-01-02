@@ -26,11 +26,11 @@ import { getCampusInfo } from '../../utils/campusStock';
  *   1. Chế độ Nhận sách (Pick & Go): Mã QR đơn mượn kèm thông tin sinh viên & danh sách sách cần nhận.
  *   2. Chế độ Hẹn trả sách: Mã QR phiếu hẹn trả kèm cơ sở & giờ hẹn nộp tại quầy tiếp nhận.
  *
- * Tính năng nâng cao cho Mobile Web (TV2):
+ * Tính năng chính:
  *   • Tab chuyển đổi trực tiếp giữa QR Nhận Sách và QR Phiếu Trả.
- *   • Chế độ phóng to toàn màn hình (Full-screen Anti-glare) nền trắng siêu nét cho camera TV5 quét < 1s.
+ *   • Chế độ phóng to toàn màn hình nền trắng chống lóa giúp máy quét nhận mã nhanh.
  *   • Nút 1 chạm sao chép mã giao dịch phục vụ tra cứu thủ công.
- *   • Hỗ trợ render `qrCodeBase64` từ Backend TV4/TV5 và Vector SVG UTH fallback.
+ *   • Hỗ trợ hiển thị `qrCodeBase64` từ backend và vector SVG dự phòng.
  */
 export default function ReturnQrModal({ isOpen = false, onClose, order = null }) {
   // Hooks phải luôn được gọi ở top-level (tuân thủ Rules of Hooks)
@@ -179,7 +179,7 @@ export default function ReturnQrModal({ isOpen = false, onClose, order = null })
           'Đưa mã QR này cho thủ thư tiếp nhận để kiểm tra tình trạng sách và hoàn tất trả. Lưu ý: Phiếu chỉ có hiệu lực hết ngày hẹn trả — nếu quá ngày hẹn vẫn chưa trả sách, phiếu sẽ tự động hủy.',
       };
 
-  // Render SVG QR UTH dự phòng (vector siêu nét, quét nhạy)
+  // Render mã QR SVG dự phòng khi ảnh từ backend chưa sẵn sàng
   const renderQrSvg = (codeStr, accentColor) => (
     <svg className="w-full h-full text-slate-900" viewBox="0 0 100 100" fill="currentColor">
       {/* 3 góc định vị chuẩn QR */}

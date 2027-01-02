@@ -103,7 +103,7 @@ export function resolveLoanCategory(rawCategory, shelfLocation, code) {
 }
 
 /**
- * Chuẩn hóa bản ghi sách đang mượn từ API /api/borrows/my-loans sang định dạng UI TV2 & TV3
+ * Chuẩn hóa bản ghi sách đang mượn từ API /api/borrows/my-loans sang định dạng UI
  */
 export function mapLoanFromApi(raw) {
   if (!raw) return null;
@@ -243,7 +243,7 @@ export function mapLoanFromApi(raw) {
 }
 
 /**
- * Chuẩn hóa bản ghi đơn hàng từ API /api/borrows/my-orders sang định dạng lịch sử UI TV2 & TV3
+ * Chuẩn hóa bản ghi đơn hàng từ API /api/borrows/my-orders sang định dạng lịch sử UI
  */
 export function mapOrderHistoryFromApi(order) {
   if (!order) return null;

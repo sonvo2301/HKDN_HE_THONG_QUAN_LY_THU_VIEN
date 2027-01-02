@@ -31,7 +31,7 @@ import { APP_EVENTS } from '../utils/appEvents';
 import { useRealtimeSync } from '../services/realtimeSync';
 
 /**
- * LoanHistoryPage - Trang Lịch sử mượn trả & Đối soát tiền phạt cho Mobile/Tablet (TV2)
+ * LoanHistoryPage - Trang lịch sử mượn trả & đối soát tiền phạt (Mobile/Tablet)
  * Đồng bộ quy tắc nghiệp vụ UTH (BR02 45 ngày, BR04 phạt 5.000đ/ngày) và bảng màu #00666b.
  */
 const HISTORY_FILTERS = [

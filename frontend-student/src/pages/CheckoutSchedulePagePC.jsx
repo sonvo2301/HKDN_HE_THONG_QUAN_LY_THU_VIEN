@@ -29,7 +29,7 @@ import { getBookCoverColor } from "../utils/bookCoverTheme";
 import { useRealtimeSync } from "../services/realtimeSync";
 
 /**
- * CheckoutSchedulePage - Màn hình Xác nhận Đơn mượn & Đặt lịch hẹn Pick & Go (TV3 - Desktop)
+ * CheckoutSchedulePagePC - Trang xác nhận đơn mượn & đặt lịch hẹn Pick & Go (Desktop)
  * Tuân thủ đầy đủ các quy tắc nghiệp vụ BR01 - BR08 của Thư viện UTH:
  * - BR01: Quản lý hạn mức tối đa 20 cuốn / sinh viên. Chặn nếu có nợ phạt.
  * - BR02: Thời hạn mượn mặc định 45 ngày kể từ khi nhận sách tại quầy.
@@ -512,7 +512,7 @@ export default function CheckoutSchedulePagePC({
     }
   };
 
-  /* ==================== TRƯỜNG HỢP 2: GIỎ SÁCH ĐANG TRỐNG ==================== */
+  /* TRƯỜNG HỢP 2: GIỎ SÁCH ĐANG TRỐNG */
   if (cartItems.length === 0) {
     return (
       <div className="max-w-xl mx-auto py-16 text-center space-y-6 select-none animate-in fade-in duration-200">
@@ -540,7 +540,7 @@ export default function CheckoutSchedulePagePC({
     );
   }
 
-  /* ==================== TRƯỜNG HỢP 3: MÀN HÌNH XÁC NHẬN ĐƠN VÀ LÊN LỊCH ==================== */
+  /* TRƯỜNG HỢP 3: MÀN HÌNH XÁC NHẬN ĐƠN VÀ LÊN LỊCH */
   return (
     <div className="space-y-8 select-none animate-in fade-in duration-200">
       {/* 1. Header Trang Đặt lịch hẹn */}
@@ -612,7 +612,7 @@ export default function CheckoutSchedulePagePC({
         onSubmit={handleConfirmOrder}
         className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start"
       >
-        {/* ================= CỘT TRÁI (7 CỘT): BẢNG TÓM TẮT TÀI LIỆU ================= */}
+        {/* CỘT TRÁI (7 CỘT): BẢNG TÓM TẮT TÀI LIỆU */}
         <div className="xl:col-span-7 space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
             <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-4">
@@ -922,7 +922,7 @@ export default function CheckoutSchedulePagePC({
           </div>
         </div>
 
-        {/* ================= CỘT PHẢI (5 CỘT): CHỌN CƠ SỞ & LÊN LỊCH HẸN ================= */}
+        {/* CỘT PHẢI (5 CỘT): CHỌN CƠ SỞ & LÊN LỊCH HẸN */}
         <div className="xl:col-span-5 space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-md space-y-6 xl:sticky xl:top-24">
             <div className="border-b border-slate-100 pb-4">

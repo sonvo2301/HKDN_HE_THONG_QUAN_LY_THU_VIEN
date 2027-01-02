@@ -6,7 +6,7 @@ import { hasValidAuthToken } from './utils/studentSession';
 import { BREAKPOINTS } from './constants/libraryConfig';
 import ErrorBoundary from './components/common/ErrorBoundary';
 
-// Code-splitting các phân hệ Mobile (TV2), Desktop (TV3) và Auth
+// Tải động (code-splitting) các phân hệ Mobile, Desktop và xác thực
 const MobileApp = lazy(() => import('./pages/MobileApp'));
 const DesktopApp = lazy(() => import('./pages/DesktopApp'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -31,8 +31,7 @@ function PageLoadingFallback() {
 
 function MainAppSwitcher() {
   const location = useLocation();
-  // Tối ưu hóa Session 20: Dùng useMediaQuery để Conditional Rendering thực sự,
-  // chỉ mount DesktopApp (TV3) khi >= 768px và MobileApp (TV2) khi < 768px.
+  // Chỉ mount DesktopApp (>= 768px) hoặc MobileApp (< 768px) theo breakpoint thực tế,
   // Tránh duplicate API calls, duplicate timers và tiết kiệm 50% DOM node.
   const isDesktop = useMediaQuery(BREAKPOINTS.DESKTOP_QUERY);
   const requiresStudentAccount = ['/loans', '/history', '/checkout', '/profile'].includes(

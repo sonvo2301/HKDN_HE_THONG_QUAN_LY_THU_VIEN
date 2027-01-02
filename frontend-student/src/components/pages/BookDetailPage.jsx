@@ -32,8 +32,8 @@ import bookApi from "../../services/bookApi";
 import { useRealtimeSync } from "../../services/realtimeSync";
 
 /**
- * BookDetailPage - Giao diện chi tiết giáo trình & tài liệu học thuật (Desktop Web - TV3)
- * Tuân thủ Impeccable Craft Floor:
+ * BookDetailPage - Trang chi tiết giáo trình & tài liệu học thuật (Desktop)
+ * Đặc điểm chính:
  * - Không sử dụng gradient text
  * - Không sử dụng kicker/eyebrow thừa trên tiêu đề
  * - Sử dụng số dạng bảng (tabular-nums) cho dữ liệu, mã vạch và số lượng
@@ -310,7 +310,7 @@ export default function BookDetailPage({
 
   return (
     <div className="space-y-8 select-none font-sans animate-in fade-in duration-150">
-      {/* Toast thông báo nhanh cao cấp */}
+      {/* Thông báo toast */}
       {toastMsg && (
         <aside
           role="status"
@@ -597,7 +597,7 @@ export default function BookDetailPage({
               </div>
             </div>
 
-            {/* CỤM HÀNH ĐỘNG MƯỢN SÁCH UTH DEEP TEAL NỔI BẬT & CAO CẤP */}
+            {/* Cụm nút thao tác mượn sách */}
             <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#00363a] via-[#004e54] to-[#00282b] text-white shadow-xl border border-teal-700/60 space-y-4 relative overflow-hidden">
               {/* Ánh sáng ambient tinh tế */}
               <div className="absolute -top-12 -right-12 w-40 h-40 bg-teal-400/20 rounded-full blur-2xl pointer-events-none" />

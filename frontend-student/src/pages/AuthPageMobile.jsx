@@ -51,9 +51,9 @@ function writeRememberedLoginId(value) {
 }
 
 /**
- * AuthPageMobile - Giao diện Đăng nhập & Đăng ký chuyên biệt cho Mobile & Tablet (TV2)
+ * AuthPageMobile - Giao diện Đăng nhập & Đăng ký cho Mobile & Tablet
  * - Thiết kế chuẩn Mobile-First (375px -> 1023px), vùng chạm >= 44px
- * - Tương thích 100% Tailwind v3.4, không dùng inline CSS, không ảnh hưởng file AuthPage của TV3
+ * - Sử dụng Tailwind CSS thuần, tách biệt độc lập với AuthPage (Desktop)
  * - Đồng bộ màu thương hiệu UTH (#00666b) và nền (#f4f8f7)
  */
 export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess }) {
@@ -570,9 +570,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         </aside>
       )}
 
-      {/* ======================================================== */}
       {/* 1. TOP HEADER MOBILE & TABLET                            */}
-      {/* ======================================================== */}
       <header className="sticky top-0 z-30 bg-[#00666b] text-white border-b border-[#005458] shadow-sm select-none">
         <div className="max-w-xl md:max-w-2xl mx-auto h-14 sm:h-16 py-2 px-3 sm:px-6 flex items-center justify-between gap-2">
           <Link
@@ -632,9 +630,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         </div>
       </header>
 
-      {/* ======================================================== */}
       {/* 2. KHỐI CARD CHÍNH TỐI ƯU MOBILE & TABLET                */}
-      {/* ======================================================== */}
       <main className="flex-1 py-3 sm:py-6 px-3.5 xs:px-4 sm:px-6 flex flex-col justify-center relative z-10">
         <div className="max-w-xl md:max-w-2xl w-full mx-auto space-y-3">
           {/* Thanh điều hướng quay lại & trạng thái */}
@@ -790,9 +786,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                 </div>
               )}
 
-              {/* ================================================== */}
               {/* CHẾ ĐỘ A: ĐĂNG NHẬP                                */}
-              {/* ================================================== */}
               {mode === 'login' ? (
                 <div className="space-y-5">
                   <div className="space-y-1">
@@ -950,9 +944,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                   </div>
                 </div>
               ) : (
-                /* ================================================== */
                 /* CHẾ ĐỘ B: ĐĂNG KÝ                                  */
-                /* ================================================== */
                 <div className="space-y-4">
                   <div className="space-y-1">
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#00666b] block select-none">
@@ -1434,9 +1426,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         </div>
       </main>
 
-      {/* ======================================================== */}
       {/* 3. BOTTOM FOOTER GỌN GÀNG                                */}
-      {/* ======================================================== */}
       <footer className="py-4 px-4 sm:px-6 border-t border-slate-200/80 text-xs text-slate-500 shrink-0 bg-white/70 relative z-10 select-none">
         <div className="max-w-xl md:max-w-2xl mx-auto flex flex-col xs:flex-row items-center justify-between gap-2 text-center xs:text-left">
           <p className="font-medium">

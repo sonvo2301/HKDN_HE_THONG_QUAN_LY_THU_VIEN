@@ -7,7 +7,7 @@ import {
 import { logWarn } from '../utils/logger';
 
 /**
- * Service API Quy trình Trả Sách, Lên Lịch Hẹn & Gia Hạn Trực Tuyến (TV3 - Desktop & Mobile)
+ * Service API quy trình trả sách, hẹn trả & gia hạn trực tuyến (dùng chung Desktop & Mobile)
  * Kết nối REST API sang Spring Boot:
  * - Gia hạn sách trực tuyến: POST /api/borrows/{id}/renew (hoặc /api/borrows/renew/{id})
  *   + Tối đa gia hạn 1 lần, mỗi lần +45 ngày theo quy định BR03

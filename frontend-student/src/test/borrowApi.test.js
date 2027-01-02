@@ -9,7 +9,7 @@ vi.mock('../services/axiosClient', () => ({
   },
 }));
 
-describe('borrowApi (TV3 Student Frontend)', () => {
+describe('borrowApi (Student Frontend)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

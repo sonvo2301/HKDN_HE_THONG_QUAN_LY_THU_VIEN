@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BookDetailPagePC from '../components/pages/BookDetailPage';
 import mockPCBooks from '../mockPCBooks.json';
 
-describe('BookDetailPage Component (TV3 Desktop Web)', () => {
+describe('BookDetailPage Component (Desktop)', () => {
   const sampleBook = mockPCBooks[0];
 
   beforeEach(() => {

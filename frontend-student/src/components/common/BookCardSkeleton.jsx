@@ -1,7 +1,7 @@
 import React from 'react';
 
 /**
- * BookCardSkeleton - Khung xương Shimmer cho thẻ sách trong lưới hoặc danh sách gọn (TV2 Mobile & TV3 Desktop)
+ * BookCardSkeleton - Khung chờ (skeleton shimmer) cho thẻ sách ở chế độ lưới và danh sách gọn
  * Tương đương kích thước BookCard viewMode="grid" (mặc định) hoặc "compact".
  * Dùng animate-pulse của Tailwind, không cần CSS ngoài, không yêu cầu prop bắt buộc.
  */

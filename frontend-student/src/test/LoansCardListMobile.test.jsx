@@ -47,7 +47,7 @@ vi.mock('../services/returnApi', async (importOriginal) => {
   };
 });
 
-describe('LoansCardListMobile Component (TV2 Mobile Web)', () => {
+describe('LoansCardListMobile Component (Mobile)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

@@ -41,7 +41,7 @@ const MOCK_ITEMS = [
   },
 ];
 
-describe('CartDrawerMobile Component (TV2 Mobile Bottom Sheet)', () => {
+describe('CartDrawerMobile Component (Mobile Bottom Sheet)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

@@ -32,7 +32,7 @@ vi.mock('../services/returnApi', () => ({
   },
 }));
 
-describe('LoansTableViewPC Component (TV3 Desktop Web)', () => {
+describe('LoansTableViewPC Component (Desktop)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     borrowApi.getMyLoans.mockResolvedValue([]);

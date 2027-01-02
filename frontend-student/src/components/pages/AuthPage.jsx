@@ -26,13 +26,13 @@ import { readStorageItem, writeStorageItem, removeStorageItem } from '../../util
 import { STORAGE_KEYS } from '../../constants/libraryConfig';
 
 /**
- * AuthPage - Giao diện Đăng nhập & Đăng ký Thư viện UTH (Desktop Web - TV3)
- * Bám sát 100% mẫu thiết kế đồ họa UTH, nâng cấp theo tiêu chuẩn Impeccable Craft Floor:
+ * AuthPage - Giao diện Đăng nhập & Đăng ký Thư viện UTH (Desktop)
+ * Đặc điểm chính:
  * - Không sử dụng gradient text
  * - Không dùng kicker/eyebrow giả tạo
  * - Số hiển thị tabular-nums (916 đầu sách, năm 2026, mã SV)
  * - Tương phản đạt chuẩn WCAG AA (>= 4.5:1)
- * - Tương tác siêu mượt: kiểm tra mật khẩu thời gian thực, ẩn/hiện mật khẩu, modal quy chế
+ * - Kiểm tra mật khẩu theo thời gian thực, ẩn/hiện mật khẩu và modal quy chế
  */
 export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
   const navigate = useNavigate();
@@ -419,7 +419,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
         aria-hidden="true"
       />
 
-      {/* Toast thông báo cao cấp (Impeccable Floating Toast) */}
+      {/* Thông báo toast */}
       {toastMsg && (
         <aside
           role="status"
@@ -456,9 +456,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
         </aside>
       )}
 
-      {/* ======================================================== */}
       {/* 1. TOP HEADER NAVBAR ĐỒNG BỘ 100% VỚI TRANG CHỦ UTH      */}
-      {/* ======================================================== */}
       <header className="sticky top-0 z-30 bg-[#00666B] text-white border-b border-[#005256] shadow-sm select-none">
         <div className="max-w-6xl xl:max-w-6.5xl mx-auto h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
           {/* Logo Thư viện UTH - Đồng bộ 100% với NavbarPC Trang Chủ */}
@@ -503,7 +501,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
               aria-hidden="true"
             />
 
-            {/* Segmented Switcher Đăng nhập / Đăng ký dạng Pill Cao Cấp */}
+            {/* Chuyển đổi tab Đăng nhập / Đăng ký */}
             <div className="bg-black/25 p-1 rounded-xl border border-white/20 backdrop-blur-md flex items-center gap-1 shadow-inner">
               <button
                 type="button"
@@ -532,9 +530,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
         </div>
       </header>
 
-      {/* ======================================================== */}
       {/* 2. KHỐI NỘI DUNG CHÍNH (BREADCRUMB STRIP + CARD 2 CỘT)    */}
-      {/* ======================================================== */}
       <main className="flex-1 py-6 sm:py-8 lg:py-10 px-4 sm:px-6 flex flex-col justify-center relative z-1">
         <div className="max-w-5xl xl:max-w-5.5xl w-full mx-auto space-y-4">
           {/* Thanh Breadcrumb điều hướng */}
@@ -663,9 +659,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                 </div>
               )}
 
-              {/* ================================================== */}
               {/* FORM A: ĐĂNG NHẬP (LOGIN)                          */}
-              {/* ================================================== */}
               {mode === "login" ? (
                 <div className="space-y-6 animate-in fade-in duration-200">
                   {/* Header Form Đăng nhập chuẩn thiết kế */}
@@ -812,9 +806,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
                   </div>
                 </div>
               ) : (
-                /* ================================================== */
                 /* FORM B: ĐĂNG KÝ (REGISTER)                         */
-                /* ================================================== */
                 <div className="space-y-6 animate-in fade-in duration-200">
                   {/* Header Form Đăng ký chuẩn thiết kế */}
                   <div className="space-y-1.5">
@@ -1297,9 +1289,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
         </div>
       </main>
 
-      {/* ======================================================== */}
       {/* 3. BOTTOM FOOTER (CHUẨN ẢNH THIẾT KẾ)                    */}
-      {/* ======================================================== */}
       <footer className="py-5 px-6 sm:px-12 border-t border-slate-200/80 text-xs text-slate-500 shrink-0 bg-white/50 relative z-1">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="tabular-nums font-medium">
@@ -1326,9 +1316,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
         </div>
       </footer>
 
-      {/* ======================================================== */}
       {/* MODAL 1: HƯỚNG DẪN MƯỢN SÁCH & HỖ TRỢ SINH VIÊN          */}
-      {/* ======================================================== */}
       {showGuideModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
@@ -1419,9 +1407,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
         </div>
       )}
 
-      {/* ======================================================== */}
       {/* MODAL 2: KHÔI PHỤC MẬT KHẨU                             */}
-      {/* ======================================================== */}
       {showForgotModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
@@ -1547,9 +1533,7 @@ export default function AuthPage({ initialMode = "login", onAuthSuccess }) {
         </div>
       )}
 
-      {/* ======================================================== */}
       {/* MODAL 3: ĐIỀU KHOẢN SỬ DỤNG & CHÍNH SÁCH BẢO MẬT         */}
-      {/* ======================================================== */}
       {showTermsModal && (
         <div
           role="dialog"

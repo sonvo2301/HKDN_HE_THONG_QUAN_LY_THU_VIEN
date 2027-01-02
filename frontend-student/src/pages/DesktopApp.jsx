@@ -747,7 +747,7 @@ export default function DesktopApp() {
             </div>
           )}
 
-          {/* 2. MÀN HÌNH LỊCH SỬ MƯỢN TRẢ & ĐỐI SOÁT PHÍ PHẠT (BR04 - DESKTOP TV3) */}
+          {/* Màn hình lịch sử mượn trả & đối soát phí phạt */}
           {activeTab === "history" && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <LoanHistoryTableViewPC
@@ -779,7 +779,7 @@ export default function DesktopApp() {
           {/* 2. MÀN HÌNH TRANG CHỦ: KHÔNG HIỆN BỘ LỌC, HIỆN SÁCH MỚI & ĐỀ XUẤT */}
           {activeTab === "home" && (
             <div className="space-y-12 select-none">
-              {/* HERO BANNER - Nền UTH Deep Academic Teal sang trọng, nổi bật và đẳng cấp */}
+              {/* Hero banner trang chủ */}
               <section
                 className="rounded-3xl overflow-hidden shadow-2xl border border-teal-700/60 relative bg-gradient-to-br from-[#00383b] via-[#00474b] to-[#002629] text-white"
                 aria-label="Giới thiệu Thư viện UTH"
@@ -1298,7 +1298,7 @@ export default function DesktopApp() {
                 </div>
               </section>
 
-              {/* MỤC 2: ĐỀ XUẤT CHO BẠN TRONG KHUNG PANEL CAO CẤP */}
+              {/* Mục đề xuất sách cho sinh viên */}
               <section
                 className="bg-white/80 border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-xs backdrop-blur-xs space-y-6"
                 aria-labelledby="heading-recommended-books"
@@ -1460,7 +1460,7 @@ export default function DesktopApp() {
             </div>
           )}
 
-          {/* 3. MÀN HÌNH KHO SÁCH (ĐÃ TÁCH THÀNH COMPONENT RIÊNG BOOKLISTPAGE - SESSION 7) */}
+          {/* Màn hình kho sách */}
           {activeTab === "catalog" && (
             <BookListPage
               books={books}
@@ -1484,7 +1484,7 @@ export default function DesktopApp() {
             />
           )}
 
-          {/* 4. MÀN HÌNH XÁC NHẬN ĐƠN MƯỢN & ĐẶT LỊCH HẸN (SESSION 9 - TV3 DESKTOP) */}
+          {/* Màn hình xác nhận đơn mượn & đặt lịch hẹn */}
           {activeTab === "checkout" && (
             <CheckoutSchedulePage
               cartItems={cartItems}
@@ -1535,7 +1535,7 @@ export default function DesktopApp() {
         order={qrModalOrder}
       />
 
-      {/* Toast thông báo Desktop cao cấp — luôn nằm dưới thanh navbar */}
+      {/* Thông báo toast (hiển thị dưới navbar) */}
       {toastMessage &&
         createPortal(
           (() => {

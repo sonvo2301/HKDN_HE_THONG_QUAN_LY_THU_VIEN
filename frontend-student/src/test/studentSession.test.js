@@ -11,7 +11,7 @@ import {
   mapReturnedHistoryItemsFromOrders,
 } from '../utils/studentSession';
 
-describe('studentSession helpers (TV2 & TV3 Sync)', () => {
+describe('studentSession helpers (Session Sync)', () => {
   beforeEach(() => {
     localStorage.clear();
   });
