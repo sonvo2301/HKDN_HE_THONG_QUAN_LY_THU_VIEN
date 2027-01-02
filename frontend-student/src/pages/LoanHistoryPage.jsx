@@ -114,10 +114,18 @@ export default function LoanHistoryPage({
     };
   }, [selectedReceipt, onModalOpenChange]);
 
-  const fetchHistorySnapshot = () => {
-    const ordersPromise = borrowApi.getMyOrders();
-    const finesPromise = borrowApi.getMyFines();
-    return Promise.all([ordersPromise, finesPromise]);
+  const fetchHistorySnapshot = async () => {
+    const [ordersRes, finesRes] = await Promise.allSettled([
+      borrowApi.getMyOrders(),
+      borrowApi.getMyFines(),
+    ]);
+    if (ordersRes.status === 'rejected') {
+      throw ordersRes.reason;
+    }
+    return [
+      ordersRes.value,
+      finesRes.status === 'fulfilled' ? finesRes.value : null,
+    ];
   };
 
   // Kết nối API động borrowApi.getMyOrders() & getMyFines() -> tách từng cuốn đã trả & xếp mới trả nhất lên đầu
@@ -128,7 +136,10 @@ export default function LoanHistoryPage({
         .then(([data, finesData]) => {
           if (cancelled) return;
           setDataLoadError(false);
-          const mapped = mapReturnedHistoryItemsFromOrders(data, finesData);
+          const mapped = mapReturnedHistoryItemsFromOrders(
+            data,
+            Array.isArray(finesData) ? finesData : [],
+          );
           setHistory(mapped);
           if (Array.isArray(finesData)) {
             const totalUnpaid = finesData
@@ -161,7 +172,12 @@ export default function LoanHistoryPage({
       fetchHistorySnapshot()
         .then(([data, finesData]) => {
           setDataLoadError(false);
-          setHistory(mapReturnedHistoryItemsFromOrders(data, finesData));
+          setHistory(
+            mapReturnedHistoryItemsFromOrders(
+              data,
+              Array.isArray(finesData) ? finesData : [],
+            ),
+          );
           if (Array.isArray(finesData)) {
             const totalUnpaid = finesData
               .filter((f) => f?.status === 'UNPAID')
@@ -179,7 +195,10 @@ export default function LoanHistoryPage({
     fetchHistorySnapshot()
       .then(([data, finesData]) => {
         setDataLoadError(false);
-        const mapped = mapReturnedHistoryItemsFromOrders(data);
+        const mapped = mapReturnedHistoryItemsFromOrders(
+          data,
+          Array.isArray(finesData) ? finesData : [],
+        );
         setHistory(mapped);
         if (Array.isArray(finesData)) {
           const totalUnpaid = finesData
@@ -485,7 +504,11 @@ export default function LoanHistoryPage({
                             : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >
-                        <BadgeIcon className="w-3 h-3" />
+                        {item.finePaid === false ? (
+                          <AlertCircle className="w-3 h-3" />
+                        ) : (
+                          <CheckCircle2 className="w-3 h-3" />
+                        )}
                         <span>
                           {item.finePaid === false ? 'Chưa đóng phạt' : 'Đã đóng phạt'}
                         </span>

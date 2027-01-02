@@ -323,7 +323,7 @@ export default function CheckoutSchedulePageMobile({
 
   useRealtimeSync(
     () => {
-      refreshLiveStock(true);
+      refreshLiveStock(false);
     },
     { intervalMs: 10000, enabled: !isReturn && cartItems.length > 0 }
   );
@@ -1263,7 +1263,7 @@ export default function CheckoutSchedulePageMobile({
               {!isReturn && campusNotice && (
                 <div
                   role="alert"
-                  className="m-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2 shadow-2xs"
+                  className="m-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2 shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2">

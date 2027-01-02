@@ -189,7 +189,10 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
     if (newMode === mode) return;
     setOverrideMode(newMode);
     setErrorMsg('');
-    navigate(newMode === 'login' ? '/login' : '/register', { replace: true });
+    navigate(newMode === 'login' ? '/login' : '/register', {
+      replace: true,
+      state: routeState.from ? { from: routeState.from } : undefined,
+    });
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -214,11 +217,22 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
     if (!regPassword) {
       return { score: 0, label: '', textColor: 'text-slate-400', barColor: 'bg-slate-200' };
     }
-    const score =
+    const metCount =
       Number(pwdChecks.minLength) +
       Number(pwdChecks.hasUpper) +
+      Number(pwdChecks.hasLower) +
       Number(pwdChecks.hasNumber) +
       Number(pwdChecks.hasSpecial);
+    const score =
+      metCount === 5
+        ? 4
+        : metCount === 4 && pwdChecks.hasLower
+        ? 3
+        : metCount >= 3
+        ? 2
+        : metCount >= 1
+        ? 1
+        : 0;
 
     switch (score) {
       case 1:
@@ -428,7 +442,19 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
       }
       redirectTimerRef.current = setTimeout(() => {
         setIsSubmitting(false);
-        navigate('/');
+        const from = routeState.from;
+        let target = '/';
+        if (typeof from === 'string' && from.startsWith('/') && !from.startsWith('//')) {
+          target = from;
+        } else if (
+          from &&
+          typeof from.pathname === 'string' &&
+          from.pathname.startsWith('/') &&
+          !from.pathname.startsWith('//')
+        ) {
+          target = `${from.pathname}${from.search || ''}${from.hash || ''}`;
+        }
+        navigate(target);
       }, 450);
     } catch (err) {
       setIsSubmitting(false);
@@ -509,7 +535,6 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
         replace: true,
         state: {
           registeredIdentifier: cleanId,
-          registeredPassword: regPassword,
           toast: successMsg,
         },
       });
@@ -828,7 +853,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           spellCheck={false}
                           value={loginIdentifier}
                           onChange={(e) => setLoginIdentifier(e.target.value)}
-                          placeholder="VD: 2151053001 hoặc sinhvien@ut.edu.vn"
+                          placeholder="VD: 225112000123 hoặc sinhvien@ut.edu.vn"
                           className="w-full pl-10 pr-9 py-3 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent rounded-xl focus:outline-none font-medium"
                         />
                         {loginIdentifier && (
@@ -1266,6 +1291,20 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                           </span>
                           <span
                             className={`inline-flex items-center gap-1.5 ${
+                              pwdChecks.hasLower
+                                ? 'text-emerald-700 font-semibold'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            <Check
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                pwdChecks.hasLower ? 'text-emerald-600' : 'text-slate-300'
+                              }`}
+                            />
+                            <span>Chữ thường (a-z)</span>
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 ${
                               pwdChecks.hasNumber
                                 ? 'text-emerald-700 font-semibold'
                                 : 'text-slate-500'
@@ -1647,7 +1686,7 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
                       setForgotEmail(e.target.value);
                       if (forgotError) setForgotError('');
                     }}
-                    placeholder="VD: 2151053001 hoặc 2151053001@ut.edu.vn"
+                    placeholder="VD: 225112000123 hoặc 225112000123@ut.edu.vn"
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-[#00666b] focus:ring-4 focus:ring-[#00666b]/15 focus:outline-none"
                   />
                   {forgotError && (
@@ -1741,16 +1780,18 @@ export default function AuthPageMobile({ initialMode = 'login', onAuthSuccess })
               >
                 Đóng
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRegAgreeTerms(true);
-                  setShowTermsModal(false);
-                }}
-                className="px-5 py-2.5 bg-[#00666b] text-white font-bold rounded-xl text-xs hover:bg-[#005458] cursor-pointer"
-              >
-                Đồng ý &amp; Áp dụng
-              </button>
+              {mode === 'register' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegAgreeTerms(true);
+                    setShowTermsModal(false);
+                  }}
+                  className="px-5 py-2.5 bg-[#00666b] text-white font-bold rounded-xl text-xs hover:bg-[#005458] cursor-pointer"
+                >
+                  Đồng ý &amp; Áp dụng
+                </button>
+              )}
             </div>
           </div>
         </div>
