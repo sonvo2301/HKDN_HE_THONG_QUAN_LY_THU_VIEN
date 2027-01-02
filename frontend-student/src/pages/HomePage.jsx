@@ -264,8 +264,12 @@ export default function HomePage({
     };
   }, []);
 
-  // Đồng bộ tổng số đầu sách & số bản sách giống bản PC
+  // Đồng bộ tổng số đầu sách & số bản sách khi không có preloadedBooks
   useEffect(() => {
+    if (hasPreloadedBooks) {
+      return undefined;
+    }
+
     const sumCopies = (list) =>
       list.reduce(
         (sum, b) => sum + (Number(b.totalQuantity ?? b.quantity ?? 1) || 0),
@@ -279,13 +283,11 @@ export default function HomePage({
         if (cancelled) return;
         const isFallback = Boolean(res?.isFallback || res?.isOfflineFallback);
         const list = Array.isArray(res?.content) ? res.content : [];
-        if (!hasPreloadedBooks) {
-          setInternalBooks(
-            list.length > 0 ? list : isFallback ? mockPCBooks : [],
-          );
-          setInternalError("");
-          setInternalLoading(false);
-        }
+        setInternalBooks(
+          list.length > 0 ? list : isFallback ? mockPCBooks : [],
+        );
+        setInternalError("");
+        setInternalLoading(false);
 
         if (list.length > 0 && !isFallback) {
           const totalTitles = Number(res.totalElements ?? list.length) || list.length;
@@ -295,32 +297,12 @@ export default function HomePage({
               totalCopies: sumCopies(list),
             });
           } else {
-            setCatalogStats((prev) => ({ ...prev, totalTitles }));
-            const allReq = bookApi.getBooks({ size: totalTitles });
-            if (allReq && typeof allReq.then === "function") {
-              allReq
-                .then((allRes) => {
-                  if (
-                    !cancelled &&
-                    Array.isArray(allRes?.content) &&
-                    !allRes?.isFallback &&
-                    !allRes?.isOfflineFallback
-                  ) {
-                    setCatalogStats({
-                      totalTitles:
-                        Number(allRes.totalElements ?? allRes.content.length) ||
-                        totalTitles,
-                      totalCopies: sumCopies(allRes.content),
-                    });
-                  }
-                })
-                .catch(() => {});
-            }
+            setCatalogStats({ totalTitles, totalCopies: null });
           }
         }
       })
       .catch((err) => {
-        if (!cancelled && !hasPreloadedBooks) {
+        if (!cancelled) {
           setInternalError(err?.message || "Không thể tải danh sách tài liệu.");
           setInternalBooks(mockPCBooks);
           setInternalLoading(false);
@@ -373,7 +355,7 @@ export default function HomePage({
       setHeroCampus((prev) => (prev === 3 ? 1 : prev + 1));
     }, 3000);
     return () => clearInterval(timer);
-  }, []);
+  }, [heroCampus]);
 
   const departments = useMemo(() => {
     const rawItems =
@@ -724,15 +706,19 @@ export default function HomePage({
                 </strong>
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <Laptop className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
-              <span>
-                Số bản sách:{" "}
-                <strong className="text-slate-900 tabular-nums">
-                  {effectiveCatalogStats.totalCopies.toLocaleString("vi-VN")}
-                </strong>
-              </span>
-            </div>
+            {Number(effectiveCatalogStats.totalCopies) > 0 &&
+              Number(effectiveCatalogStats.totalCopies) >=
+                Number(effectiveCatalogStats.totalTitles) && (
+                <div className="flex items-center gap-1.5">
+                  <Laptop className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
+                  <span>
+                    Số bản sách:{" "}
+                    <strong className="text-slate-900 tabular-nums">
+                      {effectiveCatalogStats.totalCopies.toLocaleString("vi-VN")}
+                    </strong>
+                  </span>
+                </div>
+              )}
             <div className="flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-[#00666B] shrink-0" />
               <span>

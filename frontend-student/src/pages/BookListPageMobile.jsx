@@ -11,6 +11,7 @@ import {
   GraduationCap,
   LayoutGrid,
   List,
+  MapPin,
   Mic,
   MicOff,
   Plus,
@@ -842,17 +843,27 @@ export default function BookListPage({
   const [pagination, setPagination] = useState({ sig: '', page: 1 });
   const currentPage = pagination.sig === filterSignature ? pagination.page : 1;
 
+  const apiSortMap = {
+    default: { sortBy: 'id', sortDir: 'asc' },
+    newest: { sortBy: 'publishYear', sortDir: 'desc' },
+    available: { sortBy: 'availableQuantity', sortDir: 'desc' },
+    borrowCount: { sortBy: 'borrowCount', sortDir: 'desc' },
+    popular: { sortBy: 'borrowCount', sortDir: 'desc' },
+    title: { sortBy: 'title', sortDir: 'asc' },
+  };
+  const apiSort = apiSortMap[sortBy] || apiSortMap.default;
+  const isDefaultQuery =
+    !searchQuery.trim() &&
+    selectedCategory === 'ALL' &&
+    selectedType === 'ALL' &&
+    selectedCampus === 'ALL' &&
+    !onlyAvailable &&
+    sortBy === 'default' &&
+    currentPage === 1;
+
   // Đồng bộ truy vấn động trên toàn bộ kho 2.000 đầu sách từ Backend Spring Boot
   useEffect(() => {
     if (propBooks) return undefined;
-    const isDefaultQuery =
-      !searchQuery.trim() &&
-      selectedCategory === 'ALL' &&
-      selectedType === 'ALL' &&
-      selectedCampus === 'ALL' &&
-      !onlyAvailable &&
-      sortBy === 'default' &&
-      currentPage === 1;
     // Tránh gọi trùng API khi MobileApp đang tải lô sách khởi tạo cho cấu hình mặc định
     if (isLoadingBooks && isDefaultQuery && retryTick === 0) {
       return undefined;
@@ -860,16 +871,6 @@ export default function BookListPage({
 
     let cancelled = false;
     const delay = searchQuery.trim() ? 150 : 0;
-
-    const apiSortMap = {
-      default: { sortBy: 'id', sortDir: 'asc' },
-      newest: { sortBy: 'publishYear', sortDir: 'desc' },
-      available: { sortBy: 'availableQuantity', sortDir: 'desc' },
-      borrowCount: { sortBy: 'borrowCount', sortDir: 'desc' },
-      popular: { sortBy: 'borrowCount', sortDir: 'desc' },
-      title: { sortBy: 'title', sortDir: 'asc' },
-    };
-    const apiSort = apiSortMap[sortBy] || apiSortMap.default;
 
     const timer = setTimeout(() => {
       if (!cancelled) setIsFetching(true);
@@ -950,6 +951,9 @@ export default function BookListPage({
     selectedCampus,
     onlyAvailable,
     sortBy,
+    apiSort.sortBy,
+    apiSort.sortDir,
+    isDefaultQuery,
     currentPage,
     filterSignature,
     retryTick,

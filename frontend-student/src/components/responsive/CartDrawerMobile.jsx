@@ -117,7 +117,12 @@ export default function CartDrawerMobile({
   const [fetchedBorrowCount, setFetchedBorrowCount] = useState(null);
   const [manuallyUncheckedIds, setManuallyUncheckedIds] = useState([]);
   const [campusNotice, setCampusNotice] = useState(null);
-  const [quickDates] = useState(() => buildQuickDates());
+  const [dateBounds, setDateBounds] = useState(() => ({
+    quickDates: buildQuickDates(),
+    minDate: getLocalIsoDate(0),
+    maxDate: getLocalIsoDate(7),
+  }));
+  const { quickDates, minDate, maxDate } = dateBounds;
   const [pickupDate, setPickupDate] = useState(() =>
     getFirstAvailableSlot(TIME_SLOTS, getLocalIsoDate(0), readPreferredCampus())
       ? getLocalIsoDate(0)
@@ -163,9 +168,6 @@ export default function CartDrawerMobile({
 
   const undoTimerRef = useRef(null);
   const orderSeqRef = useRef(101);
-
-  const [minDate] = useState(() => getLocalIsoDate(0));
-  const [maxDate] = useState(() => getLocalIsoDate(7));
 
   const handleSafeClose = useCallback(() => {
     setErrorMsg("");
@@ -261,7 +263,7 @@ export default function CartDrawerMobile({
 
   useRealtimeSync(
     () => {
-      refreshLiveStock(true);
+      refreshLiveStock(false);
       Promise.resolve(borrowApi.getActiveBorrowCount?.())
         .then((count) => {
           if (Number.isFinite(count)) setFetchedBorrowCount(count);
@@ -299,8 +301,15 @@ export default function CartDrawerMobile({
     setActiveStep("books");
     setErrorMsg("");
     setConfirmClear(false);
+    setCampusNotice(null);
+    setManuallyUncheckedIds([]);
     if (isOpen) {
       setSelectedCampus(readPreferredCampus());
+      setDateBounds({
+        quickDates: buildQuickDates(),
+        minDate: getLocalIsoDate(0),
+        maxDate: getLocalIsoDate(7),
+      });
     }
   }
 
@@ -973,7 +982,7 @@ export default function CartDrawerMobile({
               {campusNotice && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2 shadow-2xs"
+                  className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2 shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2">
