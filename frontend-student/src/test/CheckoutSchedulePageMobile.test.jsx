@@ -43,7 +43,7 @@ vi.mock('../services/bookApi', () => ({
   },
 }));
 
-describe('CheckoutSchedulePageMobile Component (TV2 Mobile Web)', () => {
+describe('CheckoutSchedulePageMobile Component (Mobile)', () => {
   const sampleItems = [
     {
       id: 1,

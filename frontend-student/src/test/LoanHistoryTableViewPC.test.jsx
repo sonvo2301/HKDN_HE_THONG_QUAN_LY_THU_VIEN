@@ -11,7 +11,7 @@ vi.mock('../services/borrowApi', () => ({
   },
 }));
 
-describe('LoanHistoryTableViewPC Component (TV3 Desktop Web)', () => {
+describe('LoanHistoryTableViewPC Component (Desktop)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

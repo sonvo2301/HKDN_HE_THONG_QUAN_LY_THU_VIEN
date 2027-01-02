@@ -30,7 +30,6 @@ import {
   computeLoanOverdueForDate,
 } from '../../services/returnApi';
 import {
-  getStoredStudentProfile,
   mapLoanFromApi,
   hasValidAuthToken,
   resolveLoanCategory,
@@ -88,8 +87,8 @@ const MOBILE_RETURN_TIME_SLOTS = [
 ];
 
 /**
- * LoansCardListMobile - Danh sách tài liệu đang mượn & phiếu mượn dạng thẻ cho Mobile/Tablet (TV2)
- * Đồng bộ dữ liệu, quy tắc nghiệp vụ (BR01, BR02, BR03, BR04, BR06) và bảng màu #00666b với LoansTableViewPC (TV3).
+ * LoansCardListMobile - Danh sách tài liệu đang mượn & phiếu mượn dạng thẻ (Mobile/Tablet)
+ * Đồng bộ dữ liệu, quy tắc nghiệp vụ và bảng màu #00666b với LoansTableViewPC (Desktop).
  */
 const STATUS_FILTERS = [
   { id: 'ALL', label: 'Tất cả' },
@@ -187,7 +186,7 @@ function downloadCalendarEvent({ code, summary, description, location, dateText,
   const icsLines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//UTH Digital Library//TV2 Mobile//VI',
+    'PRODID:-//UTH Digital Library//Mobile Web//VI',
     'BEGIN:VEVENT',
     `UID:${code}@uth-library.edu.vn`,
     `DTSTAMP:${nowStamp}`,

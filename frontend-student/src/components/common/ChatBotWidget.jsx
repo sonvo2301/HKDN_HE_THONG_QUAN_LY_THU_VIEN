@@ -92,7 +92,7 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
     }
   }, [isOpen, messages]);
 
-  // ==================== LOGIC KÉO THẢ (DRAG & DROP) ====================
+  // Xử lý kéo thả nút chatbot (mouse & touch)
   const handleDragStart = (clientX, clientY) => {
     if (!position) return;
     dragRef.current = {
@@ -181,7 +181,7 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
     }
   };
 
-  // ==================== XỬ LÝ CHAT (dùng hook useLibraryChat) ====================
+  // Logic hội thoại (dùng chung hook useLibraryChat)
   const renderFormattedText = (text) => {
     if (!text) return null;
     return text.split('\n').map((line, idx) => {
@@ -229,7 +229,7 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
 
   return (
     <>
-      {/* ================= NÚT CHATBOT HÌNH TRÒN KÉO THẢ (KHI ĐÓNG) ================= */}
+      {/* Nút mở chatbot (kéo thả khi đóng) */}
       {!isOpen && (
         <div
           ref={widgetRef}
@@ -276,7 +276,7 @@ export default function ChatBotWidget({ onNavigateToBook, onNavigateToTab }) {
         </div>
       )}
 
-      {/* ================= CỬA SỔ CHAT MODAL (KHI MỞ) ================= */}
+      {/* Cửa sổ hội thoại chatbot */}
       {/* Định vị độc lập fixed trên màn hình để không bao giờ bị tràn mép */}
       {isOpen && (
         <div

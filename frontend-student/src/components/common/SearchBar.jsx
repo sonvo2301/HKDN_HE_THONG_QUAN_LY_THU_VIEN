@@ -2,7 +2,7 @@ import React from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 
 /**
- * SearchBar - Thanh tìm kiếm dùng chung cho giao diện Mobile/Tablet (TV2)
+ * SearchBar - Thanh tìm kiếm dùng chung cho giao diện Mobile/Tablet
  */
 export default function SearchBar({
   value = '',

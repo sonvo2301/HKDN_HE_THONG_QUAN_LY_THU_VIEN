@@ -46,8 +46,8 @@ import campusesData from "../data/campusesData";
 import mockPCBooks from "../mockPCBooks.json";
 
 /**
- * HomePage - Trang chủ Cổng Dịch Vụ Sinh Viên Thư Viện UTH (Mobile & Tablet < 1024px - TV2)
- * Đồng bộ dữ liệu sách, 12 chuyên ngành chuẩn UTH, 3 cơ sở UTH và quy trình Pick & Go từ Backend & TV3 PC.
+ * HomePage - Trang chủ cổng dịch vụ sinh viên (Mobile & Tablet)
+ * Đồng bộ dữ liệu sách, 12 chuyên ngành, 3 cơ sở UTH và quy trình Pick & Go với Desktop.
  */
 const CARD_THEMES = {
   teal: {
@@ -468,7 +468,7 @@ export default function HomePage({
 
   return (
     <div className="w-full bg-[#f4f8f7] text-slate-800 pb-10 select-none overflow-x-hidden">
-      {/* KHỐI 1: HERO BANNER - Đồng bộ thông điệp & ảnh 3 cơ sở UTH từ TV3 PC */}
+      {/* Hero banner đồng bộ thông điệp và ảnh 3 cơ sở UTH */}
       <section
         className="bg-gradient-to-br from-[#00383b] via-[#00474b] to-[#002629] text-white px-4 pt-5 pb-7 sm:px-6 md:px-8 md:pt-8 md:pb-9 rounded-b-3xl shadow-xl relative overflow-hidden"
         aria-label="Giới thiệu Thư viện UTH"
@@ -530,7 +530,7 @@ export default function HomePage({
               </button>
             </form>
 
-            {/* Từ khóa tìm nhanh của TV3 PC */}
+            {/* Từ khóa tìm kiếm nhanh */}
             <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 md:flex-wrap">
               <span className="text-[11px] font-semibold text-teal-200 shrink-0">
                 Tìm nhanh:

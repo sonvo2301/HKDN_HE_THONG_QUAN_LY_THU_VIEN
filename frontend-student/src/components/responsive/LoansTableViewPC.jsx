@@ -54,7 +54,7 @@ function formatGraceRemaining(graceUntil, nowMs = Date.now()) {
 }
 
 /**
- * LoansTableViewPC - Bảng quản lý hồ sơ tài liệu đang mượn & Chi tiết tài liệu mượn (Desktop Web - TV3)
+ * LoansTableViewPC - Bảng quản lý tài liệu đang mượn & chi tiết mượn (Desktop)
  * Tuân thủ đầy đủ các quy tắc nghiệp vụ BR01 - BR08:
  * - BR01: Tối đa 20 tài liệu/sinh viên. Chặn mượn nếu có tiền phạt chưa thanh toán.
  * - BR02: Thời gian mượn mặc định 45 ngày.
@@ -2586,9 +2586,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         </div>
       </div>
 
-      {/* ======================================================== */}
       {/* MODAL / DRAWER CHI TIẾT TÀI LIỆU MƯỢN TOÀN DIỆN */}
-      {/* ======================================================== */}
       {selectedDetailLoan && (() => {
         const detailOrderStatus =
           ordersByCode[selectedDetailLoan.orderCode]?.status ||
@@ -3071,9 +3069,7 @@ export default function LoansTableViewPC({ onOpenQrModal, onShowToast }) {
         );
       })()}
 
-      {/* ======================================================== */}
       {/* MODAL ĐẶT LỊCH HẸN TRẢ SÁCH (BR06) - Đã tách component riêng */}
-      {/* ======================================================== */}
       <ReturnScheduleModal
         isOpen={isScheduleModalOpen}
         onClose={() => setIsScheduleModalOpen(false)}

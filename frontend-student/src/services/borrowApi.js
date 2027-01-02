@@ -5,7 +5,7 @@ import { logWarn } from '../utils/logger';
 import { readStorageItem } from '../utils/storage';
 
 /**
- * Service API Quản lý Mượn Sách & Quy tắc Nghiệp vụ BR01 - BR08 (TV3 - Desktop & Mobile)
+ * Service API quản lý mượn sách & quy tắc nghiệp vụ (dùng chung Desktop & Mobile)
  * Kết nối REST API sang Spring Boot:
  * - Gọi API tạo đơn mượn: POST /api/borrows/create
  * - Kiểm tra điều kiện nợ phạt (BR01) & hạn mức 20 cuốn: GET /api/operations/fines/my-fines & GET /api/borrows/my-loans

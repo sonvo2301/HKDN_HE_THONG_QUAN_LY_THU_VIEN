@@ -3,7 +3,7 @@ import { Plus, Eye, Check, MapPin, BookOpen } from 'lucide-react';
 import { getBookCoverColor } from '../../utils/bookCoverTheme';
 
 /**
- * Component BookCard - Thiết kế chuẩn Impeccable cho Desktop (TV3):
+ * BookCard - Thẻ hiển thị đầu sách cho giao diện Desktop:
  * - Hỗ trợ cả 2 chế độ hiển thị: 'grid' (Lưới 3D nổi bật) và 'compact' (Danh sách ngang giàu thông tin).
  * - Bìa sách 3D vật lý với gáy dập nổi và vầng sáng spotlight.
  * - Hiển thị vị trí kệ sách cụ thể (Khu vực, Kệ A1-A2) hỗ trợ tìm kiếm thực tế.
@@ -52,7 +52,7 @@ const BookCard = ({
         { code: 'CS3', name: 'Cơ sở 3 (Quận 12)', qty: book.campusStock?.CS3 ?? book.cs3Quantity },
     ].filter((c) => c.qty !== undefined && c.qty !== null);
 
-    /* ==================== 1. CHẾ ĐỘ XEM DANH SÁCH GỌN (COMPACT LIST VIEW) ==================== */
+    /* 1. Chế độ xem danh sách gọn (Compact List View) */
     if (viewMode === 'compact') {
         return (
             <div
@@ -215,7 +215,7 @@ const BookCard = ({
         );
     }
 
-    /* ==================== 2. CHẾ ĐỘ XEM LƯỚI 3D (GRID VIEW - MẶC ĐỊNH) ==================== */
+    /* 2. Chế độ xem lưới (Grid View - mặc định) */
     return (
         <div className="group bg-white rounded-3xl border-2 border-slate-100 hover:border-teal-400/80 shadow-[0_8px_24px_-4px_rgba(0,56,59,0.12),0_4px_12px_-2px_rgba(0,0,0,0.05)] hover:shadow-[0_20px_40px_-8px_rgba(0,56,59,0.22),0_8px_20px_-4px_rgba(0,0,0,0.08)] hover:-translate-y-2 transition-all duration-300 flex flex-col overflow-hidden select-none relative">
             {/* 1. KHU TRƯNG BÀY BÌA SÁCH 3D CÓ SPOTLIGHT VÀ BÓNG CHÂN ĐẾ */}

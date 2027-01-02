@@ -70,7 +70,7 @@ const CAMPUSES = [
 ];
 
 /**
- * Component Bảng Lịch sử Mượn trả & Đối soát nợ phạt cho Desktop (TV3)
+ * LoanHistoryTableViewPC - Bảng lịch sử mượn trả & đối soát nợ phạt (Desktop)
  */
 export default function LoanHistoryTableViewPC({ onBorrowAgain }) {
   const isDesktopTable = useMediaQuery(BREAKPOINTS.TABLET_QUERY);

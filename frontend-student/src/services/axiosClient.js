@@ -4,7 +4,7 @@ import { readStorageItem, removeStorageItem } from '../utils/storage';
 
 /**
  * Axios Client dùng chung cho Cổng Sinh Viên (Mobile & PC)
- * Phụ trách: TV2 (Mobile) & TV3 (PC)
+ * Dùng chung cho cả giao diện Mobile và Desktop.
  * Đáp ứng đặc tả:
  * - Tự động gắn JWT Bearer Token vào header Authorization cho mọi request
  * - Tự động bóc tách dữ liệu theo chuẩn ApiResponse của Backend Spring Boot
@@ -22,7 +22,7 @@ const axiosClient = axios.create({
   },
 });
 
-// ==================== REQUEST INTERCEPTOR ====================
+// REQUEST INTERCEPTOR
 // Tự động đính kèm JWT Bearer Token nếu người dùng đã đăng nhập
 axiosClient.interceptors.request.use(
   (config) => {
@@ -40,7 +40,7 @@ axiosClient.interceptors.request.use(
   }
 );
 
-// ==================== RESPONSE INTERCEPTOR ====================
+// RESPONSE INTERCEPTOR
 // Chuẩn hóa định dạng trả về và xử lý lỗi tập trung
 axiosClient.interceptors.response.use(
   (response) => {

@@ -1,7 +1,7 @@
 import React from 'react';
 
 /**
- * LoanCardSkeleton - Khung xương Shimmer cho thẻ sách đang mượn (TV2 Mobile)
+ * LoanCardSkeleton - Khung chờ (skeleton shimmer) cho thẻ sách đang mượn (Mobile)
  * Dùng animate-pulse của Tailwind, không cần CSS ngoài.
  */
 export default function LoanCardSkeleton() {

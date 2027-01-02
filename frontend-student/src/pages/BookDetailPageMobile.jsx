@@ -36,7 +36,7 @@ import {
 import { APP_EVENTS } from '../utils/appEvents';
 
 /**
- * BookDetailPage - Giao diện Chi tiết giáo trình & Tài liệu học thuật (Mobile Web & Tablet < 1024px - TV2)
+ * BookDetailPageMobile - Trang chi tiết giáo trình & tài liệu học thuật (Mobile & Tablet)
  *
  * Yêu cầu cốt lõi:
  * 1. Bố cục cuộn 1 cột (Single-column vertical scroll) tối ưu hoàn toàn cho màn hình di động 375px đến 1023px.
@@ -123,7 +123,7 @@ export default function BookDetailPage({
     }
   }, [propBook?.id]);
 
-  // Đồng bộ tồn kho & thông tin chi tiết thời gian thực từ Backend TV4 (fallback propBook)
+  // Đồng bộ tồn kho & chi tiết sách thời gian thực từ backend (dự phòng bằng propBook)
   useEffect(() => {
     if (!propBook?.id) return;
     let cancelled = false;

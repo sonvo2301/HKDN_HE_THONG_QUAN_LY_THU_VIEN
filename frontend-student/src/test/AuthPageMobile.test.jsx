@@ -12,7 +12,7 @@ vi.mock('../services/authApi', () => ({
   },
 }));
 
-describe('AuthPageMobile Component (TV2 Mobile & Tablet)', () => {
+describe('AuthPageMobile Component (Mobile & Tablet)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

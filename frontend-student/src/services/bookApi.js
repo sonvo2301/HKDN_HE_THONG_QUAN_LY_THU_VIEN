@@ -57,7 +57,7 @@ function computeCampusStock(book) {
 }
 
 /**
- * Service API Kho Sách & Giáo Trình Học Thuật UTH (TV3 - Desktop & Mobile)
+ * Service API kho sách & giáo trình học thuật UTH (dùng chung Desktop & Mobile)
  * Kết nối REST API sang Spring Boot (/api/books):
  * - Tìm kiếm toàn văn (search / keyword)
  * - Phân trang chuẩn máy tính (page, size)

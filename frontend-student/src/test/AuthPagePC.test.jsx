@@ -12,7 +12,7 @@ vi.mock('../services/authApi', () => ({
   },
 }));
 
-describe('AuthPage Component (TV3 Desktop Web)', () => {
+describe('AuthPage Component (Desktop)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

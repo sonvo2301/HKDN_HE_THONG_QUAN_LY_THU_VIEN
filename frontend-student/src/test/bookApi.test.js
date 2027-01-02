@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeBook, bookApi } from '../services/bookApi';
 
-describe('bookApi & normalizeBook (TV3 Student Frontend)', () => {
+describe('bookApi & normalizeBook (Student Frontend)', () => {
   it('chuẩn hóa dữ liệu sách đầy đủ các trường mặc định khi thiếu thuộc tính', () => {
     const raw = {
       id: 99,

@@ -28,7 +28,7 @@ vi.mock('../services/bookApi', async (importOriginal) => {
   };
 });
 
-describe('BookListPageMobile Component (TV2 Mobile Web)', () => {
+describe('BookListPageMobile Component (Mobile)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

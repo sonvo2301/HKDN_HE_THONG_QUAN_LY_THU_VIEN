@@ -82,7 +82,7 @@ const MOCK_API_BOOKS = [
   },
 ];
 
-describe('HomePage Component (TV2 Mobile & Tablet)', () => {
+describe('HomePage Component (Mobile & Tablet)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     bookApi.getCategoryStats.mockResolvedValue(null);

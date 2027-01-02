@@ -19,7 +19,7 @@ vi.mock('../services/aiSearchService', async (importOriginal) => {
   };
 });
 
-describe('BookListPagePC Component (TV3 Desktop Web)', () => {
+describe('BookListPagePC Component (Desktop)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

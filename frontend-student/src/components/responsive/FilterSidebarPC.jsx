@@ -10,8 +10,8 @@ import {
 } from "lucide-react";
 
 /**
- * FilterSidebarPC - Cột bộ lọc danh mục và thuộc tính sách trên Desktop (TV3)
- * Tinh chỉnh theo quy chuẩn Impeccable:
+ * FilterSidebarPC - Cột bộ lọc danh mục và thuộc tính sách (Desktop)
+ * Đặc điểm chính:
  * - Trực quan, độ tương phản chuẩn WCAG AA.
  * - Bộ lọc chuyên ngành, tình trạng kho khả dụng, hình thức tài liệu và cơ sở phục vụ.
  */

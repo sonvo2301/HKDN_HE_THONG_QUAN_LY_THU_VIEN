@@ -33,7 +33,7 @@ import { useRealtimeSync } from "../../services/realtimeSync";
 
 /**
  * CartDrawer - Ngăn kéo giỏ mượn sách & Lên lịch hẹn nhận tài liệu Pick & Go
- * Thiết kế chuẩn Impeccable Bolder: Nổi khối xúc giác, đồng bộ nhận diện UTH Academic Teal,
+ * Đồng bộ nhận diện UTH Academic Teal,
  * trực quan hóa hạn mức 20 cuốn (BR01), cam kết quầy nhanh chóng và bộ chọn cơ sở tương tác cao.
  */
 export default function CartDrawer({
@@ -538,7 +538,7 @@ export default function CartDrawer({
 
       {/* Khung Drawer chính */}
       <div className="relative w-full max-w-xl bg-white h-full shadow-[0_0_50px_rgba(0,40,45,0.35)] flex flex-col z-10 animate-in slide-in-from-right duration-300 border-l border-teal-900/30">
-        {/* ================= HEADER ĐẲNG CẤP VỚI UTH DEEP TEAL ================= */}
+        {/* Tiêu đề drawer */}
         <div className="bg-gradient-to-br from-[#002b2e] via-[#00474b] to-[#00383b] text-white px-4 py-3 sm:px-5 sm:py-3.5 relative overflow-hidden shadow-md border-b border-teal-600/40 shrink-0">
           {/* Họa tiết quầng sáng học thuật */}
           <div className="absolute -top-16 -right-16 w-48 h-48 bg-teal-400/20 rounded-full blur-3xl pointer-events-none" />
@@ -674,7 +674,7 @@ export default function CartDrawer({
           </div>
         </div>
 
-        {/* ================= THÂN DRAWER: CUỘN NỘI DUNG ================= */}
+        {/* Nội dung danh sách sách */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/60">
           {/* 1. DANH SÁCH TÀI LIỆU TRONG GIỎ (CÓ TÍCH CHỌN SÁCH MUỐN MƯỢN) */}
           <div className="space-y-3">
@@ -1152,7 +1152,7 @@ export default function CartDrawer({
           )}
         </div>
 
-        {/* ================= FOOTER DRAWER: CTA HÀNH ĐỘNG MẠNH MẼ ================= */}
+        {/* Chân drawer và nút hành động chính */}
         {currentCount > 0 && (
           <div className="px-4 py-3 sm:px-5 sm:py-3 bg-white border-t border-slate-200 shadow-[0_-6px_20px_rgba(0,0,0,0.05)] space-y-2 shrink-0">
             {/* Tóm tắt nhanh thông số */}

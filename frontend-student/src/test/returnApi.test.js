@@ -14,7 +14,7 @@ vi.mock('../services/axiosClient', () => ({
   },
 }));
 
-describe('returnApi (TV3 Student Frontend)', () => {
+describe('returnApi (Student Frontend)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

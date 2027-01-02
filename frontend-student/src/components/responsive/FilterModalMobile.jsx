@@ -2,8 +2,8 @@ import React, { useEffect } from 'react';
 import { Check, CheckCircle2, Filter, RotateCcw, X } from 'lucide-react';
 
 /**
- * FilterModalMobile - Bottom Sheet / Modal bộ lọc nâng cao cho Mobile & Tablet (TV2)
- * Tham khảo các tiêu chí lọc từ FilterSidebarPC (TV3): chuyên ngành, tình trạng sẵn sàng, loại tài liệu & sắp xếp.
+ * FilterModalMobile - Modal bộ lọc nâng cao cho Mobile & Tablet
+ * Đồng bộ tiêu chí lọc với FilterSidebarPC: chuyên ngành, tình trạng sẵn sàng, loại tài liệu và sắp xếp.
  */
 const DEFAULT_DOCUMENT_TYPES = [
   { key: 'ALL', label: 'Tất cả loại hình' },

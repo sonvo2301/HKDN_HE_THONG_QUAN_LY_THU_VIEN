@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useMediaQuery from '../hooks/useMediaQuery';
 
-describe('useMediaQuery Hook (TV3 Performance Optimization)', () => {
+describe('useMediaQuery Hook (Responsive Hook)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

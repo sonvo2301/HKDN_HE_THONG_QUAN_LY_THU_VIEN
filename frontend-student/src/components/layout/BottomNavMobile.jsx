@@ -153,7 +153,7 @@ export default function BottomNavMobile({
 
   return (
     <>
-      {/* ==================== 1. THANH ĐIỀU HƯỚNG CỐ ĐỊNH CHÂN TRANG ==================== */}
+      {/* Thanh điều hướng cố định dưới đáy */}
       <nav
         aria-label="Thanh điều hướng di động"
         className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] transition-all duration-300 pb-[env(safe-area-inset-bottom)]"
@@ -209,7 +209,7 @@ export default function BottomNavMobile({
         </div>
       </nav>
 
-      {/* ==================== 2. NGĂN MENU TRƯỢT DRAWER NỘI BỘ (KHI KHÔNG DÙNG DRAWER NGOÀI) ==================== */}
+      {/* Ngăn menu trượt nội bộ (khi không dùng drawer ngoài) */}
       {!useExternalAccountDrawer && (
         <>
           <div

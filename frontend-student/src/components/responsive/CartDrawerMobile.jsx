@@ -89,9 +89,9 @@ function readPreferredCampus() {
   }
 }
 /**
- * CartDrawerMobile - Giỏ mượn giáo trình dạng Bottom Sheet 2 bước chuyên biệt cho Điện thoại (TV2)
+ * CartDrawerMobile - Giỏ mượn dạng bottom sheet 2 bước cho thiết bị di động
  * - Giải phóng diện tích màn hình nhỏ: Bước 1 (Quản lý sách + Hoàn tác xóa + Gợi ý mượn kèm) & Bước 2 (Chọn Cơ sở + Chip ngày nhanh + Ca nhận)
- * - 100% Tailwind v3.4 thuần, không dùng inline style, không đụng chạm CartDrawer.jsx của Desktop (TV3)
+ * - Sử dụng Tailwind CSS thuần, tách biệt độc lập với CartDrawer (Desktop)
  */
 export default function CartDrawerMobile({
   isOpen = false,
@@ -684,7 +684,7 @@ export default function CartDrawerMobile({
 
       {/* KHUNG BOTTOM SHEET TỐI ƯU NGÓN CÁI TRÊN ĐIỆN THOẠI */}
       <div className="relative z-10 w-full max-w-lg mx-auto bg-white rounded-t-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden border-t border-teal-500/30">
-        {/* ================= 1. HEADER GỌN GÀNG UTH TEAL ================= */}
+        {/* 1. HEADER GỌN GÀNG UTH TEAL */}
         <div className="bg-gradient-to-r from-[#00383b] via-[#005559] to-[#00666b] text-white px-4 pt-2.5 pb-3.5 shrink-0 relative overflow-hidden">
           {/* Thanh nắm kéo đặc trưng Mobile Sheet */}
           <button
@@ -791,7 +791,7 @@ export default function CartDrawerMobile({
           </div>
         </div>
 
-        {/* ================= 2. THANH CHUYỂN BƯỚC (STEPPER TABS) ================= */}
+        {/* 2. THANH CHUYỂN BƯỚC (STEPPER TABS) */}
         {currentCount > 0 && (
           <div className="px-4 py-2 bg-[#f4f8f7] border-b border-slate-200/80 shrink-0">
             <div className="grid grid-cols-2 p-1 rounded-xl bg-white border border-slate-200/80 shadow-sm">
@@ -850,7 +850,7 @@ export default function CartDrawerMobile({
           </div>
         )}
 
-        {/* ================= 3. VÙNG CUỘN NỘI DUNG RỘNG RÃI ================= */}
+        {/* 3. VÙNG CUỘN NỘI DUNG RỘNG RÃI */}
         <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5 bg-[#f8faf9]">
           {/* Thanh hoàn tác nhanh nếu lỡ tay bấm xóa trên điện thoại */}
           {lastRemovedBook && (
@@ -939,7 +939,7 @@ export default function CartDrawerMobile({
               )}
             </div>
           ) : effectiveStep === "books" ? (
-            /* ================= BƯỚC 1: DANH SÁCH SÁCH TRONG GIỎ (CÓ TÍCH CHỌN) ================= */
+            /* BƯỚC 1: DANH SÁCH SÁCH TRONG GIỎ (CÓ TÍCH CHỌN) */
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <span className="text-[11px] font-extrabold text-slate-700">
@@ -1176,7 +1176,7 @@ export default function CartDrawerMobile({
               )}
             </div>
           ) : (
-            /* ================= BƯỚC 2: CHỌN ĐIỂM & GIỜ HẸN NHẬN PICK & GO ================= */
+            /* BƯỚC 2: CHỌN ĐIỂM & GIỜ HẸN NHẬN PICK & GO */
             <div className="space-y-3.5">
               {isQuotaExceeded && (
                 <div
@@ -1569,7 +1569,7 @@ export default function CartDrawerMobile({
           )}
         </div>
 
-        {/* ================= 4. STICKY FOOTER GỌN TRONG TẦM NGÓN CÁI ================= */}
+        {/* 4. STICKY FOOTER GỌN TRONG TẦM NGÓN CÁI */}
         {currentCount > 0 && (
           <div
             className="px-4 pt-3 bg-white border-t border-slate-200 shadow-lg shrink-0 space-y-2.5"
