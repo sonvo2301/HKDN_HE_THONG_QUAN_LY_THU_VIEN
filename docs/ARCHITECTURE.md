@@ -19,7 +19,7 @@ flowchart TB
         CTRL["REST Controllers & AI Controller"]
         WS["WebSocket STOMP Broker"]
         SVC["Service Layer (Nghiệp vụ, QR, Mail, Thanh toán)"]
-        SCH["Scheduler (Nhắc hạn tự động)"]
+        SCH["Scheduler (08:00 nhắc hạn • 08:30 quá hạn & hủy 48h)"]
         REPO["Spring Data JPA Repositories"]
     end
 
@@ -91,8 +91,9 @@ flowchart LR
 
     subgraph UC_SYS["Tác vụ tự động"]
         UC22["Gửi email xác thực & biên nhận"]
-        UC23["Nhắc hạn trả sách hàng ngày"]
-        UC24["Xử lý webhook thanh toán SePay"]
+        UC23["Nhắc hạn trả sách (08:00 AM)"]
+        UC24["Quét quá hạn, hủy đơn quá 48h & phiếu trả (08:30 AM)"]
+        UC25["Xử lý webhook thanh toán SePay"]
     end
 
     SV --> UC1
@@ -126,6 +127,7 @@ flowchart LR
     HT --> UC22
     HT --> UC23
     HT --> UC24
+    HT --> UC25
 ```
 
 ---
@@ -182,6 +184,15 @@ Các quy tắc được tập trung tại `frontend-student/src/constants/librar
 | Thời hạn phiên quét QR | **30 phút** | Áp dụng cho QR đơn/phiếu và ghép đôi thiết bị |
 | Quy tắc cơ sở trả sách | **Cùng cơ sở đã mượn** | Không gộp sách từ nhiều cơ sở vào cùng 1 phiếu hẹn trả |
 
+### Bảng phí bồi thường hư hại & mất sách (`BookCondition`)
+| Mã tình trạng | Mức độ | Phí bồi thường | Trạng thái bản sao sau trả |
+| :--- | :--- | :---: | :--- |
+| `NORMAL` | Nguyên vẹn, tốt | **0 VNĐ** | `AVAILABLE` |
+| `TORN_COVER` | Rách bìa | **20.000 VNĐ** | `AVAILABLE` (cập nhật `current_condition`) |
+| `DIRTY_PAGE` | Vẽ bẩn / rách trang | **30.000 VNĐ** | `AVAILABLE` (cập nhật `current_condition`) |
+| `WATER_DAMAGED` | Ướt nước / ẩm mốc | **50.000 VNĐ** | `AVAILABLE` (cập nhật `current_condition`) |
+| `LOST` | Mất sách (100% giá trị) | **120.000 VNĐ** | `LOST` (không cộng lại tồn kho) |
+
 ### Danh sách 3 cơ sở UTH
 | Mã | Địa chỉ | Giờ mở cửa (T2 – T7) | Ca tối (17:30 – 20:00) |
 | :--- | :--- | :--- | :--- |
@@ -232,6 +243,178 @@ stateDiagram-v2
     CANCELLED --> [*]
 ```
 
+### 5.4 Vòng đời Bản sao vật lý (`BookCopyStatus`)
+```mermaid
+stateDiagram-v2
+    [*] --> AVAILABLE : "Nhập kho & sinh mã QR"
+    AVAILABLE --> BORROWED : "Gán khi bàn giao tại quầy"
+    BORROWED --> AVAILABLE : "Trả sách (cập nhật current_condition)"
+    BORROWED --> LOST : "Báo mất (ngừng lưu thông)"
+    AVAILABLE --> LOST : "Kiểm kê xác nhận thất lạc"
+    LOST --> [*]
+```
+
+---
+
+## 5B. Sơ đồ luồng nghiệp vụ (Flowcharts)
+
+### Đặt mượn sách Pick & Go & Quét QR bàn giao
+```mermaid
+flowchart TD
+    START(["Bắt đầu: Truy cập Cổng Sinh viên"]) --> AUTH{"Đã đăng nhập JWT?"}
+    AUTH -- "Chưa" --> LOGIN["Đăng nhập / Đăng ký & xác thực email"]
+    LOGIN --> SEARCH["Tra cứu sách & kiểm tra vị trí kệ (A1–D3)"]
+    AUTH -- "Rồi" --> SEARCH
+    SEARCH --> STOCK{"Còn available_quantity > 0?"}
+    STOCK -- "Hết sách" --> OUT["Thông báo hết sách / gợi ý cơ sở khác"]
+    OUT --> SEARCH
+    STOCK -- "Còn sách" --> CART["Thêm giỏ mượn, chọn cơ sở & lịch hẹn"]
+    CART --> CHECK{"Đủ điều kiện? (Không nợ, ≤ 20 cuốn, không trùng)"}
+    CHECK -- "Không đủ" --> REJECT["Từ chối tạo đơn & nêu lý do"]
+    REJECT --> END(["Kết thúc"])
+    CHECK -- "Hợp lệ" --> CREATE["Tạo đơn NEW & trừ tạm tồn kho"]
+    CREATE --> PREP["Thủ thư gom sách (PROCESSING)"]
+    PREP --> CANCEL{"SV chủ động hủy đơn?"}
+    CANCEL -- "Có" --> CANCELEXEC["CANCELLED & hoàn kho"]
+    CANCELEXEC --> END
+    CANCEL -- "Không" --> READY["Sẵn sàng lấy (READY_FOR_PICKUP) & sinh QR"]
+    READY --> WAIT48{"Sinh viên đến nhận trong 48h?"}
+    WAIT48 -- "Quá 48h" --> AUTO["Scheduler 08:30 AM tự hủy & hoàn kho"]
+    AUTO --> END
+    WAIT48 -- "Đúng hẹn" --> SCAN{"Thủ thư quét QR thành công?"}
+    SCAN -- "Lỗi QR" --> MANUAL["Nhập tay mã SV / SĐT / mã đơn"]
+    SCAN -- "OK" --> HANDOVER["Gán book_copy_id, BORROWED & hạn +45 ngày"]
+    MANUAL --> HANDOVER
+    HANDOVER --> END
+```
+
+### Trả sách, Đối soát tình trạng & Xử lý phạt
+```mermaid
+flowchart TD
+    START(["Bắt đầu: Tạo phiếu hẹn trả (ReturnTicket)"]) --> QR["Chọn sách cùng cơ sở & nhận mã QR (RT-...)"]
+    QR --> LOOP["Quét QR & lấy cuốn tiếp theo (ReturnDetail)"]
+    LOOP --> OD{"Quá hạn due_date?"}
+    OD -- "Quá hạn" --> LATE["late_fee = số ngày trễ × 5.000đ"]
+    OD -- "Đúng hạn" --> NOLATE["late_fee = 0đ"]
+    LATE --> COND{"Tình trạng vật lý"}
+    NOLATE --> COND
+    COND -- "NORMAL" --> F0["damage_fee = 0đ"]
+    COND -- "Hư hại (20k / 30k / 50k)" --> FD["Tính damage_fee & cập nhật current_condition"]
+    COND -- "LOST" --> FL["damage_fee = 120.000đ"]
+    F0 --> ISLOST{"Là MẤT (LOST)?"}
+    FD --> ISLOST
+    FL --> ISLOST
+    ISLOST -- "Có" --> LOST["BorrowDetail = LOST, BookCopy = LOST (không cộng kho)"]
+    ISLOST -- "Không" --> RET["BorrowDetail = RETURNED, BookCopy = AVAILABLE (+tồn kho)"]
+    LOST --> MORE{"Còn cuốn khác?"}
+    RET --> MORE
+    MORE -- "Còn" --> LOOP
+    MORE -- "Hết" --> FINE{"Tổng phạt > 0?"}
+    FINE -- "Có" --> PAY["Tạo Fine (UNPAID) → Thu CASH/VietQR → PAID"]
+    PAY --> DONE["ReturnTicket = COMPLETED; hết sách → BorrowOrder = RETURNED"]
+    FINE -- "Không" --> DONE
+    DONE --> MAIL["Gửi email biên nhận trả sách"]
+    MAIL --> END(["Kết thúc"])
+```
+
+---
+
+## 5C. Sơ đồ lớp thực thể miền nghiệp vụ (Class Diagram)
+
+```mermaid
+classDiagram
+    direction LR
+    class User {
+      +Long id
+      +String username
+      +String fullName
+      +String email
+      +String phone
+      +String major
+      +String campus
+      +Role role
+      +UserStatus status
+    }
+    class Book {
+      +Long id
+      +String title
+      +String author
+      +String category
+      +String documentCode
+      +ShelfLocation shelfLocation
+      +Integer totalQuantity
+      +Integer availableQuantity
+      +Integer cs1Quantity
+      +Integer cs2Quantity
+      +Integer cs3Quantity
+    }
+    class BookCopy {
+      +Long id
+      +String copyCode
+      +Integer copyNumber
+      +String campus
+      +BookCopyStatus status
+      +BookCondition currentCondition
+      +String conditionNote
+    }
+    class BorrowOrder {
+      +Long id
+      +String orderCode
+      +LocalDate pickupDate
+      +LocalDateTime actualPickupDate
+      +LocalDateTime cancelledAt
+      +CampusCode pickupCampus
+      +BorrowOrderStatus status
+    }
+    class BorrowDetail {
+      +Long id
+      +LocalDate dueDate
+      +LocalDateTime actualReturnDate
+      +Integer renewalCount
+      +BorrowDetailStatus status
+      +BookCondition borrowCondition
+      +LocalDateTime overdueGraceUntil
+    }
+    class ReturnTicket {
+      +Long id
+      +String ticketCode
+      +LocalDate scheduledReturnDate
+      +LocalDateTime actualReturnDate
+      +CampusCode returnCampus
+      +ReturnTicketStatus status
+      +String librarianNote
+    }
+    class ReturnDetail {
+      +Long id
+      +BookCondition bookCondition
+      +String bookConditions
+      +BigDecimal damageFee
+      +String note
+    }
+    class Fine {
+      +Long id
+      +String fineCode
+      +Integer overdueDays
+      +BigDecimal lateFee
+      +BigDecimal damageFee
+      +BigDecimal totalAmount
+      +FineStatus status
+      +LocalDateTime paymentDate
+      +PaymentMethod paymentMethod
+    }
+    User "1" --> "0..*" BorrowOrder : places
+    User "1" --> "0..*" ReturnTicket : schedules
+    User "1" --> "0..*" Fine : incurs
+    Book "1" *-- "1..*" BookCopy : hasCopies
+    Book "1" --> "0..*" BorrowDetail : referencedBy
+    BookCopy "0..1" --> "0..*" BorrowDetail : assignedTo
+    BorrowOrder "1" *-- "1..*" BorrowDetail : contains
+    ReturnTicket "1" *-- "1..*" ReturnDetail : includes
+    BorrowDetail "1" --> "0..*" ReturnDetail : checkedBy
+    ReturnTicket "0..1" --> "0..*" Fine : generates
+    BorrowDetail "0..1" --> "0..*" Fine : generates
+```
+
 ---
 
 ## 6. Sơ đồ tuần tự (Sequence Diagrams)
@@ -269,16 +452,22 @@ sequenceDiagram
 
     SV->>FE: Chọn sách, cơ sở, ngày & khung giờ
     FE->>API: POST /api/borrows/create (JWT)
-    API->>DB: Kiểm tra nợ phạt, hạn mức & khóa tồn kho
-    DB-->>API: Trừ tồn kho khả dụng
-    API-->>FE: Trả orderCode (OD-...) + ảnh QR Base64
-    TT->>AD: Chuyển đơn sang PROCESSING -> READY_FOR_PICKUP
-    AD->>API: PUT /api/borrows/{orderId}/status
-    SV->>TT: Xuất trình mã QR đơn mượn
-    TT->>AD: Quét QR đơn mượn
-    AD->>API: POST /api/operations/handover
-    API->>DB: Cập nhật BORROWED, dueDate = hôm nay + 45 ngày
-    API-->>AD: Hoàn tất bàn giao
+    API->>DB: Kiểm tra nợ phạt, hạn mức (<= 20) & khóa tồn kho
+    DB-->>API: Kết quả kiểm tra điều kiện
+    alt Không đủ điều kiện hoặc hết sách
+        API-->>FE: 400 BadRequest (nêu rõ lý do)
+        FE-->>SV: Hiển thị thông báo từ chối
+    else Hợp lệ
+        API->>DB: Trừ tồn kho khả dụng & INSERT borrow_orders (NEW)
+        API-->>FE: Trả orderCode (OD-...) + ảnh QR Base64
+        TT->>AD: Chuyển đơn sang PROCESSING -> READY_FOR_PICKUP
+        AD->>API: PUT /api/borrows/{orderId}/status
+        SV->>TT: Xuất trình mã QR đơn mượn
+        TT->>AD: Quét QR đơn mượn
+        AD->>API: POST /api/operations/handover
+        API->>DB: Cập nhật BORROWED, gán book_copy_id & dueDate = +45 ngày
+        API-->>AD: Hoàn tất bàn giao
+    end
 ```
 
 ### 6.3 Gia hạn trực tuyến qua VietQR (SePay)
@@ -323,7 +512,20 @@ sequenceDiagram
     TT->>AD: Quét mã QR -> Mở bảng đối soát
     TT->>AD: Đánh giá tình trạng vật lý từng bản sách
     AD->>API: POST /api/returns/{ticketId}/complete
-    API->>DB: Tính phí trễ/hư hại, tạo Fine & cộng hoàn tồn kho
+    API->>DB: UPDATE return_details (book_condition, damage_fee)
+    alt Sách bị MẤT (LOST)
+        API->>DB: UPDATE borrow_details = LOST, book_copies = LOST (không cộng kho)
+    else Sách còn trả về kho
+        API->>DB: UPDATE borrow_details = RETURNED, book_copies = AVAILABLE (+available_quantity)
+    end
+    API->>DB: UPDATE return_tickets = COMPLETED; hết sách -> borrow_orders = RETURNED
+    opt Có phát sinh phạt (late_fee + damage_fee > 0)
+        API->>DB: INSERT fines (status = UNPAID)
+        API-->>AD: Trả biên lai phạt + mã VietQR thanh toán
+        TT->>AD: Xác nhận thu phạt (CASH hoặc VietQR)
+        AD->>API: POST /api/operations/fines/{fineId}/pay
+        API->>DB: UPDATE fines SET status = PAID, payment_date = GETDATE()
+    end
     API->>Mail: Gửi email biên nhận trả sách
     API-->>AD: Trả kết quả COMPLETED & tổng tiền phạt
 ```

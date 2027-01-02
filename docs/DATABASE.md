@@ -17,7 +17,7 @@ Tên cơ sở dữ liệu: **`library_db`** (Microsoft SQL Server 2019 / 2022).
 
 ## 2. Sơ đồ quan hệ thực thể (ERD)
 
-Sơ đồ dưới đây khớp trực tiếp với 8 JPA entity trong `backend-spring/src/main/java/com/library/entity/`:
+Sơ đồ dưới đây khớp trực tiếp với 8 JPA entity lõi trong `backend-spring/src/main/java/com/library/entity/` cùng bảng phụ `ai_chat_feedback` trong `backend-spring/src/main/java/com/library/ai/`:
 
 ```mermaid
 erDiagram
@@ -157,23 +157,32 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+
+    ai_chat_feedback {
+        varchar request_id PK
+        bit helpful
+        varchar source
+        datetime created_at
+    }
 ```
 
 ---
 
 ## 3. Sơ đồ vòng đời bản sao vật lý (`book_copies`)
 
+Đồng bộ đúng 3 giá trị của `BookCopyStatus` (`AVAILABLE`, `BORROWED`, `LOST`) trong `database/schema.sql` và `backend-spring/src/main/java/com/library/enums/BookCopyStatus.java`:
+
 ```mermaid
 stateDiagram-v2
     [*] --> AVAILABLE : "Nhập kho & sinh mã QR"
-    AVAILABLE --> RESERVED : "Gán vào đơn đặt mượn"
-    RESERVED --> BORROWED : "Bàn giao tại quầy"
-    RESERVED --> AVAILABLE : "Hủy đơn / quá 48h"
-    BORROWED --> AVAILABLE : "Trả sách nguyên vẹn"
-    BORROWED --> DAMAGED : "Trả sách hư hại"
-    BORROWED --> LOST : "Báo mất sách"
-    DAMAGED --> AVAILABLE : "Đã sửa chữa / phục hồi"
+    AVAILABLE --> BORROWED : "Gán khi bàn giao tại quầy"
+    BORROWED --> AVAILABLE : "Trả sách (cập nhật current_condition)"
+    BORROWED --> LOST : "Báo mất sách (ngừng lưu thông)"
+    AVAILABLE --> LOST : "Kiểm kê xác nhận thất lạc"
+    LOST --> [*]
 ```
+
+> Lưu ý: Bản sao bị hư hại nhẹ khi trả (rách bìa, bẩn trang, ướt nước) vẫn quay về trạng thái `AVAILABLE` kèm cập nhật `current_condition` / `current_conditions` và `condition_note`.
 
 ---
 
@@ -187,6 +196,7 @@ stateDiagram-v2
 6. **`dbo.return_tickets`**: Phiếu hẹn trả sách kèm mã QR (`ticket_code`), cơ sở trả, ngày hẹn trả/thực tế trả và ghi chú thủ thư.
 7. **`dbo.return_details`**: Chi tiết đối soát tình trạng vật lý khi trả (`NORMAL`, `TORN_COVER`, `DIRTY_PAGE`, `WATER_DAMAGED`, `LOST`) và phí bồi thường hư hại.
 8. **`dbo.fines`**: Biên lai phạt quá hạn / hư hại (`fine_code`), tách bạch `late_fee`, `damage_fee`, `total_amount`, trạng thái thanh toán (`UNPAID` / `PAID`) và phương thức (`CASH` / `TRANSFER`).
+9. **`dbo.ai_chat_feedback`**: Bảng phụ độc lập (không khóa ngoại) lưu đánh giá hữu ích / chưa hữu ích (`helpful`) và nguồn phản hồi (`source`) cho Trợ lý ảo AI.
 
 ### Danh mục 12 vị trí kệ (`ShelfLocation`)
 | Khu vực | Tầng | Nhóm tài liệu |
